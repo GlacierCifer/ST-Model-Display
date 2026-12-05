@@ -182,7 +182,7 @@ html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar {
     height: 0 !important;
 }
 /* 阻断滚动链：滚到底后动量不要再传给 document，否则滑块会在两套映射间跳 */
-html body #chat, html body .scrollableInner, html body .drawer-content {
+html body #chat, html body .scrollableInner, html body .drawer-content, html body .stmd-tracked {
     overscroll-behavior: contain !important;
     /* 贴边时滑块会伸进 padding 区，WebKit 会把它算成可滚动溢出 → 容器能左右拖。
        这里直接禁掉横向滚动：视觉不影响（本来也是垂直滚动条），体感更像原生。 */
@@ -570,8 +570,10 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
     /** 预览框 / 输入框自己会滚，不能认领全局滚动条宿主 */
     _excludedScroller(sc) {
         try {
-            if (sc.matches && sc.matches('textarea, input')) return true;
-            if (sc.closest && sc.closest('.stmd-preview-box, .stmd-preview-text')) return true;
+            if (sc.matches && sc.matches('textarea, input, select, [contenteditable="true"], [contenteditable=""]')) return true;
+            // 编辑器类容器（柏宝箱的 CodeMirror、Monaco 等）：把轨道插进去会挤压内容、位置也会错
+            if (sc.matches && sc.matches('.cm-scroller, .cm-editor, .CodeMirror, .CodeMirror-scroll, .monaco-editor, .ProseMirror')) return true;
+            if (sc.closest && sc.closest('.stmd-preview-box, .stmd-preview-text, .cm-editor, .CodeMirror, .monaco-editor')) return true;
         } catch (e) { /* 老内核没有 matches/closest */ }
         return false;
     },
@@ -620,6 +622,8 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             this._geom = null;
         }
         if (!this._lastScroller) return;
+        // 标记被跟踪的容器：CSS 会对它锁 overflow-x，防止贴边滑块把任何滚动区撑成可左右拖
+        try { if (!this._lastScroller.classList.contains('stmd-tracked')) this._lastScroller.classList.add('stmd-tracked'); } catch (e) { /* ignore */ }
         this._lastScrollAt = now;
         if (this._geomTimer) clearTimeout(this._geomTimer);
         this._geomTimer = setTimeout(() => {
