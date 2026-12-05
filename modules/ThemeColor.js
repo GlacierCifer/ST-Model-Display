@@ -1,0 +1,396 @@
+import * as script from '../../../../../script.js';
+import { extension_settings } from '../../../../extensions.js';
+
+/**
+ * 壁纸取色（主题色 / 重点色）
+ * - 从 #bg1（酒馆挂壁纸的元素）读背景图，画进 canvas 采样，算主色与重点色
+ * - 换壁纸自动重算（MutationObserver + 兜底轮询）
+ * - 对外接口：
+ *     CSS 变量：--stmd-accent / --stmd-accent-rgb / --stmd-accent-soft / --stmd-wall-dominant
+ *     JS 对象 ：window.STModelDisplay.theme = { accent, accentRgb, dominant, palette, imageUrl, updatedAt }
+ *     事件    ：document 上派发 'stmd:theme-color'（detail 同上）
+ * - 外链壁纸会被 CORS 拦住，此时静默降级（不报错、不提供色值）
+ */
+export const ThemeColorModule = {
+    name: 'stmd_theme_color',
+    defaultSettings: Object.freeze({
+        enabled: true,
+        auto: true,
+        accent: '',
+        dominant: '',
+        updatedAt: 0,
+    }),
+
+    _observer: null,
+    _pollTimer: null,
+    _lastUrl: '',
+    _running: false,
+
+    init() {
+        const settings = this.getSettings();
+        if (!settings.enabled) {
+            this.restoreFromSettings();
+            return;
+        }
+        // 先把上次算好的色值挂回去，避免刷新瞬间没有色值可用
+        this.restoreFromSettings();
+        this.extract('init');
+        if (settings.auto) {
+            this.watch();
+        }
+        console.log('[模块-壁纸取色] 初始化完成。');
+    },
+
+    getSettings() {
+        if (!extension_settings[this.name]) {
+            extension_settings[this.name] = { ...this.defaultSettings };
+        }
+        const settings = extension_settings[this.name];
+        for (const key of Object.keys(this.defaultSettings)) {
+            if (!Object.hasOwnProperty.call(settings, key)) {
+                settings[key] = this.defaultSettings[key];
+            }
+        }
+        return settings;
+    },
+
+    saveSettings() {
+        script.saveSettingsDebounced();
+    },
+
+    /** 上次算出的色值直接还原（页面刷新后立即可用） */
+    restoreFromSettings() {
+        const settings = this.getSettings();
+        if (!settings.accent || !settings.dominant) return;
+        this.applyColors({
+            accent: settings.accent,
+            dominant: settings.dominant,
+            palette: [],
+            imageUrl: '',
+            updatedAt: settings.updatedAt || 0,
+            fromCache: true,
+        });
+    },
+
+    isIOS() {
+        const ua = navigator.userAgent || '';
+        if (/iPhone|iPad|iPod/i.test(ua)) return true;
+        return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+    },
+
+    /** 当前壁纸地址（从 #bg1 的 computed style 里取，走浏览器解析后的绝对地址） */
+    getWallpaperUrl() {
+        const el = document.querySelector('#bg1') || document.querySelector('#bg_custom') || document.querySelector('.bg');
+        if (!el) return '';
+        const bg = getComputedStyle(el).backgroundImage || '';
+        const m = /url\(["']?(.+?)["']?\)/.exec(bg);
+        if (!m) return '';
+        const url = m[1].trim();
+        if (!url || url === 'none' || url.startsWith('linear-gradient')) return '';
+        return url;
+    },
+
+    watch() {
+        this.unwatch();
+        const el = document.querySelector('#bg1');
+        if (el && window.MutationObserver) {
+            this._observer = new MutationObserver(() => {
+                const url = this.getWallpaperUrl();
+                if (url && url !== this._lastUrl) this.extract('bg-changed');
+            });
+            this._observer.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+        }
+        // 兜底：有些换壁纸方式不动 #bg1 的行内样式（例如换聊天背景、切主题）
+        this._pollTimer = setInterval(() => {
+            if (!this.getSettings().enabled || !this.getSettings().auto) return;
+            const url = this.getWallpaperUrl();
+            if (url && url !== this._lastUrl) this.extract('poll');
+        }, 4000);
+        this._lastUrl = this.getWallpaperUrl();
+    },
+
+    unwatch() {
+        this._observer?.disconnect();
+        this._observer = null;
+        if (this._pollTimer) clearInterval(this._pollTimer);
+        this._pollTimer = null;
+    },
+
+    async extract(reason = 'manual') {
+        const settings = this.getSettings();
+        if (!settings.enabled || this._running) return null;
+
+        const url = this.getWallpaperUrl();
+        if (!url) {
+            this.setStatus('没找到壁纸（#bg1 上没有背景图）');
+            return null;
+        }
+
+        this._running = true;
+        this.setStatus('正在取色…');
+        try {
+            const img = await this.loadImage(url);
+            const pixels = this.sampleImage(img);
+            const result = this.analyze(pixels);
+            if (!result) {
+                this.setStatus('这张壁纸取不到明显颜色（可能整体过暗/过亮）');
+                return null;
+            }
+            this._lastUrl = url;
+            settings.accent = result.accent;
+            settings.dominant = result.dominant;
+            settings.updatedAt = Date.now();
+            this.saveSettings();
+
+            const payload = { ...result, imageUrl: url, updatedAt: settings.updatedAt, reason };
+            this.applyColors(payload);
+            this.setStatus(`已取到色（${reason === 'manual' ? '手动' : '壁纸变化'}）`);
+            console.log('[模块-壁纸取色] 完成:', payload.accent, payload.dominant);
+            return payload;
+        } catch (error) {
+            // 跨域壁纸读不到像素是正常情况，不打断使用
+            const cors = String(error?.name || '').includes('Security') || String(error?.message || '').includes('tainted');
+            this.setStatus(cors ? '这张壁纸是外链，浏览器不允许读像素（换本地壁纸即可）' : '取色失败：' + (error?.message || error));
+            console.warn('[模块-壁纸取色] 失败:', error);
+            return null;
+        } finally {
+            this._running = false;
+        }
+    },
+
+    loadImage(url) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error('壁纸图片加载失败'));
+            img.src = url;
+        });
+    },
+
+    /** 缩到小图再采样，2400 像素足够算出稳定的主色 */
+    sampleImage(img, size = 48) {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, size, size);
+        return ctx.getImageData(0, 0, size, size).data;
+    },
+
+    rgbToHsl(r, g, b) {
+        r /= 255; g /= 255; b /= 255;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+        const l = (max + min) / 2;
+        if (max === min) return { h: 0, s: 0, l };
+        const d = max - min;
+        const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        let h;
+        switch (max) {
+            case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+        case g: h = (b - r) / d + 2; break;
+        default: h = (r - g) / d + 4;
+        }
+        return { h: h * 60, s, l };
+    },
+
+    hslToHex(h, s, l) {
+        const f = (n) => {
+            const k = (n + h / 30) % 12;
+            const a = s * Math.min(l, 1 - l);
+            return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+        };
+        return '#' + [f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('');
+    },
+
+    hexToRgb(hex) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+        if (!m) return { r: 127, g: 179, b: 163 };
+        const n = parseInt(m[1], 16);
+        return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    },
+
+    /** 重点色 = 饱和度/明度都合适且出现最多的色相；主色 = 出现最多的颜色 */
+    analyze(data) {
+        const colors = [];
+        for (let i = 0; i < data.length; i += 4) {
+            const a = data[i + 3];
+            if (a < 128) continue;
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            const hsl = this.rgbToHsl(r, g, b);
+            colors.push({ r, g, b, ...hsl });
+        }
+        if (!colors.length) return null;
+
+        // 主色：粗量化后按出现次数取
+        const buckets = new Map();
+        for (const c of colors) {
+            if (c.l < 0.06 || c.l > 0.96) continue; // 纯黑纯白不要
+            const key = `${c.r >> 4}-${c.g >> 4}-${c.b >> 4}`;
+            const cur = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+            cur.n++; cur.r += c.r; cur.g += c.g; cur.b += c.b;
+            buckets.set(key, cur);
+        }
+        let dominant = null;
+        let best = 0;
+        for (const v of buckets.values()) {
+            if (v.n > best) { best = v.n; dominant = v; }
+        }
+        const dominantHex = dominant
+            ? this.hslToHex(...(() => { const h = this.rgbToHsl(dominant.r / dominant.n, dominant.g / dominant.n, dominant.b / dominant.n); return [h.h, Math.max(h.s, 0.12), Math.min(Math.max(h.l, 0.18), 0.72)]; })())
+            : '#7fb3a3';
+
+        // 重点色：按 30° 色相分桶，权重看饱和度与"不太黑不太白"
+        const hueBuckets = new Map();
+        for (const c of colors) {
+            if (c.s < 0.16) continue;
+            if (c.l < 0.12 || c.l > 0.88) continue;
+            const bucket = Math.floor(c.h / 30) % 12;
+            const w = c.s * (1 - Math.abs(c.l - 0.5) * 1.2);
+            const cur = hueBuckets.get(bucket) || { w: 0, r: 0, g: 0, b: 0, sw: 0 };
+            cur.w += 1; cur.r += c.r * w; cur.g += c.g * w; cur.b += c.b * w; cur.sw += w;
+            hueBuckets.set(bucket, cur);
+        }
+        let accentHex = dominantHex;
+        let accentBucket = null;
+        let accentWeight = 0;
+        for (const [k, v] of hueBuckets) {
+            if (v.w > accentWeight) { accentWeight = v.w; accentBucket = { k, v }; }
+        }
+        if (accentBucket && accentBucket.v.sw > 0) {
+            const v = accentBucket.v;
+            let hsl = this.rgbToHsl(v.r / v.sw, v.g / v.sw, v.b / v.sw);
+            // 归一化到"能当强调色"的区间：别太灰、别太黑太白
+            accentHex = this.hslToHex(hsl.h, Math.min(Math.max(hsl.s, 0.32), 0.85), Math.min(Math.max(hsl.l, 0.42), 0.72));
+        }
+
+        // 简易调色板（按色相分桶取代表色）
+        const palette = [];
+        for (const [k, v] of [...hueBuckets.entries()].sort((a, b) => b[1].w - a[1].w).slice(0, 5)) {
+            if (!v.sw) continue;
+            const hsl = this.rgbToHsl(v.r / v.sw, v.g / v.sw, v.b / v.sw);
+            palette.push({ hex: this.hslToHex(hsl.h, Math.min(Math.max(hsl.s, 0.25), 0.8), Math.min(Math.max(hsl.l, 0.35), 0.75)), weight: v.w });
+        }
+
+        return { accent: accentHex, dominant: dominantHex, palette };
+    },
+
+    applyColors(payload) {
+        const root = document.documentElement;
+        const accentRgb = this.hexToRgb(payload.accent);
+        root.style.setProperty('--stmd-accent', payload.accent);
+        root.style.setProperty('--stmd-accent-rgb', `${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}`);
+        root.style.setProperty('--stmd-accent-soft', `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, 0.18)`);
+        if (payload.dominant) root.style.setProperty('--stmd-wall-dominant', payload.dominant);
+
+        window.STModelDisplay = window.STModelDisplay || {};
+        window.STModelDisplay.theme = {
+            accent: payload.accent,
+            accentRgb: `${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}`,
+            dominant: payload.dominant,
+            palette: payload.palette || [],
+            imageUrl: payload.imageUrl || '',
+            updatedAt: payload.updatedAt || Date.now(),
+        };
+        document.dispatchEvent(new CustomEvent('stmd:theme-color', { detail: window.STModelDisplay.theme }));
+
+        this.refreshUi();
+    },
+
+    /** 给别的功能用：拿到当前强调色的 rgb 数组 */
+    getAccentRgb() {
+        return this.hexToRgb(this.getSettings().accent || '#7fb3a3');
+    },
+
+    setStatus(text) {
+        const el = document.getElementById('stmd_tc_status');
+        if (el) el.textContent = text;
+    },
+
+    refreshUi() {
+        const settings = this.getSettings();
+        const accent = settings.accent || '';
+        const dominant = settings.dominant || '';
+        const sa = document.getElementById('stmd_tc_swatch_accent');
+        const sd = document.getElementById('stmd_tc_swatch_dominant');
+        const ha = document.getElementById('stmd_tc_hex_accent');
+        const hd = document.getElementById('stmd_tc_hex_dominant');
+        if (sa) sa.style.background = accent || 'transparent';
+        if (sd) sd.style.background = dominant || 'transparent';
+        if (ha) ha.textContent = accent || '—';
+        if (hd) hd.textContent = dominant || '—';
+        const en = document.getElementById('stmd_tc_enabled');
+        if (en) en.checked = settings.enabled !== false;
+        const au = document.getElementById('stmd_tc_auto');
+        if (au) au.checked = settings.auto !== false;
+        if (accent) this.setStatus('已取到色（缓存）');
+    },
+
+    renderSettingsHtml() {
+        const settings = this.getSettings();
+        return `
+            <div class="stmd-tc">
+                <label class="checkbox_label" title="关掉后不再自动取色，已算出的色值仍可用">
+                    <input type="checkbox" id="stmd_tc_enabled" ${settings.enabled !== false ? 'checked' : ''}>
+                    <span>启用壁纸取色</span>
+                </label>
+                <label class="checkbox_label" title="换壁纸后自动重新计算">
+                    <input type="checkbox" id="stmd_tc_auto" ${settings.auto !== false ? 'checked' : ''}>
+                    <span>换壁纸自动重算</span>
+                </label>
+
+                <div class="stmd-row">
+                    <button id="stmd_tc_pick" class="menu_button menu_button_icon">
+                        <i class="fa-solid fa-eye-dropper"></i><span>立即提取</span>
+                    </button>
+                    <span id="stmd_tc_status" class="stmd-hint">未提取</span>
+                </div>
+
+                <div class="stmd-swatches">
+                    <div class="stmd-swatch">
+                        <i id="stmd_tc_swatch_accent"></i>
+                        <div><b>重点色</b><code id="stmd_tc_hex_accent">—</code></div>
+                    </div>
+                    <div class="stmd-swatch">
+                        <i id="stmd_tc_swatch_dominant"></i>
+                        <div><b>主色</b><code id="stmd_tc_hex_dominant">—</code></div>
+                    </div>
+                </div>
+
+                <div class="stmd-hint">
+                    接口：CSS <code>--stmd-accent</code> / <code>--stmd-accent-rgb</code> / <code>--stmd-accent-soft</code> /
+                    <code>--stmd-wall-dominant</code>；JS <code>window.STModelDisplay.theme</code>；
+                    事件 <code>stmd:theme-color</code>
+                </div>
+            </div>
+        `;
+    },
+
+    bindSettingsEvents() {
+        $(document).on('change.miscBeautify', '#stmd_tc_enabled', (event) => {
+            const settings = this.getSettings();
+            settings.enabled = $(event.currentTarget).is(':checked');
+            this.saveSettings();
+            if (settings.enabled) {
+                this.extract('manual');
+                if (settings.auto) this.watch();
+            } else {
+                this.unwatch();
+            }
+        });
+
+        $(document).on('change.miscBeautify', '#stmd_tc_auto', (event) => {
+            const settings = this.getSettings();
+            settings.auto = $(event.currentTarget).is(':checked');
+            this.saveSettings();
+            if (settings.auto && settings.enabled) this.watch();
+            else this.unwatch();
+        });
+
+        $(document).on('click.miscBeautify', '#stmd_tc_pick', async () => {
+            await this.extract('manual');
+        });
+
+        this.refreshUi();
+    },
+};

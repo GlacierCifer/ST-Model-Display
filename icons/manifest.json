@@ -1,0 +1,144 @@
+{
+ "theme": "尺素·夜汐（夜间·整页磨砂修复2）",
+ "count": 23,
+ "icons": [
+  {
+   "file": "icon-00.svg",
+   "selector": "*/ /* 一、全局：变量、字体、主题色联动与安全区 */ :root",
+   "bytes": 241,
+   "hint": "other"
+  },
+  {
+   "file": "icon-01.svg",
+   "selector": "#chat .welcomePanel .welcomeHeaderLogo",
+   "bytes": 1174,
+   "hint": "logo"
+  },
+  {
+   "file": "icon-02.svg",
+   "selector": "/* 当前欢迎页确认的设置、关闭按钮：缩小为空心图标 */ #chat .welcomeHeaderTitle .recentChatsSettings",
+   "bytes": 187,
+   "hint": "settings"
+  },
+  {
+   "file": "icon-03.svg",
+   "selector": "/* 已确认的内置动作换为同笔画空心图标，插件其余图标保留 */ #options #option_toggle_AN",
+   "bytes": 254,
+   "hint": "option"
+  },
+  {
+   "file": "icon-04.svg",
+   "selector": "#options #option_toggle_CFG",
+   "bytes": 224,
+   "hint": "option"
+  },
+  {
+   "file": "icon-05.svg",
+   "selector": "#options #option_toggle_logprobs",
+   "bytes": 218,
+   "hint": "option"
+  },
+  {
+   "file": "icon-06.svg",
+   "selector": "#options #option_back_to_main",
+   "bytes": 192,
+   "hint": "option"
+  },
+  {
+   "file": "icon-07.svg",
+   "selector": "#options #option_new_bookmark",
+   "bytes": 208,
+   "hint": "option"
+  },
+  {
+   "file": "icon-08.svg",
+   "selector": "#options #option_convert_to_group",
+   "bytes": 300,
+   "hint": "option"
+  },
+  {
+   "file": "icon-09.svg",
+   "selector": "#options #option_start_new_chat",
+   "bytes": 227,
+   "hint": "option"
+  },
+  {
+   "file": "icon-10.svg",
+   "selector": "#options #option_delete_mes",
+   "bytes": 221,
+   "hint": "option"
+  },
+  {
+   "file": "icon-11.svg",
+   "selector": "#options #option_regenerate",
+   "bytes": 237,
+   "hint": "regenerate"
+  },
+  {
+   "file": "icon-12.svg",
+   "selector": "#options #option_continue",
+   "bytes": 192,
+   "hint": "continue"
+  },
+  {
+   "file": "icon-13.svg",
+   "selector": "#extensionsMenu #attachFile",
+   "bytes": 227,
+   "hint": "attach"
+  },
+  {
+   "file": "icon-14.svg",
+   "selector": "/* 发送与生成中的书写图标 */ :root",
+   "bytes": 320,
+   "hint": "send"
+  },
+  {
+   "file": "icon-15.svg",
+   "selector": "body:not(.bubblechat, .documentstyle) #chat .mes[is_user=\"false\"][is_system=\"true\"] > .mesAvatarWrapper > .avatar::after",
+   "bytes": 236,
+   "hint": "other"
+  },
+  {
+   "file": "icon-16.svg",
+   "selector": "/* 全高滚动层：聊天内容能经过上下两条悬浮玻璃背后。 */ :root",
+   "bytes": 413,
+   "hint": "filter"
+  },
+  {
+   "file": "icon-17.svg",
+   "selector": "/* 液光：整页改为参考图的透色液态玻璃；不再铺乳白反射渐变。 */ :root",
+   "bytes": 1141,
+   "hint": "filter"
+  },
+  {
+   "file": "icon-18.svg",
+   "selector": "/* 夜间细调：黑玻璃、低扭曲偏光、纯外发光。 */ :root",
+   "bytes": 425,
+   "hint": "filter"
+  },
+  {
+   "file": "icon-19.svg",
+   "selector": "/* 夜间细修：基于原夜间黑玻璃，不含用户消息厚偏光。 */ :root",
+   "bytes": 208,
+   "hint": "filter"
+  },
+  {
+   "file": "icon-20.svg",
+   "selector": "/* 顶底栏红绿折射：真实分离背景 RGB 采样，不增加彩色底纹或厚边。 */ :root",
+   "bytes": 1208,
+   "hint": "other"
+  },
+  {
+   "file": "icon-21.svg",
+   "selector": "/* 列表局修：保留轻色散，只装饰展开的原生选项列表。 */ :root",
+   "bytes": 1224,
+   "hint": "other"
+  },
+  {
+   "file": "icon-22.svg",
+   "selector": "IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */ /* 以夜间语言栏修复版为基准，仅迁入光学定义及滤镜使用范围。 不覆盖颜色、背景填充、透明度、阴影、字体、几何结构或语",
+   "bytes": 4194,
+   "hint": "other"
+  }
+ ]
+}

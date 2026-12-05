@@ -336,22 +336,27 @@
     flex-wrap: wrap;
 }
 
+/* 分段按钮：空心 + 颜色全部跟着 currentColor 走。
+   用 !important 是因为酒馆给 button 的默认底可能很浅（浅底 + 浅字 = 看不清）。
+   底色用 color-mix(currentColor 18%)：字浅就得到浅色薄底、字深就得到深色薄底，两种模式都读得清。 */
 .stmd-seg-btn {
     flex: 1 1 auto;
     padding: 5px 8px;
     border-radius: 6px;
-    border: 1px solid var(--SmartThemeBorderColor, #555);
-    background: transparent;
-    color: inherit;
+    border: 1px solid currentColor !important;
+    border-color: color-mix(in srgb, currentColor 45%, transparent) !important;
+    background: transparent !important;
+    color: inherit !important;
     cursor: pointer;
     font-size: 0.9em;
     white-space: nowrap;
 }
 
 .stmd-seg-btn.active {
-    background: var(--SmartThemeQuoteColor, #6d5efc);
-    border-color: transparent;
-    color: #fff;
+    background: color-mix(in srgb, currentColor, transparent 82%) !important;
+    border-color: currentColor !important;
+    color: inherit !important;
+    font-weight: 600;
 }
 
 /* 停用功能抽屉：装未启用的分组 */
@@ -522,3 +527,274 @@
 .stmd-folder-body.stmd-selecting .recentChat {
     padding-left: 3.4rem;
 }
+
+/* ===== 滚动条 / 主题色 / 自定义CSS：只做基本布局，外观交给酒馆与主题 ===== */
+.stmd-hint {
+    font-size: 0.86em;
+    opacity: 0.78;
+    line-height: 1.6;
+}
+.stmd-hint code,
+#misc_beautify_settings .stmd-hint code {
+    background: rgba(255, 255, 255, 0.10) !important;
+    color: inherit !important;
+    border: 0 !important;
+    padding: 0 0.3em;
+    border-radius: 4px;
+    font-size: 0.95em;
+}
+.stmd-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    flex-wrap: wrap;
+    margin: 0.35em 0;
+}
+/* 宽度 / 圆角 / 最短：三等分，各自居中 */
+.stmd-three-up {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5em;
+    align-items: end;
+}
+.stmd-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.15em;
+    text-align: center;
+}
+.stmd-mode-panel {
+    margin: 2px 0 8px;
+}
+.stmd-actions {
+    gap: 8px;
+    margin-top: 10px;
+}
+.stmd-actions > .menu_button,
+.stmd-actions > button {
+    flex: 1 1 0;
+    margin: 0;
+    justify-content: center;
+    text-align: center;
+}
+.stmd-swatches {
+    display: flex;
+    gap: 0.8em;
+    flex-wrap: wrap;
+    margin: 0.5em 0;
+}
+.stmd-swatch {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    min-width: 9.5em;
+}
+.stmd-swatch > i {
+    display: inline-block;
+    width: 1.9em;
+    height: 1.9em;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: transparent;
+}
+.stmd-swatch b {
+    display: block;
+    font-size: 0.82em;
+    opacity: 0.75;
+    font-weight: 500;
+}
+.stmd-swatch code {
+    font-size: 0.86em;
+    background: rgba(255, 255, 255, 0.10) !important;
+    color: inherit !important;
+    border: 0 !important;
+    padding: 0 0.3em;
+    border-radius: 4px;
+}
+.stmd-swatch-dot {
+    display: inline-block;
+    width: 1.1em;
+    height: 1.1em;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    vertical-align: middle;
+}
+#misc_beautify_settings .stmd-num {
+    width: 4.2em;
+    min-width: 0;
+    padding: 0.15em 0.4em;
+    text-align: center;
+}
+.stmd-warn {
+    display: flex;
+    gap: 0.45em;
+    align-items: flex-start;
+    font-size: 0.86em;
+    line-height: 1.6;
+    padding: 0.45em 0.6em;
+    margin: 0.4em 0;
+    border-radius: 6px;
+    background: rgba(255, 190, 80, 0.12);
+    border: 1px solid rgba(255, 190, 80, 0.35);
+}
+.stmd-warn i {
+    margin-top: 0.2em;
+    opacity: 0.9;
+}
+.stmd-cc textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.86em;
+    line-height: 1.55;
+    resize: vertical;
+}
+.stmd-toast {
+    background: rgba(20, 28, 32, 0.92);
+    color: #e8f0ec;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    padding: 0.42em 1.1em;
+    font-size: 0.88em;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity .22s ease, transform .22s ease;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+.stmd-toast.stmd-toast-in {
+    opacity: 1;
+    transform: none;
+}
+.stmd-toast-error {
+    border-color: rgba(255, 120, 120, 0.5);
+}
+/* 三个模式的「框」：只有容器边框，不定义灯泡/单选/文字样式 */
+.stmd-mode-item {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    margin: 6px 0;
+    padding: 7px 9px;
+}
+.stmd-mode-item.stmd-on {
+    border-color: var(--SmartThemeQuoteColor, #6d5efc);
+    background: rgba(109, 94, 252, 0.10);
+}
+.stmd-mode-item .checkbox_label {
+    margin: 0;
+    padding: 0;
+}
+.stmd-mode-desc {
+    font-size: 0.84em;
+    opacity: 0.72;
+    line-height: 1.55;
+    padding: 0 0 2px 31px;
+}
+/* 已注入/未注入 状态行：放在按钮上方，靠右 */
+.stmd-status {
+    margin: 8px 0 2px;
+    text-align: right;
+}
+.stmd-grow {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.stmd-shape-panel {
+    margin: 2px 0 6px;
+    padding-left: 1em;
+}
+/* 滚动条预览框：真实可滚动 + 自绘条 */
+.stmd-preview {
+    margin: 8px 0 4px;
+}
+.stmd-preview-box {
+    position: relative;
+    height: 150px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+}
+.stmd-preview-text {
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 8px 18px 8px 8px;
+    margin: 0;
+    background: transparent;
+    border: 0;
+    outline: none;
+    resize: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.86em;
+    line-height: 1.5;
+    /* 预览框永远不显示原生条：否则淡出/常驻模式下会和自绘预览条叠在一起 */
+    scrollbar-width: none !important;
+    scrollbar-color: auto !important;
+}
+.stmd-preview-text::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+.stmd-preview-bar {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 6px;
+    opacity: 0;
+    transition: opacity .18s ease;
+    pointer-events: none;
+}
+.stmd-preview-bar.stmd-visible {
+    opacity: 1;
+}
+.stmd-preview-bar > i {
+    display: block;
+    box-sizing: border-box;
+}
+/* 滚动条面板里的分隔线（自定义 CSS 之前） */
+.stmd-divider {
+    height: 1px;
+    margin: 12px 0 10px;
+    background: rgba(255, 255, 255, 0.10);
+}
+/* 文字材质适配滑块长度时，被缩放的内部 span */
+.stmd-fit {
+    display: inline-block;
+    transform-origin: center center;
+    line-height: 1;
+    white-space: pre;
+}
+
+/* 「调试与自检」折叠（滚动条面板底部） */
+.stmd-adv {
+    margin-top: 10px;
+    border-top: 1px dashed var(--SmartThemeBorderColor, #555);
+    padding-top: 8px;
+}
+.stmd-adv-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    /* 空心按钮：只留描边，不继承酒馆按钮的白底 */
+    background: transparent !important;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, .35)) !important;
+    border-radius: 6px;
+    box-shadow: none !important;
+    padding: 6px 9px;
+    color: var(--SmartThemeBodyColor, #ddd) !important;
+    opacity: .9;
+    cursor: pointer;
+    font-size: inherit;
+    text-align: left;
+}
+.stmd-adv-toggle:hover { opacity: 1; background: rgba(255, 255, 255, .06) !important; }
+.stmd-adv-arrow { margin-left: auto; transition: transform .18s ease; }
+.stmd-adv-toggle.stmd-open .stmd-adv-arrow { transform: rotate(180deg); }
+.stmd-adv-body { padding: 6px 2px 0; }

@@ -41,6 +41,8 @@ export const ModelDisplayModule = {
         if (this.getSettings().enabled) {
             this.startObservers();
             this.restoreAllFromHistory();
+            this.scheduleRestores();
+            this.bindChatEvents();
         }
         this.checkForUpdates();
         console.log('[模块-模型显示] 初始化成功。');
@@ -544,6 +546,34 @@ export const ModelDisplayModule = {
             });
         }, 500);
     },
+    /**
+     * 多档重试：进会话时消息是慢慢渲染出来的（大聊天要几秒），
+     * 只等一次 500ms 会漏。这里照「标语注入」的做法：[400, 1500, 4000]ms 各补跑一次。
+     */
+    scheduleRestores() {
+        if (this._restoreTimers) this._restoreTimers.forEach(clearTimeout);
+        this._restoreTimers = [400, 1500, 4000].map((ms) => setTimeout(() => {
+            if (!this.getSettings().enabled) return;
+            this.restoreAllFromHistory();
+        }, ms));
+    },
+
+    /** 切会话/收到新消息时也补跑（ST 的 CHAT_CHANGED 在慢会话里往往早于渲染） */
+    bindChatEvents() {
+        if (this._chatEventsBound) return;
+        const es = script.eventSource || (window.SillyTavern?.getContext?.()?.eventSource);
+        const et = script.event_types || (window.SillyTavern?.getContext?.()?.eventTypes);
+        if (!es || !et) {
+            // 拿不到事件总线也没关系：观察者 + 多档重试已经能覆盖
+            this._chatEventsBound = true;
+            return;
+        }
+        const kick = () => { this.startObservers(); this.scheduleRestores(); };
+        for (const name of ['CHAT_CHANGED', 'MESSAGE_RENDERED', 'CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED']) {
+            if (et[name]) es.on(et[name], kick);
+        }
+        this._chatEventsBound = true;
+    },
     startObservers() {
         this.stopObservers();
         const chatNode = document.getElementById('chat');
@@ -556,7 +586,7 @@ export const ModelDisplayModule = {
                     }
                 }
             });
-            this.chatContentObserver.observe(chatNode, { childList: true });
+            this.chatContentObserver.observe(chatNode, { childList: true, subtree: true });
         }
         this.chatContainerObserver = new MutationObserver(mutations => {
             for (const mutation of mutations) {

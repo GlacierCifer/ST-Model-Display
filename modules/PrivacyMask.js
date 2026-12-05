@@ -363,12 +363,12 @@ export const PrivacyMaskModule = {
                     <div class="sub-setting-description">跟随规则：只有名字被屏蔽的角色头像才模糊。</div>
                 </div>
 
-                <div style="display: flex; gap: 8px; margin-top: 10px;">
-                    <button id="stmd_mask_apply" class="menu_button" type="button" style="flex: 1 1 auto;">
-                        <i class="fa-solid fa-check fa-fw"></i> 应用
+                <div class="stmd-row stmd-actions">
+                    <button id="stmd_mask_apply" class="menu_button menu_button_icon" type="button">
+                        <i class="fa-solid fa-check"></i><span>应用</span>
                     </button>
-                    <button id="stmd_mask_clear" class="menu_button" type="button" style="flex: 0 0 auto;">
-                        还原
+                    <button id="stmd_mask_clear" class="menu_button menu_button_icon" type="button">
+                        <i class="fa-solid fa-rotate-left"></i><span>还原</span>
                     </button>
                 </div>
             </div>`;
@@ -430,3 +430,4 @@ export const PrivacyMaskModule = {
             });
     },
 };
+

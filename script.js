@@ -9,6 +9,8 @@ import { QuickRefreshModule } from './modules/QuickRefresh.js';
 import { RecentFoldersModule } from './modules/RecentFolders.js';
 import { UpdaterModule } from './modules/Updater.js';
 import { PrivacyMaskModule } from './modules/PrivacyMask.js';
+import { ThemeColorModule } from './modules/ThemeColor.js';
+import { ScrollbarModule } from './modules/Scrollbar.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
 const DEFAULT_DETAILS_FOLD_ENABLED = true;
@@ -159,6 +161,30 @@ GlobalFontModule.init();
                         </div>
                     </div>
 
+                    <!-- 滚动条美化（带总开关） -->
+                    <label class="checkbox_label">
+                        <input
+                            type="checkbox"
+                            id="misc_scrollbar_toggle"
+                            ${ScrollbarModule.getSettings().featureEnabled ? 'checked' : ''}
+                        >
+                        <span>滚动条美化</span>
+                    </label>
+
+                    <div
+                        id="scrollbar_settings_panel"
+                        class="sub-setting-container"
+                        style="${ScrollbarModule.getSettings().featureEnabled ? '' : 'display: none;'}"
+                    >
+                        <div class="sub-setting-toggle">
+                            <b>详细设置</b>
+                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
+                        </div>
+                        <div class="sub-setting-content" style="display: none;">
+                            ${ScrollbarModule.renderSettingsHtml()}
+                        </div>
+                    </div>
+
                         </div>
                     </div>
 
@@ -193,6 +219,17 @@ GlobalFontModule.init();
                             ${GlobalFontModule.renderSettingsHtml()}
                         </div>
                     </div>
+
+                    <div class="sub-setting-container">
+                        <div class="sub-setting-toggle">
+                            <b>壁纸取色</b>
+                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
+                        </div>
+                        <div class="sub-setting-content" style="display: none;">
+                            ${ThemeColorModule.renderSettingsHtml()}
+                        </div>
+                    </div>
+
 
                         </div>
                     </div>
@@ -251,6 +288,7 @@ GlobalFontModule.init();
                         </div>
                     </div>
 
+
                 </div>
             </div>
         `;
@@ -267,12 +305,18 @@ GlobalFontModule.init();
         ModelDisplayModule.bindSettingsEvents();
         PlaceholderModule.bindSettingsEvents();
         GlobalFontModule.bindSettingsEvents();
+        ThemeColorModule.bindSettingsEvents();
+        ScrollbarModule.bindSettingsEvents();
 
         QuickRefreshModule.init();
 
         ModelDisplayModule.init();
         PlaceholderModule.init();
         SloganInjectionModule.init();
+
+        // 壁纸取色要尽早跑：滚动条想用「壁纸重点色」时依赖它
+        ThemeColorModule.init();
+        ScrollbarModule.init();
 
         if (getDetailsFoldEnabled()) {
             DetailsFoldModule.init();
@@ -351,6 +395,12 @@ function bindMainSettingsEvents() {
         script.saveSettingsDebounced();
     });
 
+    $(document).on('change.miscBeautify', '#misc_scrollbar_toggle', (event) => {
+        const enabled = $(event.currentTarget).is(':checked');
+        ScrollbarModule.setFeatureEnabled(enabled);
+        $('#scrollbar_settings_panel').toggle(enabled);
+        script.saveSettingsDebounced();
+    });
     $(document).on('change.miscBeautify', '#misc_global_font_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         const settings = GlobalFontModule.getSettings();
@@ -565,3 +615,8 @@ function waitForExtensionSettings() {
 $(document).ready(() => {
     setTimeout(waitForExtensionSettings, 1000);
 });
+
+
+
+
+
