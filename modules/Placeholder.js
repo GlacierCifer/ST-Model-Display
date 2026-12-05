@@ -8,6 +8,7 @@ export const PlaceholderModule = {
     _modifiedRuleState: {
         rule: null,
         originalContent: '',
+        varTarget: null, // { el, name, prev, hadPrev }：主题用 content: var(--x) 承载文案时，只改变量，不改主题规则
     },
     defaultSettings: Object.freeze({
         enabled: true,
@@ -19,6 +20,10 @@ export const PlaceholderModule = {
     currentSlogan: null,
     isSwitchingCharacter: false,
     worldbookUpdateDebounce: null,
+    _applying: false,
+    _reapplyQueued: false,
+    _reapplyTimers: [],
+    _headObserver: null,
 
     init() {
         if (!this.getSettings().enabled) {
@@ -30,17 +35,58 @@ export const PlaceholderModule = {
                 script.eventSource.on(script.event_types.CHAT_CHANGED, this.onCharacterSwitch.bind(this));
             } else { console.error('[模块-输入框] 致命错误：无法访问 script.eventSource。'); }
             this.applyLogic();
+            this.scheduleReapply(); // 主题自定义 CSS 常常比插件更晚注入，补几次重跑
             console.log('[模块-输入框] 初始化成功。启动智能透明嗅探协议。');
         });
     },
 
+    /**
+     * 主题的 #custom-style 通常是异步注入的，插件 init 时可能还看不到那条伪元素规则。
+     * 这里做两件事：init 后延迟补跑几次；并监听 <head> 里新增 <style>/<link> 时再跑一次。
+     * 只排一轮，避免反复重排。
+     */
+    scheduleReapply() {
+        if (this._reapplyTimers.length) return;
+        const run = () => {
+            if (!document.getElementById(this.TEXTAREA_ID)) return;
+            this.applyLogic().catch(() => {});
+        };
+        this._reapplyTimers = [400, 1500, 4000].map((ms) => setTimeout(run, ms));
+
+        if (document.head && !this._headObserver && typeof MutationObserver !== 'undefined') {
+            let debounce = null;
+            this._headObserver = new MutationObserver((mutations) => {
+                for (const m of mutations) {
+                    for (const n of m.addedNodes) {
+                        if (n.nodeType !== 1) continue;
+                        if (n.id === 'worldbook-slogan-native-style') continue; // 自己插的样式，别自激
+                        if (n.tagName === 'STYLE' || n.tagName === 'LINK') {
+                            clearTimeout(debounce);
+                            debounce = setTimeout(run, 400);
+                            return;
+                        }
+                    }
+                }
+            });
+            this._headObserver.observe(document.head, { childList: true });
+        }
+    },
+
     cleanup() {
-        if (this._modifiedRuleState.rule) {
+        const state = this._modifiedRuleState;
+        if (state.rule) {
             try {
-                this._modifiedRuleState.rule.style.setProperty('content', this._modifiedRuleState.originalContent);
+                state.rule.style.setProperty('content', state.originalContent);
             } catch (e) {}
         }
-        this._modifiedRuleState = { rule: null, originalContent: '' };
+        if (state.varTarget) {
+            const { el, name, prev, hadPrev } = state.varTarget;
+            try {
+                if (hadPrev) el.style.setProperty(name, prev);
+                else el.style.removeProperty(name);
+            } catch (e) {}
+        }
+        this._modifiedRuleState = { rule: null, originalContent: '', varTarget: null };
 
         const nativeStyleTag = document.getElementById('worldbook-slogan-native-style');
         if (nativeStyleTag) nativeStyleTag.remove();
@@ -75,6 +121,24 @@ export const PlaceholderModule = {
     getCurrentAutoSlogan() { return this.currentSlogan || ''; },
 
     async applyLogic() {
+        // 重跑可能来自定时器 / MutationObserver，避免并发把状态打乱
+        if (this._applying) {
+            this._reapplyQueued = true;
+            return;
+        }
+        this._applying = true;
+        try {
+            await this._applyLogicInner();
+        } finally {
+            this._applying = false;
+            if (this._reapplyQueued) {
+                this._reapplyQueued = false;
+                setTimeout(() => { this.applyLogic().catch(() => {}); }, 50);
+            }
+        }
+    },
+
+    async _applyLogicInner() {
         this.cleanup();
 
         if (!this.getSettings().enabled) return;
@@ -95,7 +159,8 @@ export const PlaceholderModule = {
         }
 
         if (!effectivePlaceholderText) {
-            textarea.placeholder = this.resolveFallbackPlaceholder(textarea);
+            // 没有可注入的文案时，不写兜底句，把输入框交给主题 / 酒馆自己显示
+            textarea.placeholder = '';
             return;
         }
 
@@ -104,14 +169,31 @@ export const PlaceholderModule = {
 
     handlePlaceholderDisplay(placeholderText, textarea) {
         if (!placeholderText) return;
-        const contentEscaped = CSS.escape(placeholderText);
+        // 折行压成空格：JSON.stringify 的 \n 在 CSS 字符串里会被当成字符 n
+        const contentLiteral = JSON.stringify(String(placeholderText).replace(/\r?\n/g, ' '));
         const beforeRule = this.findPlaceholderBeforeRule();
 
         // 优先判定是否有纯粹的伪元素渲染
         if (beforeRule) {
+            // 主题用 content: var(--x) 承载文案时：只改那个变量。
+            // 主题的规则、字体、字距、定位、动画全部保留，撤销时也只还原变量。
+            const rawContent = (beforeRule.style.getPropertyValue('content') || '').trim();
+            const varMatch = /^var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,[\s\S]*)?\)$/.exec(rawContent);
+
+            if (varMatch) {
+                const name = varMatch[1];
+                const host = this.resolveRuleHost(beforeRule) || document.documentElement;
+                const prev = host.style.getPropertyValue(name);
+                host.style.setProperty(name, contentLiteral);
+                this._modifiedRuleState.varTarget = { el: host, name, prev, hadPrev: prev !== '' };
+                textarea.placeholder = ' ';
+                return;
+            }
+
+            // content 是写死的字符串：只能覆写这一条规则（保留 !important，否则压不过原规则）
             this._modifiedRuleState.rule = beforeRule;
             this._modifiedRuleState.originalContent = beforeRule.style.getPropertyValue('content');
-            beforeRule.style.setProperty('content', `"${contentEscaped}"`, 'important');
+            beforeRule.style.setProperty('content', contentLiteral, 'important');
             textarea.placeholder = ' ';
             return;
         }
@@ -189,29 +271,57 @@ export const PlaceholderModule = {
         return (maskInfo.overrideOpacity || maskInfo.overrideColor) ? maskInfo : false;
     },
 
+    /**
+     * 找承载输入框文案的伪元素规则。
+     * 递归进入 @media / @supports / @container 等分组规则（很多主题把规则写在媒体查询里）。
+     * 跳过插件自己注入的样式表，避免命中自身。
+     */
     findPlaceholderBeforeRule() {
-        for (const sheet of document.styleSheets) {
-            try {
-                if (!sheet.cssRules) continue;
-                for (const rule of sheet.cssRules) {
-                    if (rule.selectorText && rule.style) {
-                        const sText = rule.selectorText.toLowerCase();
-                        const targetsForm = sText.includes('send_textarea') || sText.includes('nonqrformitems');
-                        const isPseudo = sText.includes('::before') || sText.includes('::after') || sText.includes(':before') || sText.includes(':after');
-
-                        if (targetsForm && isPseudo) {
-                            const rawContent = rule.style.getPropertyValue('content');
-                            const contentValue = rawContent ? rawContent.trim() : '';
-
-                            if (contentValue && contentValue !== '""' && contentValue !== "''" && contentValue !== 'none') {
-                                return rule;
-                            }
-                        }
-                    }
+        const scan = (rules) => {
+            for (const rule of rules) {
+                if (rule.selectorText === undefined && rule.cssRules && rule.cssRules.length) {
+                    const found = scan(rule.cssRules); // 分组规则
+                    if (found) return found;
+                    continue;
                 }
-            } catch (e) { continue; }
+                if (!(rule.selectorText && rule.style)) continue;
+
+                const sText = rule.selectorText.toLowerCase();
+                const targetsForm = sText.includes('send_textarea') || sText.includes('nonqrformitems');
+                const isPseudo = sText.includes('::before') || sText.includes('::after') || sText.includes(':before') || sText.includes(':after');
+                if (!(targetsForm && isPseudo)) continue;
+
+                const rawContent = rule.style.getPropertyValue('content');
+                const contentValue = rawContent ? rawContent.trim() : '';
+                if (contentValue && contentValue !== '""' && contentValue !== "''" && contentValue !== 'none') {
+                    return rule;
+                }
+            }
+            return null;
+        };
+
+        for (const sheet of document.styleSheets) {
+            if (sheet.ownerNode && sheet.ownerNode.id === 'worldbook-slogan-native-style') continue;
+            let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
+            if (!rules) continue;
+            const found = scan(rules);
+            if (found) return found;
         }
         return null;
+    },
+
+    /**
+     * 把伪元素选择器还原成宿主元素：`#send_form #nonQRFormItems::after` → `#send_form #nonQRFormItems`
+     * 找不到时返回 null（调用方会退回 <html>）。
+     */
+    resolveRuleHost(rule) {
+        try {
+            const selector = (rule.selectorText || '').replace(/::?(before|after)\b/gi, '');
+            const first = selector.split(',')[0].trim();
+            return first ? document.querySelector(first) : null;
+        } catch (e) {
+            return null;
+        }
     },
 
     async onCharacterSwitch() {
@@ -324,7 +434,9 @@ export const PlaceholderModule = {
         } catch (error) { console.error('[Placeholder] 更新世界书时发生错误:', error); }
     },
 
-    resolveFallbackPlaceholder(textarea) { return textarea?.getAttribute('connected_text') || '输入想发送的消息，或输入 /? 获取帮助'; },
+    // 兜底：只还原酒馆自己的文本（connected_text），不再写死"输入想发送的消息…"，
+    // 没有内容时把输入框交给主题自己画。
+    resolveFallbackPlaceholder(textarea) { return textarea?.getAttribute('connected_text') || ''; },
 
     async applyWorldBookLogic(textarea, { setPlaceholder = true } = {}) {
         let finalPlaceholder = this.resolveFallbackPlaceholder(textarea);
