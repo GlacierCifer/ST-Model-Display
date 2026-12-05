@@ -1628,7 +1628,7 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
                     <div class="stmd-shape-panel" data-shape-panel="text">
                         <div class="stmd-row">
                             <span class="stmd-hint">内容</span>
-                            <input type="text" id="stmd_sb_thumb_text" class="text_pole stmd-grow" value="${this.escapeHtml(s.thumbText)}" placeholder="符号或任意文字">
+                            <textarea id="stmd_sb_thumb_text" class="text_pole stmd-grow" rows="2" placeholder="符号或任意文字（回车换行）">${this.escapeHtml(s.thumbText)}</textarea>
                         </div>
                         <div class="stmd-row">
                             <span class="stmd-hint">方向</span>
