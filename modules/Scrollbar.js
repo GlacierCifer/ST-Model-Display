@@ -48,18 +48,27 @@ export const ScrollbarModule = {
         sizeUnit: 'px',        // px（宽度像素，默认） | x（倍率）
         debugHud: false,       // 调试 HUD：屏幕上显示帧率/时间线状态，排查卡顿时用
         selfTest: false,       // 设备自检：在屏幕上跑一组断言，真机上靠截图读取结果
+        onlyChat: true,        // 白名单总开关：其他滚动区不响应，避免卡顿与兼容问题
+        whitelistSel: ['#chat'],   // 白名单界面（CSS 选择器）：默认只有对话/欢迎界面
         autoSmooth: true,      // iOS：按实测事件间隔自适应补间（60–220ms 线性过渡，交给合成器）
         useTimeline: true,     // 是否尝试滚动时间轴（更跟手）；关掉 = 固定浮层 + 事件驱动（保底）
         appliedSnapshot: null, // 上一次点「应用」时的完整设置快照（刷新后按它渲染，未应用的改动不生效）
     }),
 
     OVERLAY_ID: 'stmd-sb-overlay',
+    // 白名单可选项（面板里多选；默认只勾对话/欢迎界面）
+    WHITELIST_OPTIONS: [
+        { sel: '#chat', label: '对话/欢迎界面' },
+        { sel: '#right-nav-panel', label: '角色/聊天列表' },
+        { sel: '#extensions_settings', label: '扩展设置面板' },
+        { sel: '.drawer-content', label: '侧边抽屉' },
+    ],
     // 设置类面板容器：这里的滚动区不算聊天区（不按输入框裁剪、不被 document 抢）
     PANEL_SELECTORS: '#extensions_settings, #extensions_settings2, #right-nav-panel, .drawer-content, #character_popup',
     _applied: null,           // 「已应用」的设置快照：浮层只认它，面板改动不进全局
     DIRTY_KEYS: Object.freeze([
         'mode', 'colorSource', 'color', 'alpha', 'fadeAlpha', 'width', 'radius', 'hollow', 'minLen', 'fadeIdle',
-        'thumbOffset', 'hitPad', 'side', 'shape', 'thumbText', 'textAlign', 'textDir', 'imageUrl', 'svgCode',
+        'thumbOffset', 'hitPad', 'side', 'shape', 'thumbText', 'textAlign', 'textDir', 'onlyChat', 'whitelistSel', 'imageUrl', 'svgCode',
         'contentW', 'contentH', 'size', 'sizeUnit', 'autoSmooth', 'useTimeline',
     ]),
     OVERLAY_GEOM_MAX_AGE: 300,  // 几何缓存寿命(ms)：滚动中最多每 300ms 重算一次（每次都要读 layout，iOS 上尤其贵）
@@ -89,20 +98,30 @@ export const ScrollbarModule = {
 
     init() {
         const settings = this.getSettings();
+        // 旧版每次应用会把上一次的快照再套进新快照里（appliedSnapshot.appliedSnapshot…），
+        // 设置文件会连带图片 dataURL 一起层层膨胀；这里顺手压平一次。
+        if (settings.appliedSnapshot) settings.appliedSnapshot = this._snapshot(settings.appliedSnapshot);
         // 刷新后按「上次应用时的快照」渲染：面板里没点应用的改动不应该生效
         const snap = settings.appliedSnapshot;
-        if (snap && typeof snap === 'object') this._applied = { ...snap };
+        if (snap && typeof snap === 'object') this._applied = this._snapshot(snap);
         if (settings.featureEnabled && settings.enabled) this.apply(true, snap && typeof snap === 'object' ? this._applied : null);
         else if (!settings.featureEnabled) {
             document.getElementById(this.STYLE_ID)?.remove();
             this.stopOverlay();
         }
         // 没应用过也要有个基线，否则「有未应用改动」的提示永远不出现
-        if (!this._applied) this._applied = { ...settings };
+        if (!this._applied) this._applied = this._snapshot(settings);
         this.refreshUi();
         window.STModelDisplay = window.STModelDisplay || {};
         window.STModelDisplay.scrollbar = this;   // 基准脚本/调试读取 _dbg 与内部状态（只读）
         console.log('[模块-滚动条] 初始化完成，模式:', settings.mode);
+    },
+
+    /** 快照副本：永远不带 appliedSnapshot 本身，否则每点一次「应用」就套一层，设置文件会越滚越大 */
+    _snapshot(obj) {
+        const copy = { ...obj };
+        delete copy.appliedSnapshot;
+        return copy;
     },
 
     getSettings() {
@@ -170,8 +189,40 @@ html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
         }
 
         if (s.mode === 'overlay') {
-            return `/* 小美化集 · 滚动条（自绘模式：藏掉原生，浮层自己画） */
-html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
+            // 白名单开（默认）：对话/欢迎界面用浮层自绘，藏掉它自己的原生条；
+            // 其他界面退回「上色系统滑块」——纯 CSS 一次性注入，滚动时没有任何 JS 开销。
+            const onlyChat = s.onlyChat !== false;
+            const wl = this._whitelistSelectors();
+            const wlCss = wl.map((sel) => `html body ${sel}`).join(', ');
+            const nativeRules = onlyChat
+                ? `html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
+    scrollbar-width: thin !important;
+    scrollbar-color: ${rgba} transparent !important;
+}
+/* 老内核（不支持 scrollbar-color 的 Safari）：退回用 ::-webkit-scrollbar 上色 */
+@supports not (scrollbar-color: red blue) {
+    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar-thumb {
+        background-color: ${rgba};
+        border-radius: 8px;
+    }
+    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar-track {
+        background: transparent;
+    }
+}
+${wlCss} {
+    scrollbar-width: none !important;
+    scrollbar-color: auto !important;
+}
+${wl.map((sel) => `html body ${sel}::-webkit-scrollbar`).join(', ')}, html body #${this.OVERLAY_ID}::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}`
+                : `html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
     scrollbar-width: none !important;
     scrollbar-color: auto !important;
 }
@@ -180,9 +231,14 @@ html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar {
     display: none !important;
     width: 0 !important;
     height: 0 !important;
-}
+}`;
+            const clipTargets = onlyChat
+                ? `${wlCss}, html body .stmd-tracked`
+                : 'html body #chat, html body .scrollableInner, html body .drawer-content, html body .stmd-tracked';
+            return `/* 小美化集 · 滚动条（自绘模式：${onlyChat ? '对话界面自绘 + 其他界面上色系统条' : '全部自绘'}） */
+${nativeRules}
 /* 阻断滚动链：滚到底后动量不要再传给 document，否则滑块会在两套映射间跳 */
-html body #chat, html body .scrollableInner, html body .drawer-content, html body .stmd-tracked {
+${clipTargets} {
     overscroll-behavior: contain !important;
     /* 贴边时滑块会伸进 padding 区，WebKit 会把它算成可滚动溢出 → 容器能左右拖。
        这里直接禁掉横向滚动：视觉不影响（本来也是垂直滚动条），体感更像原生。 */
@@ -260,7 +316,12 @@ html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
         if (!base) return false;
         const cur = this.getSettings();
         for (const k of this.DIRTY_KEYS) {
-            if ((base[k] ?? null) !== (cur[k] ?? null)) return true;
+            // whitelistSel 是数组：直接比引用永远不相等，会一直误报「有未应用的改动」
+            const a = base[k] ?? null;
+            const b = cur[k] ?? null;
+            if (typeof a === 'object' || typeof b === 'object') {
+                if (JSON.stringify(a) !== JSON.stringify(b)) return true;
+            } else if (a !== b) return true;
         }
         return false;
     },
@@ -370,10 +431,10 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
     apply(silent = false, source = null) {
         const settings = source || this.getSettings();
         // 关键：这一刻的设置才生效。之后面板里怎么改都只影响预览，直到再次点应用。
-        this._applied = { ...settings };
+        this._applied = this._snapshot(settings);
         // 只有真正点「应用」才更新持久化快照；加载时按快照渲染不覆盖快照
         if (!source) {
-            this.getSettings().appliedSnapshot = { ...this._applied };
+            this.getSettings().appliedSnapshot = this._snapshot(this._applied);
         }
         const css = this.buildCss(settings);
         let el = document.getElementById(this.STYLE_ID);
@@ -427,7 +488,7 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         const settings = this.getSettings();
         settings.enabled = false;
         settings.appliedSnapshot = null;
-        this._applied = { ...settings };   // 清除后也重置基线，提示条不要挂着
+        this._applied = this._snapshot(settings);   // 清除后也重置基线，提示条不要挂着
         this.saveSettings();
         this.refreshUi();
         showToast('已清除，恢复原生滚动条');
@@ -568,6 +629,25 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
     },
 
     /** 预览框 / 输入框自己会滚，不能认领全局滚动条宿主 */
+    /** 白名单：只有对话/欢迎界面（#chat）响应；关掉开关则恢复「所有滚动区都响应」 */
+    _whitelistSelectors() {
+        const list = this.getSettings().whitelistSel;
+        const clean = Array.isArray(list) ? list.filter((x) => typeof x === 'string' && x.trim()) : [];
+        return clean.length ? clean : ['#chat'];
+    },
+
+    /** 白名单：只有选中的界面响应；关掉开关则恢复「所有滚动区都响应」 */
+    _allowedScroller(sc) {
+        if (this.getSettings().onlyChat === false) return true;
+        if (!sc || !sc.matches) return false;
+        try {
+            // #chat 只认容器本身（里面的嵌套滚动区不抢）；其他界面允许是容器内部元素
+            return this._whitelistSelectors().some((sel) => sc.matches(sel) || (sel !== '#chat' && sc.closest && sc.closest(sel)));
+        } catch (e) {
+            return false;
+        }
+    },
+
     _excludedScroller(sc) {
         try {
             if (sc.matches && sc.matches('textarea, input, select, [contenteditable="true"], [contenteditable=""]')) return true;
@@ -580,6 +660,8 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
 
     /** 排一帧（同一帧内多次滚动/拖动只算一次）。不读 layout。 */
     _schedule(scroller) {
+        // 白名单外的滚动区直接不理（不认领、不测量、不加锁）
+        if (!this._allowedScroller(scroller)) return;
         if (!scroller) return;
         // 预览框/输入框自己会滚，绝不能把全局滚动条宿主搬进去（实测会被塞进 TEXTAREA、滑块消失）
         if (this._excludedScroller(scroller)) return;
@@ -883,6 +965,10 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         else if (!hasChat) mark(null, 'no-chat');   // 主页/欢迎页没有会话，不该算失败
         else if (!lastMes) mark(null, 'no-mes');
         else mark(!!lastMes.querySelector('.model-display-wrapper'), lastMes.querySelector('.model-display-wrapper') ? '' : 'missing');
+
+        // ⑨ 白名单状态
+        if (this.getSettings().onlyChat === false) mark(null, 'wl:off');
+        else mark(true, 'wl:' + this._whitelistSelectors().join('|'));
 
         el.textContent = '自检 ' + (this._railMode ? 'rail' : 'fixed') + '  ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '\n' + out.join(' ');
     },
@@ -1472,10 +1558,27 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             item.classList.toggle('stmd-on', !!checked);
         });
 
-        // 只显示当前模式独有的面板（目前只有自绘的额外设置）
-        document.querySelectorAll('.stmd-mode-panel').forEach((panel) => {
-            panel.style.display = panel.dataset.panel === s.mode ? '' : 'none';
+        // 外观/位置/性能只属于自绘模式：系统模式直接收起整组，避免看到无效设置
+        document.querySelectorAll('.stmd-sb [data-overlay-only]').forEach((el) => {
+            el.style.display = s.mode === 'overlay' ? '' : 'none';
         });
+
+        // 分组标题右侧的当前值摘要：不展开也知道里面是什么
+        const sum = (id, text) => {
+            const el = document.getElementById(id);
+            if (el && el.textContent !== text) el.textContent = text;
+        };
+        const shapeName = { bar: '色条', text: '文字', image: '图片', svg: 'SVG' }[s.shape] || '色条';
+        sum('stmd_sect_look_sum', s.shape === 'bar'
+            ? `${shapeName} · 宽 ${s.width}`
+            : `${shapeName} · ${s.sizeUnit === 'px' ? `${s.size}px` : `${s.size}×`}`);
+        sum('stmd_sect_place_sum', `${s.side === 'left' ? '贴左' : '贴右'} · 偏移 ${s.thumbOffset}`);
+        const wlLabel = (sel) => (this.WHITELIST_OPTIONS.find((o) => o.sel === sel)?.label || sel);
+        const wlPick = Array.isArray(s.whitelistSel) && s.whitelistSel.length ? s.whitelistSel : ['#chat'];
+        sum('stmd_sect_scope_sum', s.onlyChat === false
+            ? '全部界面'
+            : (wlPick.length === 1 ? wlLabel(wlPick[0]) : `${wlLabel(wlPick[0])} 等 ${wlPick.length} 处`));
+        sum('stmd_sect_perf_sum', s.useTimeline !== false ? '时间轴' : '事件驱动');
 
         this.renderPreview();
 
@@ -1489,6 +1592,12 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             alphaWarn.style.display = warnOn ? '' : 'none';
             alphaWarn.dataset.on = String(warnOn);
         }
+        chk('stmd_sb_onlychat', s.onlyChat !== false);
+        const wlRow = document.getElementById('stmd_sb_wl_row');
+        if (wlRow) wlRow.style.display = s.onlyChat === false ? 'none' : '';
+        const wlHint = document.getElementById('stmd_sb_wl_hint');
+        if (wlHint) wlHint.style.display = s.onlyChat === false ? 'none' : '';
+        document.querySelectorAll('.stmd-wl-opt').forEach((el) => { el.checked = Array.isArray(s.whitelistSel) && s.whitelistSel.includes(el.dataset.sel); });
         chk('stmd_sb_debug', s.debugHud !== false);
         this._hud(!!s.debugHud);
         chk('stmd_sb_selftest', !!s.selfTest);
@@ -1526,7 +1635,7 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
                 <label class="checkbox_label"><input type="radio" name="stmd_sb_color_source" value="custom" ${s.colorSource === 'custom' ? 'checked' : ''}> <span>自定义</span></label>
                 <input type="color" id="stmd_sb_color" value="${s.color}">
             </div>
-            <div class="stmd-row">
+            <div class="stmd-row stmd-alpha">
                 <span class="stmd-hint">透明度</span>
                 <input type="range" id="stmd_sb_alpha" min="0.02" max="1" step="0.01" value="${s.alpha}">
                 <code id="stmd_sb_alpha_val">${Number(s.alpha).toFixed(2)}</code>
@@ -1570,108 +1679,134 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
                 <span class="stmd-hint">等比缩放；倍率 1 = 现在的大小</span>
             </div>`;
 
+        const wlLabel = (sel) => (this.WHITELIST_OPTIONS.find((o) => o.sel === sel)?.label || sel);
+        const wlPick = Array.isArray(s.whitelistSel) && s.whitelistSel.length ? s.whitelistSel : ['#chat'];
+        const wlSum = s.onlyChat === false
+            ? '全部界面'
+            : (wlPick.length === 1 ? wlLabel(wlPick[0]) : `${wlLabel(wlPick[0])} 等 ${wlPick.length} 处`);
+        const shapeName = { bar: '色条', text: '文字', image: '图片', svg: 'SVG' }[s.shape] || '色条';
+        const lookSum = s.shape === 'bar'
+            ? `${shapeName} · 宽 ${s.width}`
+            : `${shapeName} · ${s.sizeUnit === 'px' ? `${s.size}px` : `${s.size}×`}`;
+
+        const sect = (key, title, sumId, sumText, body) => `
+            <div class="stmd-sect" data-sect="${key}"${key === 'look' || key === 'place' || key === 'perf' ? ' data-overlay-only="1"' : ''}>
+                <div class="stmd-sect-head" role="button" tabindex="0" aria-expanded="false">
+                    <span class="stmd-sect-title">${title}</span>
+                    <span class="stmd-sect-sum" id="${sumId}">${sumText}</span>
+                    <i class="fa-solid fa-chevron-down stmd-sect-chevron"></i>
+                </div>
+                <div class="stmd-sect-body">${body}</div>
+            </div>`;
+
+        const lookBody = `
+            <div class="stmd-field stmd-field-stack">
+                <span class="stmd-field-label">材质</span>
+                <div class="stmd-opts stmd-opts-2x2">
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="bar" ${s.shape === 'bar' ? 'checked' : ''}> <span>色条</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="text" ${s.shape === 'text' ? 'checked' : ''}> <span>文字/符号</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="image" ${s.shape === 'image' ? 'checked' : ''}> <span>图片</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="svg" ${s.shape === 'svg' ? 'checked' : ''}> <span>SVG</span></label>
+                </div>
+            </div>
+            ${shapeRow}
+            ${sizeRow}
+            <div class="stmd-shape-panel" data-shape-panel="text">
+                <div class="stmd-row">
+                    <span class="stmd-hint">内容</span>
+                    <textarea id="stmd_sb_thumb_text" class="text_pole stmd-grow" rows="2" placeholder="符号或任意文字（回车换行）">${this.escapeHtml(s.thumbText)}</textarea>
+                </div>
+                <div class="stmd-row">
+                    <span class="stmd-hint">方向</span>
+                    <select id="stmd_sb_text_dir" class="text_pole">
+                        <option value="down" ${s.textDir === 'down' ? 'selected' : ''}>字底朝下</option>
+                        <option value="up" ${s.textDir === 'up' ? 'selected' : ''}>字底朝上</option>
+                        <option value="left" ${s.textDir === 'left' ? 'selected' : ''}>字底朝左</option>
+                        <option value="right" ${s.textDir === 'right' ? 'selected' : ''}>字底朝右</option>
+                    </select>
+                </div>
+            </div>
+            <div class="stmd-shape-panel" data-shape-panel="image">
+                <div class="stmd-row">
+                    <span class="stmd-hint">图片地址</span>
+                    <input type="text" id="stmd_sb_image_url" class="text_pole stmd-grow" value="${this.escapeHtml(s.imageUrl)}" placeholder="https://… 或 backgrounds/xx.png">
+                </div>
+                <div class="stmd-row">
+                    <button id="stmd_sb_image_pick" class="menu_button menu_button_icon"><i class="fa-solid fa-upload"></i><span>从本机选择图片</span></button>
+                    <input type="file" id="stmd_sb_image_file" accept="image/*" style="display:none">
+                    <span id="stmd_sb_image_info" class="stmd-hint">上传的图会压缩后存进设置，不需要图床</span>
+                </div>
+            </div>
+            <div class="stmd-shape-panel" data-shape-panel="svg">
+                <textarea id="stmd_sb_svg" rows="4" class="text_pole stmd-grow" placeholder="<svg viewBox=&quot;0 0 20 200&quot;>…</svg>">${this.escapeHtml(s.svgCode)}</textarea>
+            </div>`;
+
+        const placeBody = `
+            <div class="stmd-field">
+                <span class="stmd-field-label">位置</span>
+                <div class="stmd-opts">
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_side" value="right" ${s.side !== 'left' ? 'checked' : ''}> <span>贴右</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_side" value="left" ${s.side === 'left' ? 'checked' : ''}> <span>贴左</span></label>
+                </div>
+            </div>
+            <div class="stmd-field">
+                <span class="stmd-field-label">位置偏移</span>
+                <span class="stmd-field-ctl">
+                    <input type="number" id="stmd_sb_offset" min="-200" max="200" step="1" value="${s.thumbOffset}" class="text_pole stmd-num">
+                    <span class="stmd-unit">px</span>
+                </span>
+            </div>
+            <div class="stmd-field">
+                <span class="stmd-field-label">命中区</span>
+                <span class="stmd-field-ctl">
+                    <input type="number" id="stmd_sb_hitpad" min="0" max="24" step="1" value="${s.hitPad}" class="text_pole stmd-num">
+                    <span class="stmd-unit">px</span>
+                </span>
+            </div>
+            <div class="stmd-hint">偏移：负数左移、正数右移；命中区：0 = 只按视觉范围，细条调大更好抓。</div>`;
+
+        const scopeBody = `
+            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_onlychat" ${s.onlyChat !== false ? 'checked' : ''}> <span>只在勾选的界面显示</span></label>
+            <div class="stmd-hint" id="stmd_sb_wl_hint" style="${s.onlyChat === false ? 'display:none' : ''}">其他面板不响应，更稳也更省。</div>
+            <div class="stmd-wl-grid" id="stmd_sb_wl_row" style="${s.onlyChat === false ? 'display:none' : ''}">
+                ${this.WHITELIST_OPTIONS.map((opt, i) => `<label class="checkbox_label"><input type="checkbox" class="stmd-wl-opt" id="stmd_wl_${i}" data-sel="${opt.sel}" ${Array.isArray(s.whitelistSel) && s.whitelistSel.includes(opt.sel) ? 'checked' : ''}> <span>${opt.label}</span></label>`).join('')}
+            </div>`;
+
+        const perfBody = `
+            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_usetimeline" ${s.useTimeline !== false ? 'checked' : ''}> <span>使用滚动时间轴（更跟手）</span></label>
+            <div class="stmd-hint">关掉退回事件驱动，滑块可能抖，但一定能用。</div>
+            <div id="stmd_sb_autosmooth_row">
+                <label class="checkbox_label"><input type="checkbox" id="stmd_sb_autosmooth" ${s.autoSmooth !== false ? 'checked' : ''}> <span>自动补间（旧内核回退用）</span></label>
+                <div class="stmd-hint">这台机器可能不支持滚动时间轴；补间会按机型产生轻微抖动，慎用。</div>
+            </div>
+            <div class="stmd-warn">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span>自绘会多画一个浮层，低端机可能轻微掉帧；不占布局宽度，松手会淡出。</span>
+            </div>`;
+
         return `
             <div class="stmd-sb">
-                <div class="stmd-warn" id="stmd_sb_dirty" style="display:none">
-                    <i class="fa-solid fa-circle-exclamation"></i>
-                    <span>有未应用的改动 —— 现在只有预览会变，点下面的「应用」才会生效</span>
-                </div>
-                ${modeItem('fade', '系统', '用系统原生滚动条，只换颜色：桌面会淡出、安卓常驻、iOS 覆盖式。宽度/圆角不可调。')}
-                ${modeItem('overlay', '自绘', '藏掉原生条、自己画一条：宽度/圆角/空心/材质/淡出全都能调，代价是多一点设备负担。')}
-
-                <div class="stmd-preview">
-                    <div class="stmd-preview-box">
-                        <textarea id="stmd_sb_preview_text" class="stmd-preview-text" spellcheck="false">${this.escapeHtml(this.previewText || '灯影落在旧木桌上，茶凉了也没人续。\n滚动这个框，就能看到滚动条的样子：宽度、圆角、颜色、透明度、材质、位置都按上面的设置来。\n\n窗外的雨把街灯揉成一团暖黄，\n远处的钟声敲了七下。\n她说等这场雨停了就走，\n可雨一直没停，\n她也没再提。\n\n—— 剩下的空白，留给你自己填。')}</textarea>
-                        <div class="stmd-preview-bar" id="stmd_sb_preview_bar"><i id="stmd_sb_preview_thumb"></i></div>
-                    </div>
-                    <div class="stmd-hint">可以自己在框里加减文字，滚动看效果（只是预览，不点「应用」不会改到界面）</div>
-                </div>
-
-                <div class="stmd-shared">${colorRow}</div>
-
-                <div class="stmd-mode-panel" data-panel="overlay">
-                    <div class="stmd-row">
-                        <span class="stmd-hint">位置</span>
-                        <label class="checkbox_label"><input type="radio" name="stmd_sb_side" value="right" ${s.side !== 'left' ? 'checked' : ''}> <span>贴右</span></label>
-                        <label class="checkbox_label"><input type="radio" name="stmd_sb_side" value="left" ${s.side === 'left' ? 'checked' : ''}> <span>贴左</span></label>
-                        <span class="stmd-hint">贴左适合左手操作</span>
+                <div class="stmd-sb-core">
+                    <div class="stmd-modes">
+                        ${modeItem('fade', '系统', '只换颜色；宽度不可调')}
+                        ${modeItem('overlay', '自绘', '尺寸/材质都能调')}
                     </div>
 
-                    <div class="stmd-row">
-                        <span class="stmd-hint">位置偏移</span>
-                        <input type="number" id="stmd_sb_offset" min="-200" max="200" step="1" value="${s.thumbOffset}" class="text_pole stmd-num">
-                        <span class="stmd-hint">px（负数左移，正数右移）</span>
-                    </div>
+                    <div class="stmd-shared">${colorRow}</div>
 
-                    <div class="stmd-row">
-                        <span class="stmd-hint">命中区</span>
-                        <input type="number" id="stmd_sb_hitpad" min="0" max="24" step="1" value="${s.hitPad}" class="text_pole stmd-num">
-                        <span class="stmd-hint">px（左右外扩，视觉不变；0 = 只按视觉范围）</span>
-                    </div>
-
-                    <div class="stmd-row">
-                        <label class="checkbox_label"><input type="checkbox" id="stmd_sb_usetimeline" ${s.useTimeline !== false ? 'checked' : ''}> <span>使用滚动时间轴（更跟手）</span></label>
-                        <span class="stmd-hint">关掉会退回固定浮层 + 事件驱动，滑块可能抖，但一定能用</span>
-                    </div>
-                    <div class="stmd-row" id="stmd_sb_autosmooth_row">
-                        <label class="checkbox_label"><input type="checkbox" id="stmd_sb_autosmooth" ${s.autoSmooth !== false ? 'checked' : ''}> <span>自动补间（旧内核回退用）</span></label>
-                        <span class="stmd-hint">这台机器可能不支持滚动时间轴，事件补间或许会根据机型产生抖动，慎用</span>
-                    </div>
-
-                    <div class="stmd-row">
-                        <span class="stmd-hint">材质</span>
-                        <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="bar" ${s.shape === 'bar' ? 'checked' : ''}> <span>色条</span></label>
-                        <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="text" ${s.shape === 'text' ? 'checked' : ''}> <span>文字/符号</span></label>
-                        <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="image" ${s.shape === 'image' ? 'checked' : ''}> <span>图片</span></label>
-                        <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="svg" ${s.shape === 'svg' ? 'checked' : ''}> <span>SVG</span></label>
-                    </div>
-
-                    ${shapeRow}
-                    ${sizeRow}
-
-                    <div class="stmd-shape-panel" data-shape-panel="text">
-                        <div class="stmd-row">
-                            <span class="stmd-hint">内容</span>
-                            <textarea id="stmd_sb_thumb_text" class="text_pole stmd-grow" rows="2" placeholder="符号或任意文字（回车换行）">${this.escapeHtml(s.thumbText)}</textarea>
+                    <div class="stmd-preview">
+                        <div class="stmd-preview-box stmd-preview-compact">
+                            <textarea id="stmd_sb_preview_text" class="stmd-preview-text" spellcheck="false">${this.escapeHtml(this.previewText || '灯影落在旧木桌上，茶凉了也没人续。\n滚动这个框，就能看到滚动条的样子：宽度、圆角、颜色、透明度、材质、位置都按上面的设置来。\n\n窗外的雨把街灯揉成一团暖黄，\n远处的钟声敲了七下。\n她说等这场雨停了就走，\n可雨一直没停，\n她也没再提。\n\n—— 剩下的空白，留给你自己填。')}</textarea>
+                            <div class="stmd-preview-bar" id="stmd_sb_preview_bar"><i id="stmd_sb_preview_thumb"></i></div>
                         </div>
-                        <div class="stmd-row">
-                            <span class="stmd-hint">方向</span>
-                            <select id="stmd_sb_text_dir" class="text_pole">
-                                <option value="down" ${s.textDir === 'down' ? 'selected' : ''}>字底朝下</option>
-                                <option value="up" ${s.textDir === 'up' ? 'selected' : ''}>字底朝上</option>
-                                <option value="left" ${s.textDir === 'left' ? 'selected' : ''}>字底朝左</option>
-                                <option value="right" ${s.textDir === 'right' ? 'selected' : ''}>字底朝右</option>
-                            </select>
-
-                        </div>
-                    </div>
-
-                    <div class="stmd-shape-panel" data-shape-panel="image">
-                        <div class="stmd-row">
-                            <span class="stmd-hint">图片地址</span>
-                            <input type="text" id="stmd_sb_image_url" class="text_pole stmd-grow" value="${this.escapeHtml(s.imageUrl)}" placeholder="https://… 或 backgrounds/xx.png">
-                        </div>
-                        <div class="stmd-row">
-                            <button id="stmd_sb_image_pick" class="menu_button menu_button_icon"><i class="fa-solid fa-upload"></i><span>从本机选择图片</span></button>
-                            <input type="file" id="stmd_sb_image_file" accept="image/*" style="display:none">
-                            <span id="stmd_sb_image_info" class="stmd-hint">上传的图会压缩后直接存进设置，不需要图床</span>
-                        </div>
-                    </div>
-
-                    <div class="stmd-shape-panel" data-shape-panel="svg">
-                        <textarea id="stmd_sb_svg" rows="4" class="text_pole stmd-grow" placeholder="<svg viewBox=&quot;0 0 20 200&quot;>…</svg>">${this.escapeHtml(s.svgCode)}</textarea>
-                    </div>
-
-                    <div class="stmd-warn">
-                        <i class="fa-solid fa-triangle-exclamation"></i>
-                        <span>自绘模式会在滚动时更新一个浮层，比原生多一点开销（低端机可能轻微掉帧）。不占布局宽度，松手会淡出。</span>
+                        <div class="stmd-hint">可直接改字、滚动看效果；不点「应用」不会生效。</div>
                     </div>
                 </div>
 
-                <div class="stmd-row stmd-actions">
-                    <button id="stmd_sb_apply" class="menu_button menu_button_icon"><i class="fa-solid fa-paintbrush"></i><span>应用</span></button>
-                    <button id="stmd_sb_clear" class="menu_button menu_button_icon"><i class="fa-solid fa-eraser"></i><span>清除样式</span></button>
-                </div>
+                ${sect('look', '外观', 'stmd_sect_look_sum', lookSum, lookBody)}
+                ${sect('place', '位置', 'stmd_sect_place_sum', `${s.side === 'left' ? '贴左' : '贴右'} · 偏移 ${s.thumbOffset}`, placeBody)}
+                ${sect('scope', '显示范围', 'stmd_sect_scope_sum', wlSum, scopeBody)}
+                ${sect('perf', '性能', 'stmd_sect_perf_sum', s.useTimeline !== false ? '时间轴' : '事件驱动', perfBody)}
 
                 <div class="stmd-adv" id="stmd_sb_adv">
                     <button type="button" class="stmd-adv-toggle" id="stmd_sb_adv_toggle">
@@ -1690,10 +1825,17 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
                         <div class="stmd-hint">报错时把这块截图发我：自检会直接写出是哪一项、偏了多少。</div>
                     </div>
                 </div>
+
+                <div class="stmd-sb-actions">
+                    <span class="stmd-dirty" id="stmd_sb_dirty" style="display:none"><i class="fa-solid fa-circle-exclamation"></i> 有未应用的改动</span>
+                    <div class="stmd-sb-actions-btns">
+                        <button id="stmd_sb_apply" class="menu_button menu_button_icon"><i class="fa-solid fa-paintbrush"></i><span>应用</span></button>
+                        <button id="stmd_sb_clear" class="menu_button menu_button_icon"><i class="fa-solid fa-eraser"></i><span>清除样式</span></button>
+                    </div>
+                </div>
             </div>
         `;
     },
-
     bindSettingsEvents() {
         // 「调试与自检」折叠：默认收起，普通设置里不出现排查项
         const advToggle = document.getElementById('stmd_sb_adv_toggle');
@@ -1707,9 +1849,31 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
                 advToggle.classList.toggle('stmd-open', !open);
             });
         }
+        // 分组折叠：各组独立开合（不跟外层「聊天显示/外观…」的单开手风琴联动）
+        const setSectOpen = (sect, open) => {
+            if (!sect) return;
+            sect.classList.toggle('open', !!open);
+            sect.querySelector('.stmd-sect-head')?.setAttribute('aria-expanded', String(!!open));
+        };
+        $(document).on('click.miscBeautify', '.stmd-sect-head', function () {
+            const sect = this.closest('.stmd-sect');
+            if (!sect) return;
+            setSectOpen(sect, !sect.classList.contains('open'));
+        });
+        $(document).on('keydown.miscBeautify', '.stmd-sect-head', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.click(); }
+        });
+        // 首次进入：自绘展开「外观」，系统模式展开「显示范围」，其余保持收起
+        if (!this._sectDefaulted) {
+            this._sectDefaulted = true;
+            const key = this.getSettings().mode === 'overlay' ? 'look' : 'scope';
+            setSectOpen(document.querySelector(`.stmd-sect[data-sect="${key}"]`), true);
+        }
+
         const saveFromUi = (event) => {
 
             const s = this.getSettings();
+            const prevMode = s.mode;
             const mode = document.querySelector('input[name="stmd_sb_mode"]:checked');
             const src = document.querySelector('input[name="stmd_sb_color_source"]:checked');
             if (mode) s.mode = mode.value;
@@ -1734,6 +1898,13 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
 
             const shape = document.querySelector('input[name="stmd_sb_shape"]:checked');
             if (shape) s.shape = shape.value;
+            const onlyChatEl = document.getElementById('stmd_sb_onlychat');
+            if (onlyChatEl) s.onlyChat = !!onlyChatEl.checked;
+            const wlOpts = Array.from(document.querySelectorAll('.stmd-wl-opt'));
+            if (wlOpts.length) {
+                const picked = wlOpts.filter((el) => el.checked).map((el) => el.dataset.sel);
+                s.whitelistSel = picked.length ? picked : ['#chat'];   // 至少保留对话界面
+            }
             const dbgEl = document.getElementById('stmd_sb_debug');
             if (dbgEl) s.debugHud = !!dbgEl.checked;
             const selfEl = document.getElementById('stmd_sb_selftest');
@@ -1774,6 +1945,16 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             // 自绘模式的负载提醒：选中时显示
             // 只存设置 + 刷新预览；真正生效必须点「应用」
             this.refreshUi();
+            // 切换模式时：进入自绘顺手展开「外观」，进入系统顺手展开「显示范围」。
+            // 只在模式真的变了的时候做，避免用户手动收起后被反复打开。
+            const nowMode = this.getSettings().mode;
+            if (nowMode !== prevMode) {
+                if (nowMode === 'overlay') {
+                    setSectOpen(document.querySelector('.stmd-sect[data-sect="look"]'), true);
+                } else if (nowMode === 'fade') {
+                    setSectOpen(document.querySelector('.stmd-sect[data-sect="scope"]'), true);
+                }
+            }
             this._invalidateOverlay();
         };
 
@@ -1820,7 +2001,7 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             saveFromUi();
         });
 
-        $(document).on('change.miscBeautify input.miscBeautify', '#stmd_sb_color, #stmd_sb_alpha, #stmd_sb_hollow, input[name="stmd_sb_mode"], input[name="stmd_sb_color_source"], input[name="stmd_sb_shape"], #stmd_sb_thumb_text, #stmd_sb_text_dir, #stmd_sb_image_url, #stmd_sb_svg, #stmd_sb_size_unit, input[name="stmd_sb_side"], #stmd_sb_debug, #stmd_sb_autosmooth, #stmd_sb_usetimeline, #stmd_sb_selftest', saveFromUi);
+        $(document).on('change.miscBeautify input.miscBeautify', '#stmd_sb_color, #stmd_sb_alpha, #stmd_sb_hollow, input[name="stmd_sb_mode"], input[name="stmd_sb_color_source"], input[name="stmd_sb_shape"], #stmd_sb_thumb_text, #stmd_sb_text_dir, #stmd_sb_image_url, #stmd_sb_svg, #stmd_sb_size_unit, input[name="stmd_sb_side"], #stmd_sb_debug, #stmd_sb_autosmooth, #stmd_sb_usetimeline, #stmd_sb_selftest, #stmd_sb_onlychat, .stmd-wl-opt', saveFromUi);
         // 预览框：滚动 / 改字都实时重画（scroll 不冒泡，必须直接绑在元素上）
         const previewText = document.getElementById('stmd_sb_preview_text');
         if (previewText && !previewText.dataset.stmdBound) {
