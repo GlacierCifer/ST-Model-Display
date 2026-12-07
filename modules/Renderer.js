@@ -1038,6 +1038,20 @@ export const RendererModule = {
 
     getSettings() { return readSettings(); },
 
+    /** 只读快照：集成夹具（test/stream-harness.mjs）与真机排查用，不参与任何渲染逻辑 */
+    debugState() {
+        return {
+            enabled: readSettings().enabled,
+            generating: isGenerating,
+            rawLength: streamRawText.length,
+            views: [...streamViews.keys()],
+            records: allRecords.size,
+            mounted: mounted.length,
+            lastSig: lastStreamScanSig,
+            hidden: document.hidden,
+        };
+    },
+
     saveSettings(patch = {}) {
         extension_settings[settingsKey()] = { ...readSettings(), ...patch };
         saveSettingsDebounced();

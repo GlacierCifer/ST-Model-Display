@@ -111,8 +111,14 @@ docs/screenshots/      # README 用图
 ## 自测
 
 ```bash
-node test/run.mjs     # 16 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
+node test/run.mjs              # 16 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
+node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）
 ```
+
+流式夹具的做法：不动扩展代码，在页面里伪造一条「带前端卡的最后一条消息」+ 假 chat 数组，
+再按真实顺序发 `generation_started → stream_token_received → generation_ended`，断言 DOM：
+未闭合的块不渲染、闭合后卡夹在原文位置、后续 token 不重建 iframe、生成结束保留视图、
+编辑/切聊天能交还原生渲染。改流式逻辑前先跑它。
 
 ## 更新日志
 
