@@ -1,13 +1,17 @@
 import { saveSettingsDebounced } from '../../../../../script.js';
+import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { power_user } from '../../../../../scripts/power-user.js';
 
-// Screenshot privacy: mask sensitive names/avatars in the visible viewport.
+// Screenshot privacy: mask sensitive names/avatars.
 //
 // Rules are explicit rows (pattern + replacement) and only run when the user
 // presses 应用 — typing a half-finished pattern must never repaint the page.
-// Only elements currently on screen are processed; the pass re-runs after the
-// page settles (entering a character, switching chats, scrolling, ...).
+//
+// 扫描策略（2026-12-07 改）：以前每次滚动/改尺寸都对整页每个文本节点跑一遍
+// getBoundingClientRect 判断可见性——一次滚动停顿就要几千次强制布局，手机上是主要卡顿源。
+// 现在：打码是改内容，看不见的地方改了也不影响观感，所以不再看视口；
+// 只在「内容真的变了」（新增节点 / 文本被改写）时处理变化的那一小块，滚动与改尺寸完全不触发扫描。
 
 const STYLE_CLASS = {
     blur: 'stmd-mask-blur',
@@ -43,13 +47,6 @@ function buildRegex(pattern) {
     }
 }
 
-function isVisible(element) {
-    if (!element || !element.isConnected) return false;
-    const rect = element.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) return false;
-    return rect.bottom >= 0 && rect.top <= window.innerHeight && rect.right >= 0 && rect.left <= window.innerWidth;
-}
-
 export const PrivacyMaskModule = {
     name: 'privacy_mask',
 
@@ -63,9 +60,11 @@ export const PrivacyMaskModule = {
 
     _observer: null,
     _timer: null,
-    _settleTimer: null,
     _running: false,
     _applied: null,
+    _pending: new Set(),     // 待处理的新增节点（增量扫描用）
+    _needFull: false,        // 下一次要不要全量扫（启用 / 改规则 / 切聊天）
+    _chatHandler: null,
 
     getSettings() {
         if (!extension_settings[this.name]) {
@@ -98,62 +97,104 @@ export const PrivacyMaskModule = {
 
     init() {
         this.watch();
-        this.schedule(0);
+        this.bindChatEvents();
+        this.schedule(0, true);
     },
 
     watch() {
         if (this._observer) return;
-        const target = document.getElementById('chat') || document.body;
-        this._observer = new MutationObserver(() => {
-            // Nothing to do until the user confirms a mask.
+        this._observer = new MutationObserver((mutations) => {
+            // 没确认过打码就什么都不做（和以前一致）
             if (!this._applied) return;
-            this.schedule(300);
+            let changed = false;
+            for (const mutation of mutations) {
+                if (mutation.type === 'childList') {
+                    for (const node of mutation.addedNodes) {
+                        if (node.nodeType === Node.ELEMENT_NODE) {
+                            this._pending.add(node);
+                            changed = true;
+                        }
+                    }
+                } else if (mutation.type === 'characterData') {
+                    const parent = mutation.target?.parentElement;
+                    if (parent) { this._pending.add(parent); changed = true; }
+                }
+            }
+            if (changed || this._pending.size) this.schedule(200);
         });
-        // Expanding/collapsing a folder only flips classes; that path uses this.
-        this._onLayout = () => {
-            if (!this._applied) return;
-            this.schedule(120);
-        };
-        document.addEventListener('stmd:layout-changed', this._onLayout);
-        // Expanding a folder only flips a class (display:none -> block), which
-        // produces no childList mutation — watch attributes as well.
-        this._observer.observe(target, {
+        this._observer.observe(document.body, {
             childList: true,
             subtree: true,
             characterData: true,
-            attributes: true,
-            attributeFilter: ['class', 'style'],
         });
-        // Scroll events do not bubble, and the chat scrolls inside #chat, so a
-        // window listener never fires. Capture them on the way down instead.
-        this._onScroll = () => {
-            if (!this._applied) return;
-            this.schedule(200);
-        };
-        document.addEventListener('scroll', this._onScroll, { capture: true, passive: true });
-        this._onResize = () => {
-            if (!this._applied) return;
-            this.schedule(250);
-        };
-        window.addEventListener('resize', this._onResize, { passive: true });
     },
 
-    /** 关掉开关时彻底停手：观察器与三个监听都要解绑，否则关掉后仍在扫正文 */
+    /** 切聊天时清掉逐节点记录（否则旧聊天的文本节点会一直留在 Map 里） */
+    bindChatEvents() {
+        if (this._chatHandler) return;
+        const es = script.eventSource;
+        const et = script.event_types;
+        if (!es || !et || !et.CHAT_CHANGED) return;
+        this._chatHandler = () => {
+            this._pending.clear();
+            originalText.clear();
+            wrappedNodes.clear();
+            maskedImages.clear();
+            if (this._applied) this.schedule(300, true);
+        };
+        try { es.on(et.CHAT_CHANGED, this._chatHandler); } catch (e) { /* ignore */ }
+    },
+
+    /** 关掉开关时彻底停手：观察器、事件、待处理队列都要清掉 */
     unwatch() {
         if (this._observer) { this._observer.disconnect(); this._observer = null; }
-        if (this._onLayout) { document.removeEventListener('stmd:layout-changed', this._onLayout); this._onLayout = null; }
-        if (this._onScroll) { document.removeEventListener('scroll', this._onScroll, { capture: true }); this._onScroll = null; }
-        if (this._onResize) { window.removeEventListener('resize', this._onResize); this._onResize = null; }
+        if (this._chatHandler && script.eventSource && script.event_types) {
+            try { script.eventSource.off(script.event_types.CHAT_CHANGED, this._chatHandler); } catch (e) { /* ignore */ }
+        }
+        this._chatHandler = null;
         clearTimeout(this._timer);
-        clearTimeout(this._settleTimer);
+        this._timer = null;
+        this._pending.clear();
+        this._needFull = false;
     },
 
-    /** Debounced pass, plus one extra run once the page stops changing. */
-    schedule(delay = 300) {
+    /** 防抖：full=true 表示这一轮要全量重扫（启用 / 改规则 / 切聊天） */
+    schedule(delay = 300, full = false) {
+        if (full) this._needFull = true;
         clearTimeout(this._timer);
-        this._timer = setTimeout(() => this.apply(), delay);
-        clearTimeout(this._settleTimer);
-        this._settleTimer = setTimeout(() => this.apply(), delay + 1200);
+        this._timer = setTimeout(() => this.flush(), delay);
+    },
+
+    /** 处理上一轮攒下来的变化：只扫新增的那几块，不做全页扫描 */
+    flush() {
+        this._timer = null;
+        const settings = this._applied;
+        if (!settings || !settings.enabled) { this._pending.clear(); this._needFull = false; return; }
+
+        const full = this._needFull;
+        this._needFull = false;
+        if (full || this._pending.size > 300) {
+            this._pending.clear();
+            this.apply();
+            return;
+        }
+
+        const roots = [...this._pending];
+        this._pending.clear();
+        const rules = this.buildRules(settings);
+        if (!rules.length) return;
+        for (const root of roots) {
+            if (!root || !root.isConnected) continue;
+            if (root.closest?.('.stmd-mask-blur, .stmd-mask-bar')) continue;
+            this.maskText(settings, rules, root);
+        }
+    },
+
+    /** 规则 → 正则（宏展开在这里做，每次构造都是新的 lastIndex） */
+    buildRules(settings) {
+        return (settings.rules || [])
+            .map(rule => ({ regex: buildRegex(this.expandMacros(rule.match)), replacement: rule.replace }))
+            .filter(rule => rule.regex);
     },
 
     /** Applies the last confirmed snapshot; editing rules alone changes nothing. */
@@ -163,11 +204,10 @@ export const PrivacyMaskModule = {
         if (this._running) return;
         this._running = true;
         try {
-            const rules = (settings.rules || [])
-                .map(rule => ({ regex: buildRegex(this.expandMacros(rule.match)), replacement: rule.replace }))
-                .filter(rule => rule.regex);
-            if (rules.length > 0) this.maskText(settings, rules);
+            const rules = this.buildRules(settings);
+            if (rules.length > 0) this.maskText(settings, rules, document.body);
             if (settings.avatarMode === 'all') this.maskAllAvatars();
+            this._pending.clear();
         } catch (error) {
             console.warn('[模块-打码] 执行失败:', error);
         } finally {
@@ -204,15 +244,18 @@ export const PrivacyMaskModule = {
         return output;
     },
 
-    maskText(settings, rules) {
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+    maskText(settings, rules, root = document.body) {
+        if (!root || !root.isConnected) return;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
             acceptNode: (node) => {
                 const parent = node.parentElement;
                 if (!parent) return NodeFilter.FILTER_REJECT;
                 const tag = parent.tagName;
                 if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'INPUT') return NodeFilter.FILTER_REJECT;
                 if (parent.closest('.stmd-mask-blur, .stmd-mask-bar')) return NodeFilter.FILTER_REJECT;
-                return isVisible(parent) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+                // 不再判断「是否在视口内」：打码改的是内容，看不见的地方改了也不影响观感，
+                // 而逐节点 getBoundingClientRect 是整页扫描里最贵的一步。
+                return NodeFilter.FILTER_ACCEPT;
             },
         });
 
@@ -304,7 +347,6 @@ export const PrivacyMaskModule = {
         document.querySelectorAll('img').forEach(img => {
             if (maskedImages.has(img)) return;
             if (!/\/characters\/|\/thumbnail\?type=avatar|\/avatar-display\//.test(img.getAttribute('src') || '')) return;
-            if (!isVisible(img)) return;
             img.classList.add(AVATAR_CLASS);
             maskedImages.add(img);
         });
@@ -414,7 +456,7 @@ export const PrivacyMaskModule = {
                 $(event.currentTarget).closest('.stmd-mask-rule-row').remove();
                 this.updateRulesFromUI();
                 this.restore();
-                this.schedule(50);
+                this.schedule(50, true);
             })
             .on('input.stmdMask', '.stmd-mask-rule-row input', () => {
                 this.updateRulesFromUI();
@@ -430,7 +472,7 @@ export const PrivacyMaskModule = {
                 });
                 this.save();
                 this.restore();
-                this.schedule(50);
+                this.schedule(50, true);
             })
             .on('click.stmdMask', '#stmd_mask_apply', () => {
                 this.updateRulesFromUI();
