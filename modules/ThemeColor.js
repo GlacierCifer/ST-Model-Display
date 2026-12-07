@@ -243,7 +243,10 @@ export const ThemeColorModule = {
         return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
     },
 
-    /** 重点色 = 饱和度/明度都合适且出现最多的色相；主色 = 出现最多的颜色 */
+    /**
+     * 重点色 = 饱和度/明度都合适、且占比足够的色相；主色 = 出现最多的颜色。
+     * 黑白/中性壁纸不伪造饱和度（否则灰会被染成粉），没有彩色时重点色回落到主色。
+     */
     analyze(data) {
         const colors = [];
         for (let i = 0; i < data.length; i += 4) {
@@ -269,8 +272,14 @@ export const ThemeColorModule = {
         for (const v of buckets.values()) {
             if (v.n > best) { best = v.n; dominant = v; }
         }
+        // 主色：中性色（r≈g≈b）不能伪造饱和度 —— hsl 对中性色给的是 hue=0(红) + s=0，
+        // 一旦 Math.max(s, 0.12) 就会把灰色染成粉色。只有本来就有色彩倾向时才抬饱和度。
         const dominantHex = dominant
-            ? this.hslToHex(...(() => { const h = this.rgbToHsl(dominant.r / dominant.n, dominant.g / dominant.n, dominant.b / dominant.n); return [h.h, Math.max(h.s, 0.12), Math.min(Math.max(h.l, 0.18), 0.72)]; })())
+            ? this.hslToHex(...(() => {
+                  const h = this.rgbToHsl(dominant.r / dominant.n, dominant.g / dominant.n, dominant.b / dominant.n);
+                  const saturation = h.s < 0.05 ? h.s : Math.max(h.s, 0.12);
+                  return [h.h, saturation, Math.min(Math.max(h.l, 0.18), 0.72)];
+              })())
             : '#7fb3a3';
 
         // 重点色：按 30° 色相分桶，权重看饱和度与"不太黑不太白"
@@ -290,7 +299,10 @@ export const ThemeColorModule = {
         for (const [k, v] of hueBuckets) {
             if (v.w > accentWeight) { accentWeight = v.w; accentBucket = { k, v }; }
         }
-        if (accentBucket && accentBucket.v.sw > 0) {
+        // 噪声门槛：黑白照片经 JPEG 压缩后，个别像素的色度噪声可能“饱和度够高”，
+        // 但占比极低；低于 2% 的色相不能拿来当重点色，否则黑白壁纸会随机出粉/绿。
+        const minBucketPixels = Math.max(3, Math.floor(colors.length * 0.02));
+        if (accentBucket && accentBucket.v.sw > 0 && accentBucket.v.w >= minBucketPixels) {
             const v = accentBucket.v;
             let hsl = this.rgbToHsl(v.r / v.sw, v.g / v.sw, v.b / v.sw);
             // 归一化到"能当强调色"的区间：别太灰、别太黑太白
@@ -302,7 +314,8 @@ export const ThemeColorModule = {
         for (const [k, v] of [...hueBuckets.entries()].sort((a, b) => b[1].w - a[1].w).slice(0, 5)) {
             if (!v.sw) continue;
             const hsl = this.rgbToHsl(v.r / v.sw, v.g / v.sw, v.b / v.sw);
-            palette.push({ hex: this.hslToHex(hsl.h, Math.min(Math.max(hsl.s, 0.25), 0.8), Math.min(Math.max(hsl.l, 0.35), 0.75)), weight: v.w });
+            const paletteSaturation = hsl.s < 0.05 ? hsl.s : Math.max(hsl.s, 0.25);
+            palette.push({ hex: this.hslToHex(hsl.h, Math.min(paletteSaturation, 0.8), Math.min(Math.max(hsl.l, 0.35), 0.75)), weight: v.w });
         }
 
         return { accent: accentHex, dominant: dominantHex, palette };
