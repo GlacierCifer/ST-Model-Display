@@ -18,6 +18,7 @@ export const ThemeColorModule = {
         auto: true,
         accent: '',
         dominant: '',
+        imageUrl: '',   // 上次取色用的是哪张壁纸：没换壁纸就不重算
         updatedAt: 0,
     }),
 
@@ -35,7 +36,16 @@ export const ThemeColorModule = {
         }
         // 先把上次算好的色值挂回去，避免刷新瞬间没有色值可用
         this.restoreFromSettings();
-        this.extract('init');
+        const currentUrl = this.getWallpaperUrl();
+        this._lastUrl = currentUrl;
+        // 壁纸没变就沿用上次色值（不再解码整张图），只有换过壁纸才重算
+        if (!currentUrl) {
+            this.setStatus('没找到壁纸（#bg1 上没有背景图）');
+        } else if (!settings.imageUrl || settings.imageUrl !== currentUrl) {
+            this.extract('init');
+        } else {
+            this.setStatus('壁纸未变，沿用上次取色');
+        }
         if (settings.auto) {
             this.watch();
         }
@@ -67,7 +77,7 @@ export const ThemeColorModule = {
             accent: settings.accent,
             dominant: settings.dominant,
             palette: [],
-            imageUrl: '',
+            imageUrl: settings.imageUrl || '',
             updatedAt: settings.updatedAt || 0,
             fromCache: true,
         });
@@ -149,13 +159,21 @@ export const ThemeColorModule = {
         this._retryTimer = null;
     },
 
-    async extract(reason = 'manual') {
+    async extract(reason = 'manual', { force = false } = {}) {
         const settings = this.getSettings();
         if (!settings.enabled || this._running) return null;
 
         const url = this.getWallpaperUrl();
         if (!url) {
             this.setStatus('没找到壁纸（#bg1 上没有背景图）');
+            return null;
+        }
+
+        // 同一张壁纸 + 已有色值：直接用缓存，不重新解码整张图（手动「立即提取」可强制）
+        if (!force && settings.imageUrl === url && settings.accent && settings.dominant) {
+            this._lastUrl = url;
+            this.restoreFromSettings();
+            this.setStatus('壁纸未变，沿用上次取色');
             return null;
         }
 
@@ -172,6 +190,7 @@ export const ThemeColorModule = {
             this._lastUrl = url;
             settings.accent = result.accent;
             settings.dominant = result.dominant;
+            settings.imageUrl = url;   // 记住「这个色是从哪张壁纸取的」
             settings.updatedAt = Date.now();
             this.saveSettings();
 
@@ -434,7 +453,7 @@ export const ThemeColorModule = {
         });
 
         $(document).on('click.miscBeautify', '#stmd_tc_pick', async () => {
-            await this.extract('manual');
+            await this.extract('manual', { force: true });
         });
 
         this.refreshUi();

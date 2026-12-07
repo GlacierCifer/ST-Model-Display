@@ -28,6 +28,8 @@ const CONTAINER_SELECTOR = '.recentChat, .mes, .character-card, .stmd-folder-hea
 const originalText = new Map();
 const wrappedNodes = new Map();
 const maskedImages = new Set();
+const maskedAttrs = new Map();      // el -> Map(attr -> 原值)，title/alt/aria-label 里的真名
+let attrScanned = new WeakSet();    // 已经检查过属性的容器（避免每次命中都扫一遍）
 
 const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function buildRegex(pattern) {
@@ -99,6 +101,13 @@ export const PrivacyMaskModule = {
         this.watch();
         this.bindChatEvents();
         this.registerTextHook();
+        // 开关开着就自动应用上次的规则：刷新/重开开关后不再需要重新点「应用」
+        if (!this._applied) {
+            const settings = this.getSettings();
+            if (settings.enabled && Array.isArray(settings.rules) && settings.rules.length) {
+                this._applied = JSON.parse(JSON.stringify(settings));
+            }
+        }
         this.schedule(0, true);
     },
 
@@ -129,6 +138,14 @@ export const PrivacyMaskModule = {
         return String(text).replace(/[^\s]/g, '█');
     },
 
+    /**
+     * 替换词用于正文时会被 Markdown 处理（钩子在 markdown 之前），
+     * 默认的 `***` 会变成强调/分隔线；这里按 Markdown 规则转义成字面量。
+     */
+    maskedToken(settings) {
+        return String(settings.token || '***').replace(/([\\`*_{}\[\]()#+\-.!|>~])/g, '\\$1');
+    },
+
     /** 渲染前替换：纯字符串处理，不碰 DOM */
     maskRenderedText(text) {
         const settings = this._applied;
@@ -137,13 +154,14 @@ export const PrivacyMaskModule = {
         const rules = this._rules || (this._rules = this.buildRules(settings));
         if (!rules.length) return text;
         const asBar = settings.style === 'bar';
+        const token = this.maskedToken(settings);
         let out = text;
         for (const rule of rules) {
             rule.regex.lastIndex = 0;
             if (!rule.regex.test(out)) continue;
             rule.regex.lastIndex = 0;
             out = out.replace(rule.regex, (match) =>
-                asBar ? this.blockFor(match) : (rule.replacement || settings.token));
+                asBar ? this.blockFor(match) : (rule.replacement || token));
         }
         return out;
     },
@@ -191,6 +209,8 @@ export const PrivacyMaskModule = {
             originalText.clear();
             wrappedNodes.clear();
             maskedImages.clear();
+            maskedAttrs.clear();
+            attrScanned = new WeakSet();
             if (this._applied) this.schedule(300, true);
         };
         try { es.on(et.CHAT_CHANGED, this._chatHandler); } catch (e) { /* ignore */ }
@@ -316,6 +336,7 @@ export const PrivacyMaskModule = {
         const nodes = [];
         while (walker.nextNode()) nodes.push(walker.currentNode);
 
+        const token = this.maskedToken(settings);
         for (const node of nodes) {
             if (originalText.has(node)) continue; // already masked once
             const text = node.nodeValue;
@@ -330,19 +351,22 @@ export const PrivacyMaskModule = {
                 rule.regex.lastIndex = 0;
                 hit = true;
                 replaced = replaced.replace(rule.regex, (match) =>
-                    asBar ? this.blockFor(match) : (rule.replacement || settings.token));
+                    asBar ? this.blockFor(match) : (rule.replacement || token));
             }
             if (!hit) continue;
 
+            const parentEl = node.parentElement;
             if (settings.style !== 'blur') {
                 // 替换词 / 黑框：直接改写文本，不产生任何包装节点
                 originalText.set(node, text);
                 node.nodeValue = replaced;
-                if (settings.avatarMode === 'rule') this.maskAvatarsNear(node.parentElement);
+                if (settings.avatarMode === 'rule') this.maskAvatarsNear(parentEl);
             } else {
                 // 只有模糊需要节点（filter 必须落在元素上）
                 this.wrapRanges(node, text, rules, settings);
             }
+            // title/alt 里也常带真名（头像 tooltip、文件夹标题），一起打码
+            this.maskAttributesNear(parentEl, settings, rules);
         }
     },
 
@@ -402,6 +426,38 @@ export const PrivacyMaskModule = {
         });
     },
 
+    /** 同一张卡里 title / alt / aria-label 的真名也一起打码（tooltip 截屏同样会泄露） */
+    maskAttributesNear(element, settings, rules) {
+        const container = element?.closest?.(CONTAINER_SELECTOR);
+        if (!container || attrScanned.has(container)) return;
+        attrScanned.add(container);
+
+        const token = settings.token || '***';
+        const asBar = settings.style === 'bar';
+
+        for (const el of [container, ...container.querySelectorAll('[title], [alt], [aria-label]')]) {
+            for (const attr of ['title', 'alt', 'aria-label']) {
+                const value = el.getAttribute(attr);
+                if (!value) continue;
+                let out = value;
+                let hit = false;
+                for (const rule of rules) {
+                    rule.regex.lastIndex = 0;
+                    if (!rule.regex.test(out)) continue;
+                    rule.regex.lastIndex = 0;
+                    hit = true;
+                    out = out.replace(rule.regex, (match) =>
+                        asBar ? this.blockFor(match) : (rule.replacement || token));
+                }
+                if (!hit) continue;
+                if (!maskedAttrs.has(el)) maskedAttrs.set(el, new Map());
+                const saved = maskedAttrs.get(el);
+                if (!saved.has(attr)) saved.set(attr, value);
+                el.setAttribute(attr, out);
+            }
+        }
+    },
+
     maskAllAvatars() {
         document.querySelectorAll('img').forEach(img => {
             if (maskedImages.has(img)) return;
@@ -424,6 +480,12 @@ export const PrivacyMaskModule = {
         wrappedNodes.clear();
         for (const img of maskedImages) img.classList.remove(AVATAR_CLASS);
         maskedImages.clear();
+        for (const [el, attrs] of maskedAttrs) {
+            if (!el.isConnected) continue;
+            for (const [attr, value] of attrs) el.setAttribute(attr, value);
+        }
+        maskedAttrs.clear();
+        attrScanned = new WeakSet();
     },
 
     renderSeg(field, options, current) {
@@ -461,7 +523,7 @@ export const PrivacyMaskModule = {
         return `
             <div class="stmd-mask-settings">
                 <div class="sub-setting-description">
-                    只处理当前屏幕可见的内容。规则写完后点「应用」才会生效。
+                    规则写完后点「应用」才会生效；开关开着时，下次打开会自动沿用上次应用的规则。
                 </div>
 
                 <div id="stmd_mask_rules_container">${rows}</div>
@@ -524,6 +586,7 @@ export const PrivacyMaskModule = {
                 const button = event.currentTarget;
                 const field = button.dataset.field;
                 if (field !== 'style' && field !== 'avatarMode') return;
+                const styleChanged = field === 'style' && Boolean(this._applied);
                 this.getSettings()[field] = button.dataset.value;
                 if (this._applied) this._applied[field] = button.dataset.value;
                 button.closest('.stmd-seg')?.querySelectorAll('.stmd-seg-btn').forEach(item => {
@@ -533,7 +596,12 @@ export const PrivacyMaskModule = {
                 this.restore();
                 this._rules = null;
                 this.schedule(50, true);
-                this.rerenderIfMaskedByHook();
+                if (styleChanged) {
+                    // 换样式必须重渲一次：已显示的正文可能还停在旧样式（如 *** / 模糊 span）
+                    this.rerenderNow();
+                } else {
+                    this.rerenderIfMaskedByHook();
+                }
             })
             .on('click.stmdMask', '#stmd_mask_apply', () => {
                 this.updateRulesFromUI();
@@ -564,8 +632,16 @@ export const PrivacyMaskModule = {
      * 重渲当前聊天（钩子改的是「渲染结果」，不重渲看不到变化 / 也看不到还原）。
      * 用 redisplayChat 而不是 printMessages：后者会强制滚到底部，
      * 打码是「滚到某条消息再点应用」的流程，被甩到底部会很难受。
+     * 生成中不敢重渲：酒馆的流式处理器缓存了 .mes_text 节点，换掉会把后续 token 写进废节点。
      */
     rerenderNow() {
+        if (typeof script.isGenerating === 'function' && script.isGenerating()) {
+            const toast = window.toastr;
+            if (toast && typeof toast.info === 'function') {
+                toast.info('正在生成回复，等生成结束再应用打码');
+            }
+            return;
+        }
         const chatEl = document.getElementById('chat');
         const top = chatEl ? chatEl.scrollTop : null;
         const restore = () => {
@@ -573,7 +649,12 @@ export const PrivacyMaskModule = {
         };
         try {
             Promise.resolve(redisplayChat({ startIndex: 0, fade: false }))
-                .then(() => { restore(); requestAnimationFrame(restore); })
+                .then(() => {
+                    restore();
+                    requestAnimationFrame(restore);
+                    // 重渲会把 DOM 版的模糊/头像覆盖掉，补一次应用
+                    if (this._applied) this.schedule(100, true);
+                })
                 .catch(() => {});
         } catch (e) { /* ignore */ }
     },

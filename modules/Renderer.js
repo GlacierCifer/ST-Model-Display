@@ -38,9 +38,9 @@ const DEFAULTS = Object.freeze({
 
 const AUTO_MAX_LIVE = { ios: 4, other: 8 };
 
-// 前端卡判定：真正的卡是一份「完整文档」——含 <body>（或 </body>），或成对的 <html>…</html>。
-// 只是在正文里出现 <html> / <head> 字样（教程、示例片段）不再当成卡去自动执行代码。
-const FRONTEND_RE = /<body[\s>]|<\/body\s*>|<html[\s>][\s\S]*<\/html\s*>/i;
+// 前端卡判定：真正的卡是一份「完整文档」——含 <body>，或成对的 <html>…</html>。
+// 不再匹配单独的 </body>：教程里出现一个闭合标签也被当卡执行，口子太宽。
+const FRONTEND_RE = /<body[\s>]|<html[\s>][\s\S]*<\/html\s*>/i;
 
 // 每张卡的状态记在元素上（WeakMap 语义，节点被删就自然回收）
 const states = new WeakMap();
@@ -180,20 +180,39 @@ const MEASURE_SCRIPT = `(function(){
 })();`;
 const MEASURE_TAG = `<script id="stmd-measure">${MEASURE_SCRIPT}<\/script>`;
 
+// 基础样式：卡自带完整文档时也要有这一套，否则 iOS 文字自动放大、body 8px 边距、
+// 图片撑破宽度、卡内第二层滚动都会回来。
+const BASE_CSS = 'html,body{margin:0;padding:0;background:transparent;overflow:hidden;' +
+    '-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent;}' +
+    'img{max-width:100%;height:auto}';
+
 function buildSrcDoc(code) {
     const plat = getPlatform();
-    // iOS/Safari：不加 viewport-fit 会被安全区顶到；-webkit-text-size-adjust 关掉横竖屏自动放大文字
+    // iOS/Safari：不加 viewport-fit 会被安全区顶到
     const head = '<meta charset="utf-8">' +
         '<meta name="viewport" content="width=device-width,initial-scale=1' + (plat.webkit ? ',viewport-fit=cover' : '') + '">' +
-        '<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;' +
-        (plat.webkit ? '-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent;' : '') +
-        '}img{max-width:100%;height:auto}</style>';
-    // 卡里自带完整 html 文档：原样返回；量高脚本改为 onload 后从父页面注入（见 injectMeasure）
+        '<style>' + BASE_CSS + '</style>';
+    // 卡里自带完整 html 文档：原样返回；量高脚本与基础样式改为 onload 后从父页面注入
     // 为什么不在这里对用户内容做字符串替换：卡里的 </body> 可能出现在 <script> 字符串里，
     // 替换会注入到错误位置；没有 </body> 时干脆注入失败，高度就永远停在占位值。
     if (/<html[\s>]/i.test(code)) return code;
     // 自己拼文档时，脚本直接进 head，不依赖任何字符串匹配
     return `<!doctype html><html><head>${head}${MEASURE_TAG}</head>${code}</html>`;
+}
+
+/** 同源 iframe：给自带完整文档的卡补基础样式（幂等） */
+function injectBaseStyles(iframe) {
+    try {
+        const doc = iframe.contentDocument;
+        if (!doc || doc.getElementById('stmd-base-style')) return false;
+        const style = doc.createElement('style');
+        style.id = 'stmd-base-style';
+        style.textContent = BASE_CSS;
+        (doc.head || doc.documentElement).appendChild(style);
+        return true;
+    } catch (e) {
+        return false;
+    }
 }
 
 /** 同源 iframe：从父页面把量高脚本注入进去（幂等）。只在卡自带完整文档时用得上。 */
@@ -362,8 +381,11 @@ function doMount(record, settings) {
     iframe.style.cssText = 'width:100%;border:0;background:transparent;' +
         'height:' + startHeight + 'px;';
     iframe.srcdoc = buildSrcDoc(code);
-    // 卡自带完整 html 文档时，量高脚本要在 load 之后从父页面注入（同源）
-    iframe.addEventListener('load', () => { injectMeasure(iframe); });
+    // 卡自带完整 html 文档时，基础样式 + 量高脚本都要在 load 之后从父页面注入（同源）
+    iframe.addEventListener('load', () => {
+        if (/<html[\s>]/i.test(code)) injectBaseStyles(iframe);
+        injectMeasure(iframe);
+    });
     wrap.appendChild(iframe);
     wrap.classList.add('stmd-render-live');
     wrap.classList.remove('stmd-render-active');
@@ -374,9 +396,11 @@ function doMount(record, settings) {
     allRecords.add(record);
 
     // 超出上限就先卸最久远、且当前不在视口里的
-    if (mounted.length > settings.maxLive) {
+    let guard = 0;
+    while (mounted.length > settings.maxLive && guard++ < 100) {
         const victim = mounted.find(r => r !== record && !r.visible);
-        if (victim) unmount(victim);
+        if (!victim) break;
+        unmount(victim);
     }
 }
 
@@ -393,7 +417,8 @@ function renderPre(pre, settings, chatLength) {
     const code = (pre.querySelector('code') || pre).textContent || '';
     const hash = hashOf(code);
     const wrap = ensureWrapper(pre);
-    pre.style.display = 'none';                  // 原始代码块一律藏起来，由占位/iframe 接管
+    // 用户手动点开了源码视图就不要在扫描时又藏回去
+    if (!wrap.dataset.stmdSourceShown) pre.style.display = 'none';
     let record = states.get(wrap);
 
     if (record && record.hash === hash) {
@@ -540,7 +565,8 @@ function applyHeight(record, next) {
     let before = null;
     if (needCompensate) {
         const rect = wrap.getBoundingClientRect();
-        if (rect.bottom < 0) before = { top: rect.top, scrollTop: anchorChat.scrollTop };
+        // 只要卡片的顶部在视口底边之上，改高度就会推动它下面的内容
+        if (rect.top < (window.innerHeight || 800)) before = { top: rect.top, scrollTop: anchorChat.scrollTop };
     }
 
     record.height = next;
@@ -777,6 +803,8 @@ function createStreamCard(index, code) {
     allRecords.add(record);
     wrap.style.height = initialHeightFor(record) + 'px';
     doMount(record, readSettings());
+    // 流式卡也要进 IntersectionObserver：滚远之后才轮到 maxLive 释放它
+    if (io) io.observe(wrap);
     return { wrap, record, hash: record.hash, index };
 }
 
@@ -785,6 +813,7 @@ function destroyStreamCard(card) {
     if (card.record) {
         if (card.record.iframe) { try { card.record.iframe.remove(); } catch (e) { /* ignore */ } }
         card.record.iframe = null;
+        if (io && card.record.wrap) { try { io.unobserve(card.record.wrap); } catch (e) { /* ignore */ } }
         allRecords.delete(card.record);
         const i = mounted.indexOf(card.record);
         if (i >= 0) mounted.splice(i, 1);

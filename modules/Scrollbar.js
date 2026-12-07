@@ -711,7 +711,8 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         }
         if (!this._lastScroller) return;
         // 标记被跟踪的容器：CSS 会对它锁 overflow-x，防止贴边滑块把任何滚动区撑成可左右拖
-        try { if (!this._lastScroller.classList.contains('stmd-tracked')) this._lastScroller.classList.add('stmd-tracked'); } catch (e) { /* ignore */ }
+        // 只保留当前容器；换容器/关闭时把旧容器上的标记摘掉，否则它会被永久裁剪
+        this._setTrackedScroller(this._lastScroller);
         this._lastScrollAt = now;
         if (this._geomTimer) clearTimeout(this._geomTimer);
         this._geomTimer = setTimeout(() => {
@@ -1309,6 +1310,25 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         }, 120);
     },
 
+    /** 只保留一个 .stmd-tracked：旧容器的 overflow-x 锁必须解开 */
+    _setTrackedScroller(scroller) {
+        if (this._trackedEl && this._trackedEl !== scroller) {
+            try { this._trackedEl.classList.remove('stmd-tracked'); } catch (e) { /* ignore */ }
+            this._trackedEl = null;
+        }
+        if (!scroller) return;
+        try {
+            scroller.classList.add('stmd-tracked');
+            this._trackedEl = scroller;
+        } catch (e) { /* ignore */ }
+    },
+
+    _clearTrackedScroller() {
+        if (!this._trackedEl) return;
+        try { this._trackedEl.classList.remove('stmd-tracked'); } catch (e) { /* ignore */ }
+        this._trackedEl = null;
+    },
+
     stopOverlay() {
         if (this._scrollHandler) {
             document.removeEventListener('scroll', this._scrollHandler, { capture: true });
@@ -1336,6 +1356,7 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         this._shadowRoot = null;
         this._overlayThumb = null;
         this._lastScroller = null;
+        this._clearTrackedScroller();
         this._geom = null;
         this._geomTs = 0;
         this._tops = null;

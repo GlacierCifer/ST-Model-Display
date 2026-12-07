@@ -4,7 +4,7 @@
 
 ![设置面板总览](docs/screenshots/panel-overview.png)
 
-> 当前版本 **1.9.10** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本）
+> 当前版本 **1.9.13** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本）
 
 ## 功能一览
 

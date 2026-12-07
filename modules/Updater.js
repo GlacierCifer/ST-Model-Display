@@ -197,7 +197,11 @@ export const UpdaterModule = {
             result = window.confirm(`已更新到 v${version}\n\n${lines.join('\n')}\n\n现在刷新吗？`) ? 1 : 0;
         }
 
-        if (version) localStorage.setItem(seenKey, '1');
+        if (version) {
+            localStorage.setItem(seenKey, '1');
+            // 已经在这里看过说明了：刷新后别再让 notifyIfUpdated 弹一遍同样的内容
+            localStorage.setItem('stmd.seenVersion', version);
+        }
         if (result === 1) location.reload();
     },
 

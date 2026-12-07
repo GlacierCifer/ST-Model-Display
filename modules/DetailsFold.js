@@ -776,7 +776,8 @@ export const DetailsFoldModule = {
             });
         };
 
-        // 消息被删 / 重渲 / 切换聊天后，旧 iframe 会一直留在 iframeRecords 里（强引用 → 内存缓慢上涨）
+        // 消息被删 / 重渲 / 切换聊天后，旧 iframe 会一直留在 iframeRecords 里（强引用 → 内存缓慢上涨）；
+        // 它打开过的 document 也要一起回收，否则 documents 里的观察器会一直挂着
         const untrackIframes = (root) => {
             if (!root) return;
             const frames = [];
@@ -786,6 +787,7 @@ export const DetailsFoldModule = {
                 const record = this.iframeRecords.get(iframe);
                 if (!record) continue;
                 iframe.removeEventListener('load', record.loadHandler);
+                this.forgetDocument(record.doc);
                 this.iframeRecords.delete(iframe);
             }
         };
@@ -834,6 +836,14 @@ export const DetailsFoldModule = {
 
                 if (!frameDocument) return;
 
+                // iframe 重载会换一个新 document：旧的观察器/监听器必须一起释放
+                const previous = this.iframeRecords.get(iframe)?.doc;
+                if (previous && previous !== frameDocument) {
+                    this.forgetDocument(previous);
+                }
+                const record = this.iframeRecords.get(iframe);
+                if (record) record.doc = frameDocument;
+
                 this.observeDocument(frameDocument);
                 this.scheduleDocumentScan(frameDocument);
             } catch (_) {
@@ -843,11 +853,23 @@ export const DetailsFoldModule = {
 
         this.iframeRecords.set(iframe, {
             loadHandler,
+            doc: null,
         });
 
         iframe.addEventListener('load', loadHandler);
 
         // 兼容 iframe 已经加载完成后才绑定监听器的情况。
         loadHandler();
+    },
+
+    /** 释放某个 iframe document 上的观察器与监听器（iframe 被移除 / 重载时） */
+    forgetDocument(doc) {
+        if (!doc) return;
+        const record = this.documents.get(doc);
+        if (!record) return;
+        try { record.observer?.disconnect(); } catch (_) { /* ignore */ }
+        try { doc.removeEventListener('click', this.boundClickHandler, true); } catch (_) { /* ignore */ }
+        try { doc.removeEventListener('toggle', record.toggleHandler, true); } catch (_) { /* ignore */ }
+        this.documents.delete(doc);
     },
 };

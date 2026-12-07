@@ -157,8 +157,9 @@ export const RecentFoldersModule = {
         try {
             const fragment = document.createDocumentFragment();
             folders.forEach((folder, index) => {
-                const entry = this.renderFolder(folder);
-                if (index >= initial) {
+                const visible = index < initial;
+                const entry = this.renderFolder(folder, { visible });
+                if (!visible) {
                     entry.head.classList.add('stmd-hidden');
                     entry.body.classList.add('stmd-hidden');
                     entry.head.classList.remove('stmd-open');
@@ -170,6 +171,9 @@ export const RecentFoldersModule = {
                 fragment.appendChild(this.renderShowMore(folders.length - initial));
             }
             for (const row of groupRows) {
+                // 群聊行沿用酒馆自己的节点（点击处理器还在），但酒馆给第 4 条以后加了
+                // hidden 类；这里把原生「展开更多」换成了文件夹版，不摘掉就永远看不到。
+                row.classList.remove('hidden');
                 fragment.appendChild(row);
             }
             list.replaceChildren(fragment);
@@ -474,16 +478,32 @@ export const RecentFoldersModule = {
         }
     },
 
-    /** Deletes every chat inside one character folder, after confirmation. */
+    /**
+     * Deletes every chat of one character, after confirmation.
+     * Walks the character's full chat list (not just the recent window) so the
+     * count shown in the header is what actually gets deleted.
+     */
     async deleteFolderChats(folder) {
-        const count = folder.chats.length;
+        let chats;
+        try {
+            chats = await this.fetchAllChats(folder.avatar);
+        } catch (error) {
+            console.error('[模块-主页文件夹] 读取全部聊天失败:', error);
+            window.toastr?.error?.('读取该角色的全部聊天失败，未删除任何记录');
+            return;
+        }
+        const list = (chats || []).filter(chat => chat && (chat.file_name || chat.chat_name));
+        const count = list.length;
+        if (!count) {
+            window.toastr?.info?.('该角色没有聊天记录');
+            return;
+        }
         const message = `确定要删除「${folder.name}」的全部聊天记录吗？\n共 ${count} 个聊天，删除后无法恢复。`;
         if (!window.confirm(message)) return;
 
-        const results = await Promise.allSettled(
-            folder.chats.map(chat => this.deleteChatFile(folder.avatar, String(chat.file_name || chat.chat_name || '')))
-        );
-        const files = folder.chats.map(chat => String(chat.file_name || chat.chat_name || ''));
+        const files = list.map(chat => String(chat.file_name || chat.chat_name || ''));
+        // 一次删几百个文件会打满连接池（iOS 每域名 6 条），分批跑
+        const results = await this.runLimited(files, 4, file => this.deleteChatFile(folder.avatar, file));
         const removed = results
             .map((result, position) => result.status === 'fulfilled' ? files[position] : null)
             .filter(Boolean);
@@ -492,8 +512,27 @@ export const RecentFoldersModule = {
         const failed = results.filter(item => item.status === 'rejected').length;
         if (failed > 0) {
             console.warn(`[模块-主页文件夹] ${failed} 个聊天删除失败`);
+            window.toastr?.warning?.(`${failed} 个聊天删除失败，请稍后重试`);
         }
         this.refresh();
+    },
+
+    /** 并发上限：Promise.allSettled 一次发几百个请求会被浏览器排队 */
+    async runLimited(items, limit, fn) {
+        const results = new Array(items.length);
+        let cursor = 0;
+        const worker = async () => {
+            while (cursor < items.length) {
+                const index = cursor++;
+                try {
+                    results[index] = { status: 'fulfilled', value: await fn(items[index], index) };
+                } catch (error) {
+                    results[index] = { status: 'rejected', reason: error };
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+        return results;
     },
 
     indexOfChat(chats, target) {
@@ -536,7 +575,7 @@ export const RecentFoldersModule = {
         return button;
     },
 
-    renderFolder(folder) {
+    renderFolder(folder, { visible = true } = {}) {
         const open = this.isOpen(folder.avatar);
 
         // Flat structure: the header is a direct child of .recentChatList, just
@@ -614,7 +653,11 @@ export const RecentFoldersModule = {
             const next = !head.classList.contains('stmd-open');
             head.classList.toggle('stmd-open', next);
             body.classList.toggle('stmd-open', next);
-            if (next) fill(this._pageSize);
+            if (next) {
+                fill(this._pageSize);
+                // 折叠期间没查过的总数，展开时补一次
+                this.ensureFolderTotal(head, folder.avatar);
+            }
             this.setOpen(folder.avatar, next);
             document.dispatchEvent(new CustomEvent('stmd:layout-changed'));
         };
@@ -633,7 +676,8 @@ export const RecentFoldersModule = {
             }
         });
 
-        this.ensureFolderTotal(head, folder.avatar);
+        // 只给「露在外面」的文件夹查总数；被折叠的等展开 / 展开更多时再查
+        if (visible) this.ensureFolderTotal(head, folder.avatar);
 
         const pinButton = head.querySelector('.stmd-folder-pin');
         pinButton?.addEventListener('click', (event) => {
@@ -883,13 +927,13 @@ export const RecentFoldersModule = {
     },
 
     bindSettingsEvents() {
-        $('#stmd_folders_max').off('input.stmdFolders').on('input.stmdFolders', (e) => {
+        $('#stmd_folders_max').off('change.stmdFolders').on('change.stmdFolders', (e) => {
             const value = parseInt(String($(e.currentTarget).val()), 10);
             this.getSettings().maxFolders = Number.isFinite(value) && value > 0 ? value : 3;
             this.save();
             this.refresh();
         });
-        $('#stmd_folders_chats').off('input.stmdFolders').on('input.stmdFolders', (e) => {
+        $('#stmd_folders_chats').off('change.stmdFolders').on('change.stmdFolders', (e) => {
             const value = parseInt(String($(e.currentTarget).val()), 10);
             this.getSettings().maxChats = Number.isFinite(value) && value >= 20 ? value : 200;
             this.save();

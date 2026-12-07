@@ -14,6 +14,8 @@ export const ModelDisplayModule = {
     pendingProcessing: new Map(),
     iconCache: new Map(),
     failedAutoIcons: new Set(),
+    _rerenderTimer: null,
+    _restoreTimer: null,
     knownBrands: [
         'claude', 'deepseek', 'doubao', 'gemini',
         'glm', 'gpt', 'grok', 'kimi', 'qwen'
@@ -63,7 +65,12 @@ export const ModelDisplayModule = {
     },
     saveSettings() {
         script.saveSettingsDebounced();
-        this.rerenderAllModelNames();
+        // 设置是「输入即保存」，但整段聊天重排很贵：等打字停下来再重渲一次
+        clearTimeout(this._rerenderTimer);
+        this._rerenderTimer = setTimeout(() => {
+            this._rerenderTimer = null;
+            this.rerenderAllModelNames();
+        }, 250);
     },
     renderSettingsHtml() {
         const settings = this.getSettings();
@@ -183,7 +190,14 @@ export const ModelDisplayModule = {
     },
     bindSettingsEvents() {
         const settings = this.getSettings();
-        $(document).on('input', '#model_display_font_size', (e) => { settings.fontSize = $(e.currentTarget).val(); this.saveSettings(); });
+        $(document).on('input', '#model_display_font_size', (e) => {
+            settings.fontSize = $(e.currentTarget).val();
+            // 字号只影响样式，就地改，不用等整段重渲
+            document.querySelectorAll('.model-display-wrapper').forEach(el => {
+                el.style.fontSize = settings.fontSize;
+            });
+            this.saveSettings();
+        });
         $(document).on('input', '#model_display_prefix', (e) => { settings.prefix = $(e.currentTarget).val(); this.saveSettings(); });
         $(document).on('input', '#model_display_suffix', (e) => { settings.suffix = $(e.currentTarget).val(); this.saveSettings(); });
 
@@ -305,8 +319,8 @@ export const ModelDisplayModule = {
         } catch (e) { console.warn('[模块-模型显示] 深度查询出错:', e); }
         return null;
     },
-    getCurrentModelName(messageElement) {
-        const iconSvg = this.deepQuerySelector('.timestamp-icon', messageElement);
+    getCurrentModelName(messageElement, iconElement = null) {
+        const iconSvg = iconElement || this.deepQuerySelector('.timestamp-icon', messageElement);
         if (!iconSvg) return null;
         const svgTitle = iconSvg.querySelector('title');
         if (svgTitle && svgTitle.textContent.includes(' - ')) {
@@ -453,6 +467,7 @@ export const ModelDisplayModule = {
 
         const wrapper = document.createElement('span');
         wrapper.className = 'model-display-wrapper';
+        wrapper.dataset.modelName = modelName;   // 已渲染条目的原名：设置变化时便于定位/调试
         wrapper.style.display = 'inline-flex';
         wrapper.style.alignItems = 'center';
         wrapper.style.gap = '5px';
@@ -530,14 +545,23 @@ export const ModelDisplayModule = {
     },
     restoreAllFromHistory() {
         if (!this.getSettings().enabled) return;
-        setTimeout(() => {
+        // 多次事件会连着调它：合并成一次扫描，避免 500ms 内排一串全量遍历
+        clearTimeout(this._restoreTimer);
+        this._restoreTimer = setTimeout(() => {
+            this._restoreTimer = null;
             document.querySelectorAll('#chat .mes:not([is_user="true"])').forEach(message => {
-                const iconSvg = this.deepQuerySelector('.icon-svg.timestamp-icon', message);
+                // 先走廉价路径（99% 的图标都是普通后代），找不到才扫 shadow DOM
+                const iconSvg = message.querySelector('.icon-svg.timestamp-icon')
+                    || this.deepQuerySelector('.icon-svg.timestamp-icon', message);
                 const messageId = this.getMessageId(message);
-                if (iconSvg && messageId && iconSvg.dataset.modelInjected !== 'true') {
-                    if (this.modelHistory[messageId]) {
-                        this.processIcon(iconSvg, this.modelHistory[messageId]);
-                    } else { this.processAndRecordMessage(message); }
+                if (!iconSvg || !messageId || iconSvg.dataset.modelInjected === 'true') return;
+                // 以图标自己的 title 为准；只有拿不到时才退回历史（历史按楼层号，删楼后会错位）
+                const modelName = this.getCurrentModelName(message, iconSvg) || this.modelHistory[messageId];
+                if (modelName) {
+                    this.modelHistory[messageId] = modelName;
+                    this.processIcon(iconSvg, modelName);
+                } else {
+                    this.processAndRecordMessage(message);
                 }
             });
         }, 500);
@@ -623,6 +647,8 @@ export const ModelDisplayModule = {
         this.processingMessages.clear();
         if (this._restoreTimers) this._restoreTimers.forEach(clearTimeout);
         this._restoreTimers = null;
+        if (this._restoreTimer) { clearTimeout(this._restoreTimer); this._restoreTimer = null; }
+        if (this._rerenderTimer) { clearTimeout(this._rerenderTimer); this._rerenderTimer = null; }
     },
     async getVersion() {
         if (this._manifestVersion) return this._manifestVersion;

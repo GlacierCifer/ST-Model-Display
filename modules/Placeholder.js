@@ -1,9 +1,9 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
+import { loadWorldInfo, saveWorldInfo, createWorldInfoEntry } from '../../../../../scripts/world-info.js';
 
 export const PlaceholderModule = {
     name: 'worldbook_placeholder',
-    iframeWindow: null,
     TEXTAREA_ID: 'send_textarea',
     _modifiedRuleState: {
         rule: null,
@@ -24,29 +24,34 @@ export const PlaceholderModule = {
     _reapplyQueued: false,
     _reapplyTimers: [],
     _headObserver: null,
-    _chatHandler: null,   // CHAT_CHANGED 的处理器引用：关掉时能解绑
-    _iframeTimer: null,   // 等 iframe 的轮询计时器
-    _disposed: false,     // 关掉后让还在排队的轮询直接退出
+    _chatHandler: null,        // CHAT_CHANGED 的处理器引用：关掉时能解绑
+    _worldbookHandler: null,   // WORLDINFO_UPDATED 的处理器引用
+    _worldbookSaving: false,   // 我们自己保存世界书时，别被 WORLDINFO_UPDATED 再触发一轮
+    _worldbookRefreshTimer: null,
+    _customApplyTimer: null,   // 自定义文案输入的防抖
+    _styleCache: { sig: '', values: new Map() },
 
     init() {
         if (!this.getSettings().enabled) {
             this.cleanup();
             return;
         }
-        this._disposed = false;
-        this.waitForIframe().then(() => {
-            if (this._disposed) return;   // 等待期间被关掉了
-            // 只绑一次：面板反复开关会让 CHAT_CHANGED 的处理器越叠越多
-            if (script.eventSource && script.event_types) {
-                if (!this._chatHandler) {
-                    this._chatHandler = this.onCharacterSwitch.bind(this);
-                    script.eventSource.on(script.event_types.CHAT_CHANGED, this._chatHandler);
-                }
-            } else { console.error('[模块-输入框] 致命错误：无法访问 script.eventSource。'); }
-            this.applyLogic();
-            this.scheduleReapply(); // 主题自定义 CSS 常常比插件更晚注入，补几次重跑
-            console.log('[模块-输入框] 初始化成功。启动智能透明嗅探协议。');
-        });
+        // 只绑一次：面板反复开关会让处理器越叠越多
+        if (script.eventSource && script.event_types) {
+            if (!this._chatHandler) {
+                this._chatHandler = this.onCharacterSwitch.bind(this);
+                script.eventSource.on(script.event_types.CHAT_CHANGED, this._chatHandler);
+            }
+            if (!this._worldbookHandler && script.event_types.WORLDINFO_UPDATED) {
+                this._worldbookHandler = this.onWorldInfoUpdated.bind(this);
+                script.eventSource.on(script.event_types.WORLDINFO_UPDATED, this._worldbookHandler);
+            }
+        } else {
+            console.error('[模块-输入框] 致命错误：无法访问 script.eventSource。');
+        }
+        this.applyLogic();
+        this.scheduleReapply(); // 主题自定义 CSS 常常比插件更晚注入，补几次重跑
+        console.log('[模块-输入框] 初始化成功。');
     },
 
     /**
@@ -81,16 +86,8 @@ export const PlaceholderModule = {
         }
     },
 
-    cleanup() {
-        // 解绑 CHAT_CHANGED：否则关掉开关后切角色仍在跑
-        if (this._chatHandler && script.eventSource && script.event_types) {
-            try { script.eventSource.off(script.event_types.CHAT_CHANGED, this._chatHandler); } catch (e) { /* ignore */ }
-        }
-        this._chatHandler = null;
-        // 停掉还在等 iframe 的轮询
-        this._disposed = true;
-        if (this._iframeTimer) { clearTimeout(this._iframeTimer); this._iframeTimer = null; }
-
+    /** 只撤销「本次注入」的东西，供 applyLogic 重跑前使用（不解绑事件） */
+    resetInjected() {
         const state = this._modifiedRuleState;
         if (state.rule) {
             try {
@@ -113,6 +110,35 @@ export const PlaceholderModule = {
         if (textarea) {
             textarea.placeholder = this.resolveFallbackPlaceholder(textarea);
         }
+    },
+
+    /** 关掉开关时彻底停手：事件、定时器、观察器都要清掉 */
+    cleanup() {
+        // 解绑 CHAT_CHANGED：否则关掉开关后切角色仍在跑
+        if (this._chatHandler && script.eventSource && script.event_types) {
+            try { script.eventSource.off(script.event_types.CHAT_CHANGED, this._chatHandler); } catch (e) { /* ignore */ }
+        }
+        this._chatHandler = null;
+        if (this._worldbookHandler && script.eventSource && script.event_types?.WORLDINFO_UPDATED) {
+            try { script.eventSource.off(script.event_types.WORLDINFO_UPDATED, this._worldbookHandler); } catch (e) { /* ignore */ }
+        }
+        this._worldbookHandler = null;
+        if (this._worldbookRefreshTimer) {
+            clearTimeout(this._worldbookRefreshTimer);
+            this._worldbookRefreshTimer = null;
+        }
+        if (this._customApplyTimer) {
+            clearTimeout(this._customApplyTimer);
+            this._customApplyTimer = null;
+        }
+        if (this._headObserver) {
+            this._headObserver.disconnect();
+            this._headObserver = null;
+        }
+        this._reapplyTimers.forEach(clearTimeout);
+        this._reapplyTimers = [];
+
+        this.resetInjected();
     },
 
     stopPlaceholderObserver() {
@@ -157,7 +183,8 @@ export const PlaceholderModule = {
     },
 
     async _applyLogicInner() {
-        this.cleanup();
+        // 只撤销本次注入；不能走 cleanup()，那会连 CHAT_CHANGED 一起解绑
+        this.resetInjected();
 
         if (!this.getSettings().enabled) return;
 
@@ -247,7 +274,35 @@ export const PlaceholderModule = {
         }
     },
 
+    /** 样式表签名：主题不变时同一份扫描结果可以复用（逐条扫全部规则很贵） */
+    styleSignature() {
+        try {
+            let rules = 0;
+            for (const sheet of document.styleSheets) {
+                try { rules += sheet.cssRules?.length || 0; } catch (e) { rules += 1; }
+            }
+            return `${document.styleSheets.length}:${rules}`;
+        } catch (e) {
+            return String(Date.now());
+        }
+    },
+
+    cachedScan(key, factory) {
+        const sig = this.styleSignature();
+        if (this._styleCache.sig !== sig) {
+            this._styleCache = { sig, values: new Map() };
+        }
+        if (!this._styleCache.values.has(key)) {
+            this._styleCache.values.set(key, factory());
+        }
+        return this._styleCache.values.get(key);
+    },
+
     isPlaceholderMasked() {
+        return this.cachedScan('mask', () => this.scanPlaceholderMasked());
+    },
+
+    scanPlaceholderMasked() {
         let maskInfo = { overrideOpacity: false, overrideColor: false };
 
         for (const sheet of document.styleSheets) {
@@ -295,6 +350,10 @@ export const PlaceholderModule = {
      * 跳过插件自己注入的样式表，避免命中自身。
      */
     findPlaceholderBeforeRule() {
+        return this.cachedScan('before', () => this.scanPlaceholderBeforeRule());
+    },
+
+    scanPlaceholderBeforeRule() {
         const scan = (rules) => {
             for (const rule of rules) {
                 if (rule.selectorText === undefined && rule.cssRules && rule.cssRules.length) {
@@ -355,6 +414,38 @@ export const PlaceholderModule = {
         } finally { this.isSwitchingCharacter = false; }
     },
 
+    /**
+     * 世界书被改动（酒馆编辑器、酒馆助手或本面板）时，刷新输入框文案。
+     * 官方保存流程会 emit WORLDINFO_UPDATED(name, data)；只处理当前角色那本。
+     */
+    onWorldInfoUpdated(name) {
+        if (this._worldbookSaving) return;   // 我们自己的保存，跳过
+        if (!this.getSettings().enabled) return;
+        if (this.getSettings().placeholderSource !== 'worldbook') return;
+        const current = this.getCurrentCharacterLorebookName();
+        if (name && current && name !== current) return;
+        if (this._worldbookRefreshTimer) clearTimeout(this._worldbookRefreshTimer);
+        this._worldbookRefreshTimer = setTimeout(() => {
+            this._worldbookRefreshTimer = null;
+            this.applyLogic().catch(() => {});
+        }, 120);
+    },
+
+    /** 当前角色的主世界书名（与 #world_button 打开的是同一本）；群聊/未选角色返回空串 */
+    getCurrentCharacterLorebookName() {
+        const index = Number(script.this_chid);
+        if (!Number.isInteger(index) || index < 0) return '';
+        return script.characters?.[index]?.data?.extensions?.world || '';
+    },
+
+    /** 读当前角色世界书里的「输入框」条目；没有则返回 null */
+    async findWorldBookEntry(name = this.getCurrentCharacterLorebookName()) {
+        if (!name) return null;
+        const data = await loadWorldInfo(name);
+        if (!data?.entries) return null;
+        return Object.values(data.entries).find(entry => entry?.comment === '输入框') || null;
+    },
+
     async tryExtractSloganFromLatestMessage() {
         try {
             const messages = document.querySelectorAll('#chat .mes:not([is_user="true"])');
@@ -405,7 +496,12 @@ export const PlaceholderModule = {
         $(document).on('input', '#custom_placeholder_input', e => {
             this.getSettings().customPlaceholder = $(e.currentTarget).val();
             script.saveSettingsDebounced();
-            this.applyLogic();
+            // 每敲一个字都跑一次样式表扫描/伪元素处理太贵：停手 200ms 再应用
+            clearTimeout(this._customApplyTimer);
+            this._customApplyTimer = setTimeout(() => {
+                this._customApplyTimer = null;
+                this.applyLogic().catch(() => {});
+            }, 200);
         });
         $(document).on('input', '#slogan_prompt_input', e => {
             this.getSettings().sloganPrompt = $(e.currentTarget).val();
@@ -429,27 +525,54 @@ export const PlaceholderModule = {
         if (!textarea.length) return;
         textarea.val('').attr('placeholder', '正在读取世界书...');
         try {
-            const content = await this.applyWorldBookLogic(document.getElementById(this.TEXTAREA_ID), { setPlaceholder: false });
-            if (content && content !== this.resolveFallbackPlaceholder(document.getElementById(this.TEXTAREA_ID))) {
-                textarea.val(content).attr('placeholder', '修改此处可同步更新世界书条目...');
-            } else { textarea.val('').attr('placeholder', '未找到“输入框”条目，输入内容可创建。'); }
-        } catch (error) { textarea.attr('placeholder', '加载失败，请检查控制台。'); }
+            const name = this.getCurrentCharacterLorebookName();
+            const entry = await this.findWorldBookEntry(name);
+            if (entry?.content?.trim()) {
+                textarea.val(entry.content).attr('placeholder', '修改此处可同步更新世界书条目...');
+            } else {
+                textarea.val('').attr('placeholder', name
+                    ? '未找到“输入框”条目，输入内容可创建。'
+                    : '当前角色没有关联世界书。');
+            }
+        } catch (error) {
+            console.error('[模块-输入框] 读取世界书失败:', error);
+            textarea.attr('placeholder', '加载失败，请检查控制台。');
+        }
     },
 
+    /**
+     * 面板里的世界书文案 → 写回「输入框」条目。
+     * 走官方 loadWorldInfo / saveWorldInfo（保存会 emit WORLDINFO_UPDATED）；
+     * 条目不存在且内容非空时用 createWorldInfoEntry 新建，并保持「禁用」（只用于显示）。
+     */
     async updateWorldBookFromPanel(content) {
-        if (!this.iframeWindow) return;
+        const name = this.getCurrentCharacterLorebookName();
+        if (!name) return;
+        const text = String(content ?? '');
         try {
-            const lorebookName = await this.iframeWindow.getCurrentCharPrimaryLorebook();
-            if (!lorebookName) return;
-            await this.iframeWindow.updateLorebookEntriesWith(lorebookName, entries => {
-                let found = false;
-                const updated = entries.map(entry => {
-                    if (entry.comment === '输入框') { found = true; return { ...entry, content: content }; } return entry;
-                });
-                if (!found && content.trim()) updated.push({ key: ['输入框'], comment: '输入框', content: content, enabled: false, insertionorder: 100, selective: false, secondarykeys: [], constant: false, position: 'before_char' });
-                return updated.filter(entry => !(entry.comment === '输入框' && !content.trim()));
-            });
-        } catch (error) { console.error('[Placeholder] 更新世界书时发生错误:', error); }
+            const data = await loadWorldInfo(name);
+            if (!data?.entries) return;
+            let entry = Object.values(data.entries).find(item => item?.comment === '输入框');
+            if (!entry) {
+                if (!text.trim()) return;
+                entry = createWorldInfoEntry(name, data);
+                if (!entry) return;
+                entry.comment = '输入框';
+                entry.key = ['输入框'];
+                entry.disable = true;   // 只用于输入框文案，不进提示词
+            }
+            if ((entry.content || '') === text) return;
+            entry.content = text;
+            this._worldbookSaving = true;
+            try {
+                await saveWorldInfo(name, data, true);
+            } finally {
+                this._worldbookSaving = false;
+            }
+        } catch (error) {
+            this._worldbookSaving = false;
+            console.error('[模块-输入框] 更新世界书时发生错误:', error);
+        }
     },
 
     // 兜底：只还原酒馆自己的文本（connected_text），不再写死"输入想发送的消息…"，
@@ -459,52 +582,11 @@ export const PlaceholderModule = {
     async applyWorldBookLogic(textarea, { setPlaceholder = true } = {}) {
         let finalPlaceholder = this.resolveFallbackPlaceholder(textarea);
         try {
-            if (this.iframeWindow?.getCurrentCharPrimaryLorebook) {
-                const lorebookName = await this.iframeWindow.getCurrentCharPrimaryLorebook();
-                if (lorebookName) {
-                    const entries = await this.iframeWindow.getLorebookEntries(lorebookName);
-                    const targetEntry = entries.find(e => e.comment === '输入框');
-                    if (targetEntry?.content.trim()) finalPlaceholder = targetEntry.content;
-                }
-            }
+            const entry = await this.findWorldBookEntry();
+            if (entry?.content?.trim()) finalPlaceholder = entry.content;
         } catch (error) { console.error('[模块-输入框] 读取世界书时出错:', error); }
         if (setPlaceholder && textarea) textarea.placeholder = finalPlaceholder;
         return finalPlaceholder;
-    },
-
-    /**
-     * 等世界书 API 所在的 iframe。
-     * 以前是「抓页面里第一个 iframe」+ 无限 100ms 轮询：装了前端卡之后第一个 iframe
-     * 根本不是酒馆的世界书面板，世界书模式会静默失效；而轮询永远停不下来。
-     * 现在只认「真的带 getCurrentCharPrimaryLorebook 的窗口」，超时后放弃并记一条日志。
-     */
-    waitForIframe(timeoutMs = 15000) {
-        return new Promise((resolve) => {
-            const deadline = Date.now() + timeoutMs;
-            const check = () => {
-                if (this._disposed) { this._iframeTimer = null; resolve(); return; }
-                const frames = Array.from(document.querySelectorAll('iframe'));
-                const usable = frames.find((frame) => {
-                    try {
-                        return typeof frame.contentWindow?.getCurrentCharPrimaryLorebook === 'function';
-                    } catch (e) { return false; }
-                });
-                if (usable) {
-                    this.iframeWindow = usable.contentWindow;
-                    this._iframeTimer = null;
-                    resolve();
-                    return;
-                }
-                if (Date.now() > deadline) {
-                    this._iframeTimer = null;
-                    console.warn('[模块-输入框] 没等到带世界书 API 的 iframe，跳过世界书联动');
-                    resolve();
-                    return;
-                }
-                this._iframeTimer = setTimeout(check, 100);
-            };
-            check();
-        });
     },
 };
 

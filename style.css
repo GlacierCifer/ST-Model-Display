@@ -860,7 +860,8 @@ html body #misc_beautify_settings .stmd-dirty * { color: #172422 !important; }
 .stmd-render {
     position: relative;
     width: 100%;
-    transition: height 0.12s ease-out;
+    /* 高度变化必须立即生效：加 transition 会让「改高度后立刻量差值」恒为 0，
+       滚动补偿失效，卡片上方内容只能等动画结束再跳一下。 */
 }
 .stmd-render-frame {
     width: 100%;
