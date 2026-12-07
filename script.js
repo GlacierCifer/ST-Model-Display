@@ -4,7 +4,7 @@ import { extension_settings } from '../../../extensions.js';
 import { ModelDisplayModule } from './modules/ModelDisplay.js';
 import { PlaceholderModule, SloganInjectionModule } from './modules/Placeholder.js';
 import { DetailsFoldModule } from './modules/DetailsFold.js';
-import { GlobalFontModule, FontObserverModule } from './modules/GlobalFont.js';
+import { GlobalFontModule } from './modules/GlobalFont.js';
 import { QuickRefreshModule } from './modules/QuickRefresh.js';
 import { RecentFoldersModule } from './modules/RecentFolders.js';
 import { UpdaterModule } from './modules/Updater.js';
@@ -38,6 +38,24 @@ function setDetailsFoldEnabled(enabled) {
     extension_settings.misc_beautify[DETAILS_FOLD_SETTINGS_KEY] = Boolean(enabled);
 }
 
+/**
+ * 单个模块出错不能拖着别的模块和设置面板一起死：
+ * 以前所有 init 包在一层 try/catch 里，任意一个同步抛错 → 面板不插入、后面全部不跑，
+ * 而防重入标志已经置位，用户连「关掉坏模块」的入口都没有。
+ */
+function runModule(name, fn) {
+    try {
+        const result = fn();
+        if (result && typeof result.catch === 'function') {
+            result.catch((error) => console.error(`[小美化集] ${name} 初始化失败:`, error));
+        }
+        return true;
+    } catch (error) {
+        console.error(`[小美化集] ${name} 初始化失败:`, error);
+        return false;
+    }
+}
+
 function initializeCombinedExtension() {
     if (combinedExtensionInitialized) return;
     combinedExtensionInitialized = true;
@@ -45,11 +63,7 @@ function initializeCombinedExtension() {
     try {
         window.__stmdGlobalFont = GlobalFontModule;
         window.__stmdRenderer = RendererModule;
-GlobalFontModule.init();
-        FontObserverModule.init(GlobalFontModule.docContext);
-        RecentFoldersModule.init();
         window.__stmdUpdater = UpdaterModule;
-        PrivacyMaskModule.init();
         window.__stmdPrivacy = PrivacyMaskModule;
 
         const detailsFoldEnabled = getDetailsFoldEnabled();
@@ -314,33 +328,30 @@ GlobalFontModule.init();
             settingsEventsBound = true;
         }
 
-        ModelDisplayModule.bindSettingsEvents();
-        PlaceholderModule.bindSettingsEvents();
-        GlobalFontModule.bindSettingsEvents();
-        ThemeColorModule.bindSettingsEvents();
-        ScrollbarModule.bindSettingsEvents();
-        RendererModule.bindSettingsEvents();
+        runModule('模型显示设置', () => ModelDisplayModule.bindSettingsEvents());
+        runModule('输入框设置', () => PlaceholderModule.bindSettingsEvents());
+        runModule('全局字体设置', () => GlobalFontModule.bindSettingsEvents());
+        runModule('壁纸取色设置', () => ThemeColorModule.bindSettingsEvents());
+        runModule('滚动条设置', () => ScrollbarModule.bindSettingsEvents());
+        runModule('渲染器设置', () => RendererModule.bindSettingsEvents());
 
-        QuickRefreshModule.init();
+        runModule('快捷刷新', () => QuickRefreshModule.init());
 
-        ModelDisplayModule.init();
-        PlaceholderModule.init();
-        SloganInjectionModule.init();
+        // 面板已经插好，再跑各模块的 init：这样某个模块炸了，用户仍有入口把它关掉
+        runModule('全局字体', () => GlobalFontModule.init());
+        runModule('主页分组', () => RecentFoldersModule.init());
+        runModule('打码模式', () => PrivacyMaskModule.init());
+        runModule('模型显示', () => ModelDisplayModule.init());
+        runModule('输入框', () => PlaceholderModule.init());
+        runModule('标语注入', () => SloganInjectionModule.init());
 
         // 壁纸取色要尽早跑：滚动条想用「壁纸重点色」时依赖它
-        ThemeColorModule.init();
-        ScrollbarModule.init();
-        RendererModule.init();
+        runModule('壁纸取色', () => ThemeColorModule.init());
+        runModule('滚动条', () => ScrollbarModule.init());
+        runModule('苹果渲染器', () => RendererModule.init());
 
         if (getDetailsFoldEnabled()) {
-            DetailsFoldModule.init();
-        }
-
-        if (
-            GlobalFontModule.getSettings().enabled &&
-            GlobalFontModule.getActiveFontName()
-        ) {
-            FontObserverModule.start();
+            runModule('折叠框收起', () => DetailsFoldModule.init());
         }
 
         console.log('[小美化集] 初始化完成。');
@@ -422,16 +433,12 @@ function bindMainSettingsEvents() {
         settings.enabled = enabled;
         $('#global_font_settings_panel').toggle(enabled);
 
-        if (enabled) {
-            window.__stmdGlobalFont = GlobalFontModule;
-        window.__stmdRenderer = RendererModule;
-GlobalFontModule.init();
-
-            if (GlobalFontModule.getActiveFontName()) {
-                FontObserverModule.start();
-            }
-        } else {
-            FontObserverModule.stop?.();
+        // 关掉时要真的清掉注入的字体样式，光停观察器不够
+        try {
+            if (enabled) GlobalFontModule.init();
+            else GlobalFontModule.cleanup();
+        } catch (error) {
+            console.error('[小美化集] 全局字体切换失败:', error);
         }
 
         GlobalFontModule.saveSettings();
@@ -455,7 +462,10 @@ GlobalFontModule.init();
         PrivacyMaskModule.save();
         if (!enabled) {
             PrivacyMaskModule._applied = null;
+            PrivacyMaskModule.unwatch?.();     // 观察器与滚动/尺寸监听都要解绑
             PrivacyMaskModule.restore();
+        } else {
+            PrivacyMaskModule.init();          // 重新打开：把观察器装回去
         }
     });
 

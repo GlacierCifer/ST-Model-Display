@@ -281,13 +281,12 @@ export const ModelDisplayModule = {
 
         document.querySelectorAll('#chat .mes .timestamp-icon').forEach(icon => {
             if (revert) {
+                // processIcon 只是把原生图标 display:none、再插一个兄弟节点，从没改过它自己的内容，
+                // 所以还原只需要恢复显示状态；清 innerHTML 会把酒馆原生的图标毁掉且再也回不来。
                 icon.style.display = '';
-                if (icon.dataset.modelInjected === 'true') {
-                    icon.innerHTML = '';
-                    icon.style.width = '';
-                    icon.style.height = '';
-                    icon.removeAttribute('data-model-injected');
-                }
+                icon.style.width = '';
+                icon.style.height = '';
+                icon.removeAttribute('data-model-injected');
             } else {
                 icon.dataset.modelInjected = 'false';
                 icon.style.display = '';
@@ -490,6 +489,7 @@ export const ModelDisplayModule = {
         const startTime = Date.now();
         let attempt = 0;
         const checkIcon = () => {
+            if (!this.getSettings().enabled) { this.processingMessages.delete(messageId); return; }
             if (Date.now() - startTime > timeout) {
                 this.processingMessages.delete(messageId);
                 return;
@@ -568,14 +568,32 @@ export const ModelDisplayModule = {
             this._chatEventsBound = true;
             return;
         }
-        const kick = () => { this.startObservers(); this.scheduleRestores(); };
+        const kick = () => {
+            // 关掉开关后这些事件还会来：不判 enabled 的话观察器会被重新拉起来，
+            // 用户会以为开关坏了（模型名又冒出来）
+            if (!this.getSettings().enabled) return;
+            this.startObservers();
+            this.scheduleRestores();
+        };
         for (const name of ['CHAT_CHANGED', 'MESSAGE_RENDERED', 'CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED']) {
-            if (et[name]) es.on(et[name], kick);
+            if (!et[name]) continue;
+            if (name === 'CHAT_CHANGED') {
+                es.on(et[name], () => {
+                    // 历史是按楼层号（每个会话从 0 重新编号）缓存的，换聊天必须清，
+                    // 否则新会话同号楼层会显示上一个会话的模型名
+                    this.modelHistory = {};
+                    this.processingMessages.clear();
+                    kick();
+                });
+            } else {
+                es.on(et[name], kick);
+            }
         }
         this._chatEventsBound = true;
     },
     startObservers() {
         this.stopObservers();
+        if (!this.getSettings().enabled) return;
         const chatNode = document.getElementById('chat');
         if (chatNode) {
             this.chatContentObserver = new MutationObserver(mutations => {
@@ -607,6 +625,8 @@ export const ModelDisplayModule = {
         this.pendingProcessing.forEach(clearTimeout);
         this.pendingProcessing.clear();
         this.processingMessages.clear();
+        if (this._restoreTimers) this._restoreTimers.forEach(clearTimeout);
+        this._restoreTimers = null;
     },
     async getVersion() {
         if (this._manifestVersion) return this._manifestVersion;

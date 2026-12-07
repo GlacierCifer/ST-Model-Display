@@ -24,6 +24,7 @@ export const PlaceholderModule = {
     _reapplyQueued: false,
     _reapplyTimers: [],
     _headObserver: null,
+    _chatHandler: null,   // CHAT_CHANGED 的处理器引用：关掉时能解绑
 
     init() {
         if (!this.getSettings().enabled) {
@@ -31,8 +32,12 @@ export const PlaceholderModule = {
             return;
         }
         this.waitForIframe().then(() => {
+            // 只绑一次：面板反复开关会让 CHAT_CHANGED 的处理器越叠越多
             if (script.eventSource && script.event_types) {
-                script.eventSource.on(script.event_types.CHAT_CHANGED, this.onCharacterSwitch.bind(this));
+                if (!this._chatHandler) {
+                    this._chatHandler = this.onCharacterSwitch.bind(this);
+                    script.eventSource.on(script.event_types.CHAT_CHANGED, this._chatHandler);
+                }
             } else { console.error('[模块-输入框] 致命错误：无法访问 script.eventSource。'); }
             this.applyLogic();
             this.scheduleReapply(); // 主题自定义 CSS 常常比插件更晚注入，补几次重跑
@@ -73,6 +78,12 @@ export const PlaceholderModule = {
     },
 
     cleanup() {
+        // 解绑 CHAT_CHANGED：否则关掉开关后切角色仍在跑
+        if (this._chatHandler && script.eventSource && script.event_types) {
+            try { script.eventSource.off(script.event_types.CHAT_CHANGED, this._chatHandler); } catch (e) { /* ignore */ }
+        }
+        this._chatHandler = null;
+
         const state = this._modifiedRuleState;
         if (state.rule) {
             try {

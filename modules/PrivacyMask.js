@@ -110,10 +110,11 @@ export const PrivacyMaskModule = {
             this.schedule(300);
         });
         // Expanding/collapsing a folder only flips classes; that path uses this.
-        document.addEventListener('stmd:layout-changed', () => {
+        this._onLayout = () => {
             if (!this._applied) return;
             this.schedule(120);
-        });
+        };
+        document.addEventListener('stmd:layout-changed', this._onLayout);
         // Expanding a folder only flips a class (display:none -> block), which
         // produces no childList mutation — watch attributes as well.
         this._observer.observe(target, {
@@ -125,11 +126,26 @@ export const PrivacyMaskModule = {
         });
         // Scroll events do not bubble, and the chat scrolls inside #chat, so a
         // window listener never fires. Capture them on the way down instead.
-        document.addEventListener('scroll', () => {
+        this._onScroll = () => {
             if (!this._applied) return;
             this.schedule(200);
-        }, { capture: true, passive: true });
-        window.addEventListener('resize', () => this.schedule(250), { passive: true });
+        };
+        document.addEventListener('scroll', this._onScroll, { capture: true, passive: true });
+        this._onResize = () => {
+            if (!this._applied) return;
+            this.schedule(250);
+        };
+        window.addEventListener('resize', this._onResize, { passive: true });
+    },
+
+    /** 关掉开关时彻底停手：观察器与三个监听都要解绑，否则关掉后仍在扫正文 */
+    unwatch() {
+        if (this._observer) { this._observer.disconnect(); this._observer = null; }
+        if (this._onLayout) { document.removeEventListener('stmd:layout-changed', this._onLayout); this._onLayout = null; }
+        if (this._onScroll) { document.removeEventListener('scroll', this._onScroll, { capture: true }); this._onScroll = null; }
+        if (this._onResize) { window.removeEventListener('resize', this._onResize); this._onResize = null; }
+        clearTimeout(this._timer);
+        clearTimeout(this._settleTimer);
     },
 
     /** Debounced pass, plus one extra run once the page stops changing. */

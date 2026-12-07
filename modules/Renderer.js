@@ -36,7 +36,9 @@ const DEFAULTS = Object.freeze({
 
 const AUTO_MAX_LIVE = { ios: 4, other: 8 };
 
-const FRONTEND_RE = /<body[\s>]|<html[\s>]|<head[\s>]/i;
+// 前端卡判定：真正的卡是一份「完整文档」——含 <body>（或 </body>），或成对的 <html>…</html>。
+// 只是在正文里出现 <html> / <head> 字样（教程、示例片段）不再当成卡去自动执行代码。
+const FRONTEND_RE = /<body[\s>]|<\/body\s*>|<html[\s>][\s\S]*<\/html\s*>/i;
 
 // 每张卡的状态记在元素上（WeakMap 语义，节点被删就自然回收）
 const states = new WeakMap();
@@ -398,7 +400,9 @@ function renderPre(pre, settings, chatLength) {
         else mount(record, settings);
         return;
     }
-    if (record) unmount(record);
+    // 内容变了：旧记录必须同时移出 allRecords。否则它指向的 wrap 还在文档里，
+    // pruneRecords 永远删不掉它，切后台回来 remountVisible 会给同一个 wrap 再挂一个 iframe。
+    if (record) { unmount(record); allRecords.delete(record); }
 
     record = {
         wrap, pre, code, hash, iframe: null, height: 0, visible: false,
@@ -734,6 +738,27 @@ function createStreamCard(index, code) {
     const wrap = document.createElement('div');
     wrap.className = 'stmd-render stmd-stream-card' + (isTouchFirst() ? ' stmd-touch' : '');
     const record = { wrap, pre: null, code, hash: hashOf(code), iframe: null, height: 0, visible: true };
+    // 源码入口：流式卡没有原生 pre 可切，自己渲染一份；保证源码永远可看可复制
+    const srcBtn = document.createElement('div');
+    srcBtn.className = 'stmd-render-src-btn';
+    srcBtn.textContent = '</>';
+    srcBtn.title = '查看 / 隐藏这张卡的原始代码';
+    srcBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const open = wrap.querySelector('.stmd-stream-src');
+        if (open) {
+            open.remove();
+            wrap.classList.remove('stmd-render-src-open');
+            return;
+        }
+        // 和就地渲染那张卡的行为一致：源码显示在卡片下方，不隐藏卡片本身
+        const src = document.createElement('pre');
+        src.className = 'stmd-stream-src';
+        src.textContent = record.code || '';
+        wrap.appendChild(src);
+        wrap.classList.add('stmd-render-src-open');
+    });
+    wrap.appendChild(srcBtn);
     states.set(wrap, record);
     allRecords.add(record);
     wrap.style.height = initialHeightFor(record) + 'px';
@@ -894,18 +919,32 @@ function stopStreamWatch() {
     if (streamScanTimer) { clearTimeout(streamScanTimer); streamScanTimer = 0; }
 }
 
+/**
+ * 流式看门狗：按「多久没有新 token」计时，不是按「从开始算起多久」。
+ * 以前是总时长 30s：思考型模型写超 30 秒，就会在到点那一刻被判定「没在生成」，
+ * 之后 token 继续来却不再扫描，结束事件又因 isGenerating 已为 false 早退 → 正文永久停在 30 秒处。
+ */
+function armGeneratingWatchdog() {
+    if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
+    if (!isGenerating) return;
+    generatingTimer = setTimeout(() => {
+        generatingTimer = null;
+        if (!isGenerating) return;
+        // 真的空了 30 秒：先把已有的铺上去，但不彻底放弃——下一个 token 到达时会自愈回生成态。
+        try { streamScan(true); } catch (e) { /* ignore */ }
+        isGenerating = false;
+        stopStreamWatch();
+        requestScan({ all: true });
+    }, 30000);
+}
+
 function setGenerating(value) {
     isGenerating = value;
     if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
     if (value) {
         streamRawText = '';
         startStreamWatch();
-        generatingTimer = setTimeout(() => {
-            generatingTimer = null;
-            if (!isGenerating) return;
-            setGenerating(false);                   // 兜底：30 秒还没结束就认为没在生成
-            requestScan({ all: true });
-        }, 30000);
+        armGeneratingWatchdog();
         return;
     }
     // 结束：最后一块也铺一遍（模型可能没写收官围栏），然后保留视图（销毁重建等于每张卡重载一次）
@@ -933,8 +972,13 @@ function bindEvents() {
                 try {
                     src.on(name, (arg) => {
                         if (key === 'CHAT_CHANGED') {
+                            // 只做复位，不借 setGenerating(false) 当复位用：它会跑 streamScan(true)，
+                            // 在新聊的最后一条上凭空建一个流式视图（隐藏原生正文、又没有源码入口）。
                             destroyAllStreamViews();
-                            setGenerating(false);
+                            isGenerating = false;
+                            if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
+                            streamRawText = '';
+                            stopStreamWatch();
                             pruneRecords();
                         }
                         if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED' || key === 'MESSAGE_EDITED') {
@@ -947,14 +991,19 @@ function bindEvents() {
             });
             // 流式期间每来一段就尝试增量渲染已闭合的块
             try { src.on(types.STREAM_TOKEN_RECEIVED || 'stream_token_received', (text) => {
+                // 看门狗误判过（生成还没结束）时靠下一个 token 自愈，否则这条消息会停在半截
+                if (!isGenerating) setGenerating(true);   // 注意：它会清空 streamRawText
                 if (typeof text === 'string') streamRawText = text;
-                if (isGenerating) scheduleStreamScan();
+                armGeneratingWatchdog();
+                scheduleStreamScan();
             }); } catch (e) { /* ignore */ }
             // 生成开始/结束
             try {
                 src.on(types.GENERATION_STARTED || 'generation_started', () => setGenerating(true));
                 const done = () => {
-                    if (!isGenerating) return;
+                    // 看门狗可能已把 isGenerating 置回 false；只要还有流式视图，收尾就得跑，
+                    // 否则最后一块没闭合的卡会永远停在那儿。
+                    if (!isGenerating && streamViews.size === 0) return;
                     setGenerating(false);
                 };
                 src.on(types.GENERATION_ENDED || 'generation_ended', done);

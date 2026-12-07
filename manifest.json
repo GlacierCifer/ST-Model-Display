@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.6",
+  "version": "1.9.7",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "小版本 1.9.6：渲染器设置面板整理——状态块与设置项排版重做（平台徽标、字段带单位、分组小标题），按钮改为原生 button；功能与默认值不变。"
+    "message": "版本 1.9.7（修补）：长回复不再停在 30 秒处；切聊天不再误入流式路径、流式卡补上源码入口、同一张卡不再叠两个 iframe；模型名/主页分组/打码/字体/输入框这几个开关关掉后真正停手；滚动条白名单改单选、拖窗口不再掉帧；删掉常驻全文档扫描的字体哨兵（手机流式时省 CPU）。"
   }
 }
