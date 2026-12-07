@@ -1132,55 +1132,67 @@ export const RendererModule = {
         } catch (e) { /* ignore */ }
     },
 
+    /** 面板顶部的「平台 + 渲染器状态」块（首屏和运行中刷新共用同一份 HTML） */
+    statusHtml() {
+        const info = this.platformInfo();
+        const s = readSettings();
+        const took = (s.tookOver || []).map(r => r.name).filter(Boolean);
+        const badge = `${escapeHtml(info.label)}${info.appleWebKit ? ' · 专研可用' : ''}`;
+        return `<div class="stmd-render-badge ${info.appleWebKit ? 'is-apple' : ''}">${badge}</div>` +
+            `<div class="stmd-render-state">` +
+            `渲染器：<b>${s.enabled ? '已开启' : '已关闭'}</b>` +
+            (took.length ? ` · 已接管：<b>${escapeHtml(took.join('、'))}</b>` : '') +
+            (info.activeRenderers.length ? ` · 仍在工作：${escapeHtml(info.activeRenderers.join('、'))}` : '') +
+            `</div>` +
+            (info.appleWebKit ? '' : `<div class="stmd-render-note">非苹果 WebKit 环境：专研优化只部分生效，可以试用。</div>`);
+    },
+
     /** 刷新面板上的「当前状态」一行 */
     refreshStatusUi() {
         const dock = document.getElementById('stmd_render_status');
         if (!dock) return;
-        const info = this.platformInfo();
-        const s = readSettings();
-        const took = (s.tookOver || []).map(r => r.name).filter(Boolean);
-        dock.innerHTML =
-            `<div class="stmd-render-badge ${info.appleWebKit ? 'is-apple' : ''}">${escapeHtml(info.description)}</div>` +
-            `<div class="stmd-render-state">` +
-            `渲染器：<b>${s.enabled ? '已开启' : '已关闭'}</b>` +
-            (took.length ? ` · 已接管：<b>${escapeHtml(took.join('、'))}</b>` : '') +
-            (info.activeRenderers.length ? ` · 仍在工作的渲染器：${escapeHtml(info.activeRenderers.join('、'))}` : '') +
-            `</div>`;
+        dock.innerHTML = this.statusHtml();
     },
 
     renderSettingsHtml() {
         const s = readSettings();
-        const info = this.platformInfo();
-        const took = (s.tookOver || []).map(r => r.name).filter(Boolean);
         return `
             <div class="stmd-render-settings">
-                <label class="checkbox_label">
+                <label class="checkbox_label stmd-render-enable">
                     <input type="checkbox" id="stmd_render_enabled" ${s.enabled ? 'checked' : ''}>
                     <span>启用苹果专研渲染器</span>
                 </label>
 
-                <div id="stmd_render_status" class="stmd-render-status">
-                    <div class="stmd-render-badge ${info.appleWebKit ? 'is-apple' : ''}">${escapeHtml(info.description)}</div>
-                    <div class="stmd-render-state">
-                        渲染器：<b>${s.enabled ? '已开启' : '已关闭'}</b>${took.length ? ` · 已接管：<b>${escapeHtml(took.join('、'))}</b>` : ''}${info.activeRenderers.length ? ` · 仍在工作的渲染器：${escapeHtml(info.activeRenderers.join('、'))}` : ''}
-                    </div>
+                <div id="stmd_render_status" class="stmd-render-status">${this.statusHtml()}</div>
+
+                <div class="stmd-render-hint">
+                    只接管「前端卡渲染」；关闭时自动恢复其他渲染器，不影响它们的脚本、变量与 API。
                 </div>
 
-                <small class="stmd-render-hint">
-                    只接管「前端卡渲染」这一件事：关闭别的渲染器时只动它的渲染开关，
-                    不影响它的脚本、变量、API 等功能；关闭本渲染器会自动把它们恢复。
-                </small>
+                <div class="stmd-render-subhead">渲染参数</div>
 
-                <label class="stmd-row-label">渲染深度（0 = 全部楼层）</label>
-                <input type="number" id="stmd_render_depth" class="text_pole" min="0" step="1" value="${s.depth}">
+                <div class="stmd-field">
+                    <span class="stmd-field-label">渲染深度</span>
+                    <span class="stmd-field-ctl">
+                        <input type="number" id="stmd_render_depth" class="text_pole stmd-num" min="0" step="1" value="${s.depth}">
+                        <span class="stmd-unit">层</span>
+                    </span>
+                </div>
+                <div class="stmd-hint">0 = 全部楼层；只渲染最近 N 楼。</div>
 
                 <label class="checkbox_label">
                     <input type="checkbox" id="stmd_render_lazy" ${s.lazy ? 'checked' : ''}>
                     <span>离屏不挂载（进视口才渲染）</span>
                 </label>
 
-                <label class="stmd-row-label">同时存活上限（0 = 按平台自动：iOS 4 / 其他 8）</label>
-                <input type="number" id="stmd_render_maxlive" class="text_pole" min="0" max="64" step="1" value="${Number(extension_settings[settingsKey()]?.maxLive) || 0}">
+                <div class="stmd-field">
+                    <span class="stmd-field-label">同时存活上限</span>
+                    <span class="stmd-field-ctl">
+                        <input type="number" id="stmd_render_maxlive" class="text_pole stmd-num" min="0" max="64" step="1" value="${Number(extension_settings[settingsKey()]?.maxLive) || 0}">
+                        <span class="stmd-unit">个</span>
+                    </span>
+                </div>
+                <div class="stmd-hint">0 = 按平台自动（iOS 4 / 其他 8）。</div>
 
                 <label class="checkbox_label">
                     <input type="checkbox" id="stmd_render_skiphljs" ${s.skipHljs ? 'checked' : ''}>
@@ -1188,9 +1200,9 @@ export const RendererModule = {
                 </label>
 
                 <div class="stmd-render-actions">
-                    <div class="menu_button" id="stmd_render_rescan">重新扫描当前聊天</div>
-                    <div class="menu_button" id="stmd_render_takeover">重新检测并接管</div>
-                    <div class="menu_button" id="stmd_render_destroy">全部卸下</div>
+                    <button type="button" class="menu_button" id="stmd_render_rescan">重新扫描</button>
+                    <button type="button" class="menu_button" id="stmd_render_takeover">检测并接管</button>
+                    <button type="button" class="menu_button" id="stmd_render_destroy">全部卸下</button>
                 </div>
             </div>
         `;
