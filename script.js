@@ -103,6 +103,7 @@ function initializeCombinedExtension() {
         window.__stmdRenderer = RendererModule;
         window.__stmdUpdater = UpdaterModule;
         window.__stmdPrivacy = PrivacyMaskModule;
+        window.__stmdModelDisplay = ModelDisplayModule;   // 调试/自测出口
 
         const detailsFoldEnabled = getDetailsFoldEnabled();
 

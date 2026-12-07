@@ -320,6 +320,15 @@ export const ModelDisplayModule = {
         return null;
     },
     getCurrentModelName(messageElement, iconElement = null) {
+        // 优先用酒馆自己的消息元数据：extra.model 就是它生成时记下的真名，
+        // 比从图标 <title> 里切 " - " 稳（模型名本身带 " - " 也不会切错），
+        // 也不依赖「酒馆有没有把图标画出来」——图标设置关掉时这个功能照样能用。
+        try {
+            const id = this.getMessageId(messageElement);
+            const chat = window.SillyTavern?.getContext?.()?.chat;
+            const meta = id != null && Array.isArray(chat) ? chat[Number(id)]?.extra?.model : null;
+            if (meta && String(meta).trim()) return String(meta).trim();
+        } catch (e) { /* 元数据拿不到就退回图标解析 */ }
         const iconSvg = iconElement || this.deepQuerySelector('.timestamp-icon', messageElement);
         if (!iconSvg) return null;
         const svgTitle = iconSvg.querySelector('title');
@@ -386,9 +395,9 @@ export const ModelDisplayModule = {
         }
         return svgStr;
     },
-    async processIcon(iconSvg, modelName) {
-        if (iconSvg.dataset.modelInjected === 'true') return;
-        iconSvg.dataset.modelInjected = 'true';
+    async processIcon(iconSvg, modelName, messageElement = null) {
+        if (iconSvg && iconSvg.dataset.modelInjected === 'true') return;
+        if (iconSvg) iconSvg.dataset.modelInjected = 'true';
 
         const settings = this.getSettings();
         let displayName = this.getDisplayName(modelName);
@@ -463,7 +472,7 @@ export const ModelDisplayModule = {
 
         const fullText = `${activePrefix}${displayName}${activeSuffix}`;
 
-        iconSvg.style.display = 'none';
+        if (iconSvg) iconSvg.style.display = 'none';
 
         const wrapper = document.createElement('span');
         wrapper.className = 'model-display-wrapper';
@@ -490,7 +499,13 @@ export const ModelDisplayModule = {
             svgInside.style.height = '100%';
         }
 
-        iconSvg.parentNode.insertBefore(wrapper, iconSvg.nextSibling);
+        // 挂在原生图标后面；没有图标（酒馆的「显示模型图标」关着）就挂在时间戳后面
+        const anchor = iconSvg
+            || messageElement?.querySelector('.timestamp')
+            || messageElement?.querySelector('.mesIDDisplay');
+        if (anchor && anchor.parentNode) {
+            anchor.parentNode.insertBefore(wrapper, anchor === iconSvg ? iconSvg.nextSibling : anchor.nextSibling);
+        }
     },
     waitForElementAndProcess(messageElement, timeout = 8000) {
         if (!messageElement || messageElement.getAttribute('is_user') === 'true') return;
@@ -513,19 +528,16 @@ export const ModelDisplayModule = {
             if (!iconSvg && attempt % 5 === 0) {
                 iconSvg = this.deepQuerySelector('.icon-svg.timestamp-icon', messageElement);
             }
-            if (!iconSvg) {
-                const delay = Math.min(800, Math.round(100 * Math.pow(1.4, attempt)));
-                setTimeout(checkIcon, delay);
-                return;
-            }
-            const modelName = this.getCurrentModelName(messageElement);
+            // 模型名优先取酒馆的消息元数据（extra.model）：不依赖图标是否已经画出来
+            const modelName = this.getCurrentModelName(messageElement, iconSvg);
             if (modelName) {
                 this.processingMessages.delete(messageId);
                 this.modelHistory[messageId] = modelName;
-                this.processIcon(iconSvg, modelName);
-            } else {
-                setTimeout(checkIcon, 200);
+                this.processIcon(iconSvg, modelName, messageElement);
+                return;
             }
+            const delay = iconSvg ? 200 : Math.min(800, Math.round(100 * Math.pow(1.4, attempt)));
+            setTimeout(checkIcon, delay);
         };
         setTimeout(checkIcon, 100);
     },
@@ -550,16 +562,18 @@ export const ModelDisplayModule = {
         this._restoreTimer = setTimeout(() => {
             this._restoreTimer = null;
             document.querySelectorAll('#chat .mes:not([is_user="true"])').forEach(message => {
+                const messageId = this.getMessageId(message);
+                if (!messageId) return;
                 // 先走廉价路径（99% 的图标都是普通后代），找不到才扫 shadow DOM
                 const iconSvg = message.querySelector('.icon-svg.timestamp-icon')
                     || this.deepQuerySelector('.icon-svg.timestamp-icon', message);
-                const messageId = this.getMessageId(message);
-                if (!iconSvg || !messageId || iconSvg.dataset.modelInjected === 'true') return;
-                // 以图标自己的 title 为准；只有拿不到时才退回历史（历史按楼层号，删楼后会错位）
+                if (iconSvg && iconSvg.dataset.modelInjected === 'true') return;
+                // 以酒馆的消息元数据为准（extra.model）；只有拿不到时才退回图标 title，
+                // 再不行才用历史（历史按楼层号，删楼后会错位）
                 const modelName = this.getCurrentModelName(message, iconSvg) || this.modelHistory[messageId];
                 if (modelName) {
                     this.modelHistory[messageId] = modelName;
-                    this.processIcon(iconSvg, modelName);
+                    this.processIcon(iconSvg, modelName, message);
                 } else {
                     this.processAndRecordMessage(message);
                 }
