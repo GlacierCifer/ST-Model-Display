@@ -56,7 +56,10 @@ export const RecentFoldersModule = {
     _applying: false,
     _force: false,
     _nativeNodes: null,   // 原生「最近聊天」行的快照：关掉开关时放回去，不刷新也能恢复
+    _homePanel: null,     // 主页面板缓存（isConnected 失效）
+    _selecting: false,    // 是否处于选择模式（多选删除）
     _totals: new Map(),
+    _inflight: new Map(),   // 同一角色的进行中请求：并发时共用一份结果
     _allChats: new Map(),
     _loading: new Set(),
     _pageSize: 20,
@@ -77,6 +80,7 @@ export const RecentFoldersModule = {
     },
 
     init() {
+        window.__stmdFolders = this;   // 调试/自测出口（与其它模块一致）
         this.watch();
         this.run();
     },
@@ -92,15 +96,23 @@ export const RecentFoldersModule = {
         this._observer = new MutationObserver((mutations) => {
             if (this._applying) return;
             // Chat streaming mutates #chat constantly; only the home screen matters.
-            if (!document.querySelector('.welcomePanel')) return;
+            // 主页面板缓存节点 + isConnected 判断：以前每次回调都要 document.querySelector 走一遍全文档
+            if (!this.homePanel()) return;
             // Selection mode injects checkboxes and a bar; rebuilding the list
             // here would throw away the listener that catches row clicks.
-            if (document.querySelector('.stmd-folder-body.stmd-selecting')) return;
+            if (this._selecting) return;
             const ours = mutations.every(m => m.target?.closest?.('.stmd-select-bar, .stmd-new-chat'));
             if (ours) return;
             this.schedule();
         });
         this._observer.observe(chat, { childList: true, subtree: true });
+    },
+
+    /** 主页欢迎面板（缓存 + isConnected 校验，避免每次变异都全文档查一次 class） */
+    homePanel() {
+        if (this._homePanel && this._homePanel.isConnected) return this._homePanel;
+        this._homePanel = document.querySelector('.welcomePanel');
+        return this._homePanel;
     },
 
     schedule() {
@@ -125,7 +137,7 @@ export const RecentFoldersModule = {
 
     async run() {
         if (!this.getSettings().enabled) return;
-        if (document.querySelector('.stmd-folder-body.stmd-selecting')) return;
+        if (this._selecting) return;
         const list = document.querySelector('.welcomePanel .recentChatList');
         if (!list) return;
         if (list.dataset.stmdBuilt === '1' && !this._force) return;
@@ -412,6 +424,7 @@ export const RecentFoldersModule = {
     },
 
     enterSelection(body) {
+        this._selecting = true;
         body.classList.add('stmd-selecting');
         body.querySelector('.stmd-select-bar').style.display = 'flex';
         body.querySelectorAll('.stmd-selected').forEach(row => row.classList.remove('stmd-selected'));
@@ -441,6 +454,7 @@ export const RecentFoldersModule = {
     },
 
     exitSelection(body) {
+        this._selecting = false;
         body.classList.remove('stmd-selecting');
         const bar = body.querySelector('.stmd-select-bar');
         if (bar) bar.style.display = 'none';
@@ -709,18 +723,29 @@ export const RecentFoldersModule = {
     /** Total chats of a character; cheap (file names only) and cached. */
     async fetchTotal(avatar) {
         if (this._totals.has(avatar)) return this._totals.get(avatar);
+        // 同一角色的并发请求只发一次：面板重绘/展开同时触发时不再各发一份
+        const key = `total:${avatar}`;
+        if (this._inflight.has(key)) return this._inflight.get(key);
+        const job = (async () => {
+            try {
+                const response = await fetch('/api/characters/chats', {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ avatar_url: avatar, simple: true }),
+                });
+                const list = await response.json();
+                const total = Array.isArray(list) ? list.length : 0;
+                this._totals.set(avatar, total);
+                return total;
+            } catch (e) {
+                return null;
+            }
+        })();
+        this._inflight.set(key, job);
         try {
-            const response = await fetch('/api/characters/chats', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ avatar_url: avatar, simple: true }),
-            });
-            const list = await response.json();
-            const total = Array.isArray(list) ? list.length : 0;
-            this._totals.set(avatar, total);
-            return total;
-        } catch (e) {
-            return null;
+            return await job;
+        } finally {
+            this._inflight.delete(key);
         }
     },
 
@@ -734,18 +759,28 @@ export const RecentFoldersModule = {
     /** Full chat list (with metadata) for one character; fetched on demand. */
     async fetchAllChats(avatar) {
         if (this._allChats.has(avatar)) return this._allChats.get(avatar);
-        const response = await fetch('/api/characters/chats', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, metadata: true }),
-        });
-        const list = await response.json();
-        const chats = (Array.isArray(list) ? list : [])
-            .filter(chat => chat && chat.file_name)
-            .sort((a, b) => Number(b.last_mes || 0) - Number(a.last_mes || 0));
-        this._allChats.set(avatar, chats);
-        this._totals.set(avatar, chats.length);
-        return chats;
+        const key = `all:${avatar}`;
+        if (this._inflight.has(key)) return this._inflight.get(key);
+        const job = (async () => {
+            const response = await fetch('/api/characters/chats', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({ avatar_url: avatar, metadata: true }),
+            });
+            const list = await response.json();
+            const chats = (Array.isArray(list) ? list : [])
+                .filter(chat => chat && chat.file_name)
+                .sort((a, b) => Number(b.last_mes || 0) - Number(a.last_mes || 0));
+            this._allChats.set(avatar, chats);
+            this._totals.set(avatar, chats.length);
+            return chats;
+        })();
+        this._inflight.set(key, job);
+        try {
+            return await job;
+        } finally {
+            this._inflight.delete(key);
+        }
     },
 
     async loadMore(head, body, folder) {

@@ -457,13 +457,21 @@ function pruneRecords() {
     }
 }
 
-function scanRoot(root, settings) {
+/** 当前聊天楼数：优先问酒馆上下文，拿不到再数 DOM。一次扫描只该算一次。 */
+function chatLengthOf(chatEl) {
+    try {
+        const ctx = window.SillyTavern?.getContext?.();
+        if (ctx && Array.isArray(ctx.chat)) return ctx.chat.length;
+    } catch (e) { /* ignore */ }
+    return chatEl ? chatEl.querySelectorAll(':scope > .mes').length : 0;
+}
+
+function scanRoot(root, settings, chatLength) {
     if (!root) return;
-    const chatLength = (window.SillyTavern && window.SillyTavern.getContext)
-        ? (window.SillyTavern.getContext().chat || []).length
-        : document.querySelectorAll('#chat > .mes').length;
+    // 楼数由调用方算好传进来：一次批量扫描里不再每条消息都问一遍 getContext
+    const total = Number.isFinite(chatLength) ? chatLength : chatLengthOf(root);
     root.querySelectorAll('.mes_text pre').forEach(pre => {
-        try { renderPre(pre, settings, chatLength); } catch (e) { console.warn('[苹果专研渲染] 单张卡失败:', e); }
+        try { renderPre(pre, settings, total); } catch (e) { console.warn('[苹果专研渲染] 单张卡失败:', e); }
     });
 }
 
@@ -483,12 +491,15 @@ function requestScan({ all = false, messageId = null } = {}) {
         if (!settings.enabled) return;
         if (jsrRendererEnabled()) return;      // 酒馆助手接管中：让位，避免双份
         pruneRecords();
+        // 一次批量扫描：chat 元素与楼数各取一次，分给下面所有消息
+        const chatEl = document.getElementById('chat');
+        const chatLength = chatLengthOf(chatEl);
         if (doAll) {
-            scanRoot(document.getElementById('chat'), settings);
+            scanRoot(chatEl, settings, chatLength);
         } else {
             ids.forEach(id => {
-                const mes = document.querySelector(`#chat > .mes[mesid="${id}"]`);
-                if (mes) scanRoot(mes, settings);
+                const mes = chatEl?.querySelector(`:scope > .mes[mesid="${id}"]`) || document.querySelector(`#chat > .mes[mesid="${id}"]`);
+                if (mes) scanRoot(mes, settings, chatLength);
             });
         }
     });
