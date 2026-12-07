@@ -89,3 +89,18 @@ export function describePlatform(plat = detectPlatform()) {
     return `已识别：${plat.label} · 非苹果平台，本渲染器为苹果平台专精，仍可试用 ｜ ${feat}`;
 }
 
+
+// 缓存：detectPlatform / detectFeatures 会在每个渲染事件、每次高度回调里被调用。
+// UA 与 CSS 特性在页面生命周期内不会变，缓存到刷新为止即可。
+let cachedPlatform = null;
+let cachedFeatures = null;
+
+export function getPlatform() {
+    if (!cachedPlatform) cachedPlatform = detectPlatform();
+    return cachedPlatform;
+}
+
+export function getFeatures() {
+    if (!cachedFeatures) cachedFeatures = detectFeatures();
+    return cachedFeatures;
+}

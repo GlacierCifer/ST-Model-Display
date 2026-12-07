@@ -1,5 +1,17 @@
 # 更新日志
 
+## 1.9.2 — 2026-12-07
+
+### 打磨（苹果专研渲染器）
+- 平台与 CSS 特性检测结果缓存：不再每次高度回调都跑一遍 `CSS.supports`
+- 卡片点击转发补齐 `pointerdown` / `pointerup`（之前只补 `click`，滑块、拖拽类组件在只读态按不动）
+- 「滚动优先（只读态）」只在触摸设备启用：桌面/鼠标环境保留 iframe 原生交互与 hover
+- iframe 增加 sandbox 白名单（`allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock`）：挡不住同源脚本，但能挡住意外把整个酒馆页面导航走
+- 挂载排队：每 16ms 最多建一张卡，加载更多历史不再在一帧里连建多个 iframe
+- 卡片内脚本报错回传宿主（`window.onerror` / `unhandledrejection` → 控制台警告 + 卡片 title），白屏时能定位
+
+> 切后台释放的 8 秒宽限已在 1.9.1 完成。
+
 ## 1.9.1 — 2026-12-07
 
 ### 修复（苹果专研渲染器）

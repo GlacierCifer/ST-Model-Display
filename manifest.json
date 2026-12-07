@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.9.1（修补）：前端卡不再吞掉聊天区滑动（默认只读，点一下才可交互并转发这一下点击）；卡片右上角新增「查看源码」按钮；生成中断不再卡住最后一张卡；消息删除/切聊天后回收 iframe 记录；长聊天只扫变化的那一楼；卡自带完整 HTML 时高度也能量准。"
+    "message": "版本 1.9.2（修补）：卡片脚本报错现在会回传宿主并在控制台提示；加载更多历史时挂载排队，不再一帧连建多个 iframe；卡片点击转发补齐 pointerdown/pointerup（滑块、拖拽类组件可用）；桌面/鼠标环境不再强制只读，触摸设备才启用「滚动优先」；iframe 加沙箱白名单挡顶层导航。"
   }
 }

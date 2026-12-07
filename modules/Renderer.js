@@ -21,7 +21,7 @@
 
 import { extension_settings } from '../../../../extensions.js';
 import { saveSettingsDebounced } from '../../../../../script.js';
-import { detectPlatform, detectFeatures, isAppleWebKit, describePlatform } from './Platform.js';
+import { getPlatform, getFeatures, isAppleWebKit, describePlatform } from './Platform.js';
 import { listActiveRenderers, takeoverRenderers, restoreRenderers } from './RendererTakeover.js';
 
 const DEFAULTS = Object.freeze({
@@ -63,7 +63,7 @@ function settingsKey() {
 /** 注入苹果平台的容器级 CSS（幂等；按特性探测决定要不要加 content-visibility） */
 function applyPlatformProfile() {
     if (document.getElementById(APPLE_PROFILE_ID)) return;
-    const f = detectFeatures();
+    const f = getFeatures();
     let css = APPLE_PROFILE_CSS;
     if (f.contentVisibility) {
         // 只有未挂载的占位容器才跳过渲染；已挂载的 iframe 不能加（会连带跳过卡内渲染）
@@ -134,7 +134,7 @@ function readSettings() {
         extension_settings[settingsKey()] = { ...DEFAULTS };
     }
     const s = extension_settings[settingsKey()] || {};
-    const plat = detectPlatform();
+    const plat = getPlatform();
     const rawMaxLive = Number(s.maxLive);
     const maxLive = Number.isFinite(rawMaxLive) && rawMaxLive > 0
         ? Math.max(1, rawMaxLive)
@@ -164,13 +164,20 @@ const MEASURE_SCRIPT = `(function(){
         requestAnimationFrame(function(){ queued=false; post(); });
     }
     try{new ResizeObserver(schedule).observe(document.documentElement)}catch(e){}
+    // 卡内脚本报错也要能看见：白屏时宿主至少知道是脚本挂了
+    window.addEventListener('error',function(ev){
+        try{parent.postMessage({source:'stmd-render',type:'error',message:String(ev.message||''),line:ev.lineno||0},'*')}catch(e){}
+    });
+    window.addEventListener('unhandledrejection',function(ev){
+        try{var r=ev.reason;parent.postMessage({source:'stmd-render',type:'error',message:'unhandledrejection: '+String((r&&r.message)||r||''),line:0},'*')}catch(e){}
+    });
     window.addEventListener('load',schedule);
     schedule();
 })();`;
 const MEASURE_TAG = `<script id="stmd-measure">${MEASURE_SCRIPT}<\/script>`;
 
 function buildSrcDoc(code) {
-    const plat = detectPlatform();
+    const plat = getPlatform();
     // iOS/Safari：不加 viewport-fit 会被安全区顶到；-webkit-text-size-adjust 关掉横竖屏自动放大文字
     const head = '<meta charset="utf-8">' +
         '<meta name="viewport" content="width=device-width,initial-scale=1' + (plat.webkit ? ',viewport-fit=cover' : '') + '">' +
@@ -221,6 +228,20 @@ function mesIdOf(pre) {
     return mes ? Number(mes.getAttribute('mesid')) : null;
 }
 
+/**
+ * 是否「触摸优先」的交互模式。
+ * 只有触摸设备才需要「卡片只读、滚动优先」——桌面鼠标场景下 iframe 吞滚动没那么严重，
+ * 而卡片里的 hover/pointermove（悬停态、滑块预览）是真实需求，不能一起关掉。
+ */
+function isTouchFirst() {
+    try {
+        const plat = getPlatform();
+        return plat.ios || plat.os === 'android' || (navigator.maxTouchPoints || 0) > 0;
+    } catch (e) {
+        return false;
+    }
+}
+
 function shouldRender(pre, settings, chatLength) {
     if (!settings.depth) return true;
     const id = mesIdOf(pre);
@@ -232,7 +253,7 @@ function ensureWrapper(pre) {
     const parent = pre.parentElement;
     if (parent && parent.classList.contains('stmd-render')) return parent;
     const wrap = document.createElement('div');
-    wrap.className = 'stmd-render';
+    wrap.className = 'stmd-render' + (isTouchFirst() ? ' stmd-touch' : '');
     wrap.style.minHeight = '0px';
     parent.insertBefore(wrap, pre);
     wrap.appendChild(pre);
@@ -286,14 +307,54 @@ function initialHeightFor(record) {
     return DEFAULTS.placeholderHeight;
 }
 
+// 挂载排队：一次 rAF 里可能同时有多张卡进入视口 / 加载更多历史，
+// 连续解析多个 srcdoc 会把这一帧撑爆。每 16ms 最多建一张，其余排到后面几帧。
+let mountQueue = [];
+let mountDrainScheduled = false;
+let lastMountTs = 0;
+
+function scheduleMountDrain() {
+    if (mountDrainScheduled) return;
+    mountDrainScheduled = true;
+    requestAnimationFrame(() => {
+        mountDrainScheduled = false;
+        const next = mountQueue.shift();
+        if (next) {
+            next.mountQueued = false;
+            const current = states.get(next.wrap);
+            if (current === next && next.wrap.isConnected && !next.iframe) {
+                doMount(next, readSettings());
+            }
+        }
+        if (mountQueue.length) scheduleMountDrain();
+    });
+}
+
 function mount(record, settings) {
+    if (!record || record.iframe) return;
+    if (performance.now() - lastMountTs < 16) {
+        if (!record.mountQueued) {
+            record.mountQueued = true;
+            mountQueue.push(record);
+            scheduleMountDrain();
+        }
+        return;
+    }
+    doMount(record, settings);
+}
+
+function doMount(record, settings) {
     const { wrap, pre, code } = record;
     if (record.iframe) return;
+    lastMountTs = performance.now();
     const startHeight = initialHeightFor(record);
     const iframe = document.createElement('iframe');
     iframe.className = 'stmd-render-frame';
     iframe.setAttribute('title', '前端卡');
     iframe.setAttribute('loading', 'lazy');
+    // 沙箱：不指望它能防住「同源 + 脚本」的卡片（那种卡片自己就能摘掉 sandbox），
+    // 但能挡住手滑/意外把整个酒馆页面导航走（top 导航），代价很低。
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock');
     iframe.style.cssText = 'width:100%;border:0;background:transparent;' +
         'height:' + startHeight + 'px;';
     iframe.srcdoc = buildSrcDoc(code);
@@ -424,20 +485,36 @@ function bindObserver(settings) {
     }, { root: null, rootMargin: '600px 0px' });
 }
 
-function handleHeightMessage(event) {
+function findRecordBySource(source) {
+    for (const record of mounted) {
+        if (record.iframe && record.iframe.contentWindow === source) return record;
+    }
+    return null;
+}
+
+function handleCardMessage(event) {
     const data = event.data;
     if (!data || data.source !== 'stmd-render') return;
+
+    // 卡内脚本报错：宿主这边留个记录，白屏时能定位
+    if (data.type === 'error') {
+        const record = findRecordBySource(event.source);
+        const text = `[苹果专研渲染] 卡片脚本报错：${String(data.message || '').slice(0, 300)}${data.line ? ` (line ${data.line})` : ''}`;
+        console.warn(text);
+        if (record) {
+            record.wrap.dataset.stmdLastError = String(data.message || '').slice(0, 200);
+            record.wrap.title = `这张卡里的脚本报错：${String(data.message || '').slice(0, 120)}`;
+        }
+        return;
+    }
+
     const h = Number(data.height);
     if (!Number.isFinite(h) || h <= 0) return;
-    for (const record of mounted) {
-        const iframe = record.iframe;
-        if (iframe && iframe.contentWindow === event.source) {
-            const next = Math.min(h, 6000);
-            if (Math.abs(next - (record.height || 0)) < 1) break;
-            applyHeight(record, next);
-            break;
-        }
-    }
+    const record = findRecordBySource(event.source);
+    if (!record) return;
+    const next = Math.min(h, 6000);
+    if (Math.abs(next - (record.height || 0)) < 1) return;
+    applyHeight(record, next);
 }
 
 /**
@@ -450,7 +527,7 @@ function applyHeight(record, next) {
     const wrap = record.wrap;
     const iframe = record.iframe;
     const anchorChat = document.getElementById('chat');
-    const needCompensate = !detectFeatures().overflowAnchor && anchorChat && !touching;
+    const needCompensate = !getFeatures().overflowAnchor && anchorChat && !touching;
     let before = null;
     if (needCompensate) {
         const rect = wrap.getBoundingClientRect();
@@ -510,11 +587,19 @@ function forwardTap(record, event) {
         const y = event.clientY - rect.top;
         const doc = iframe.contentDocument;
         const el = doc && doc.elementFromPoint(x, y);
-        if (el && typeof el.click === 'function') {
-            el.click();
-        } else if (el) {
-            el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
-        }
+        if (!el) return;
+        const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: iframe.contentWindow };
+        // 只补 click 会漏掉用 pointerdown/pointerup 的组件（滑块、拖拽），所以按真实点击顺序补一遍
+        const make = (type) => {
+            try {
+                return (typeof PointerEvent === 'function') ? new PointerEvent(type, { ...opts, pointerId: 1, pointerType: 'touch', isPrimary: true })
+                    : new MouseEvent(type, opts);
+            } catch (e) { return new MouseEvent(type === 'pointerdown' ? 'mousedown' : type === 'pointerup' ? 'mouseup' : type, opts); }
+        };
+        el.dispatchEvent(make('pointerdown'));
+        el.dispatchEvent(make('pointerup'));
+        if (typeof el.click === 'function') el.click();
+        else el.dispatchEvent(new MouseEvent('click', opts));
     } catch (e) { /* 跨域/异常就只激活，不转发 */ }
 }
 
@@ -642,7 +727,7 @@ function bindEvents() {
         }
     }
     if (!messageHandlerBound) {
-        window.addEventListener('message', handleHeightMessage);
+        window.addEventListener('message', handleCardMessage);
         messageHandlerBound = true;
     }
     bindTouchState();
@@ -724,11 +809,11 @@ export const RendererModule = {
 
     /** 平台检测结果（给面板显示） */
     platformInfo() {
-        const plat = detectPlatform();
+        const plat = getPlatform();
         return {
             ...plat,
             appleWebKit: isAppleWebKit(plat),
-            features: plat.features || detectFeatures(),
+            features: plat.features || getFeatures(),
             description: describePlatform(plat),
             activeRenderers: listActiveRenderers().map(r => r.name),
         };
@@ -742,7 +827,7 @@ export const RendererModule = {
      * D 用户取消          → 什么都不做，开关弹回
      */
     async enableWithTakeover() {
-        const plat = detectPlatform();
+        const plat = getPlatform();
         const active = listActiveRenderers();
         const names = active.map(r => r.name).join('、');
 
@@ -944,6 +1029,10 @@ async function askConfirm(text) {
     window.__stmdLastPrompt = text;
     return window.confirm(text);
 }
+
+
+
+
 
 
 
