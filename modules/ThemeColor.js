@@ -4,7 +4,7 @@ import { extension_settings } from '../../../../extensions.js';
 /**
  * 壁纸取色（主题色 / 重点色）
  * - 从 #bg1（酒馆挂壁纸的元素）读背景图，画进 canvas 采样，算主色与重点色
- * - 换壁纸自动重算（MutationObserver + 兜底轮询）
+ * - 换壁纸自动重算（MutationObserver + 酒馆背景/切聊天事件，无常驻定时器）
  * - 对外接口：
  *     CSS 变量：--stmd-accent / --stmd-accent-rgb / --stmd-accent-soft / --stmd-wall-dominant
  *     JS 对象 ：window.STModelDisplay.theme = { accent, accentRgb, dominant, palette, imageUrl, updatedAt }
@@ -21,8 +21,9 @@ export const ThemeColorModule = {
         updatedAt: 0,
     }),
 
-    _observer: null,
-    _pollTimer: null,
+    _observers: [],
+    _eventUnsubscribers: [],
+    _retryTimer: null,
     _lastUrl: '',
     _running: false,
 
@@ -90,30 +91,62 @@ export const ThemeColorModule = {
         return url;
     },
 
+    checkWallpaper(reason) {
+        if (!this.getSettings().enabled || !this.getSettings().auto) return;
+        const url = this.getWallpaperUrl();
+        if (url && url !== this._lastUrl) this.extract(reason);
+    },
+
     watch() {
         this.unwatch();
-        const el = document.querySelector('#bg1');
-        if (el && window.MutationObserver) {
-            this._observer = new MutationObserver(() => {
-                const url = this.getWallpaperUrl();
-                if (url && url !== this._lastUrl) this.extract('bg-changed');
-            });
-            this._observer.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
-        }
-        // 兜底：有些换壁纸方式不动 #bg1 的行内样式（例如换聊天背景、切主题）
-        this._pollTimer = setInterval(() => {
-            if (!this.getSettings().enabled || !this.getSettings().auto) return;
-            const url = this.getWallpaperUrl();
-            if (url && url !== this._lastUrl) this.extract('poll');
-        }, 4000);
         this._lastUrl = this.getWallpaperUrl();
+
+        // 壁纸可能挂在 #bg1 / #bg_custom / .bg 上：三个都观察，只盯 style/class。
+        if (window.MutationObserver) {
+            for (const selector of ['#bg1', '#bg_custom', '.bg']) {
+                const el = document.querySelector(selector);
+                if (!el) continue;
+                const observer = new MutationObserver(() => this.checkWallpaper('bg-changed'));
+                observer.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+                this._observers.push(observer);
+            }
+        }
+
+        // 换壁纸/切聊天的事件源（酒馆自己发的）。换聊天背景、切主题这类不一定动行内样式，
+        // 以前靠 4 秒轮询兜底，现在改用事件 + 一次延迟重查，零常驻定时器。
+        const eventSource = script?.eventSource;
+        const eventTypes = script?.event_types || {};
+        if (eventSource) {
+            const events = [
+                eventTypes.FORCE_SET_BACKGROUND || 'force_set_background',
+                eventTypes.CHAT_CHANGED || 'chat_id_changed',
+            ].filter(Boolean);
+            for (const eventName of new Set(events)) {
+                const handler = () => {
+                    this.checkWallpaper('event');
+                    // 事件发出时背景元素可能还没更新完，补一次延迟检查（一次性，不是轮询）
+                    clearTimeout(this._retryTimer);
+                    this._retryTimer = setTimeout(() => this.checkWallpaper('event-delayed'), 400);
+                };
+                eventSource.on(eventName, handler);
+                this._eventUnsubscribers.push(() => {
+                    if (typeof eventSource.off === 'function') {
+                        eventSource.off(eventName, handler);
+                    } else if (typeof eventSource.removeListener === 'function') {
+                        eventSource.removeListener(eventName, handler);
+                    }
+                });
+            }
+        }
     },
 
     unwatch() {
-        this._observer?.disconnect();
-        this._observer = null;
-        if (this._pollTimer) clearInterval(this._pollTimer);
-        this._pollTimer = null;
+        for (const observer of this._observers) observer.disconnect();
+        this._observers = [];
+        for (const unsubscribe of this._eventUnsubscribers) unsubscribe();
+        this._eventUnsubscribers = [];
+        if (this._retryTimer) clearTimeout(this._retryTimer);
+        this._retryTimer = null;
     },
 
     async extract(reason = 'manual') {
