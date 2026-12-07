@@ -971,3 +971,13 @@ html body #misc_beautify_settings .stmd-dirty * { color: #172422 !important; }
 .stmd-render-src-open .stmd-render-frame { display: none; }
 .stmd-render-src-open::after { display: none; }
 
+
+/* ===== 流式增量渲染 =====
+   卡片渲染到 .mes_text 的兄弟节点里（酒馆流式重写只动 .mes_text 内部，不会波及这里） */
+.stmd-stream-host {
+    display: block;
+    margin-top: 6px;
+}
+.stmd-stream-host > .stmd-render {
+    margin: 4px 0;
+}
