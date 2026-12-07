@@ -464,6 +464,8 @@ function bindMainSettingsEvents() {
             PrivacyMaskModule._applied = null;
             PrivacyMaskModule.unwatch?.();     // 观察器与滚动/尺寸监听都要解绑
             PrivacyMaskModule.restore();
+            // 「替换词」模式的正文是渲染前替换的：不重渲，已显示的消息还停在打码状态
+            PrivacyMaskModule.rerenderNow?.();
         } else {
             PrivacyMaskModule.init();          // 重新打开：把观察器装回去
         }
