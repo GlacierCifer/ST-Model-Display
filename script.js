@@ -286,18 +286,21 @@ function initializeCombinedExtension() {
         runModule('渲染器设置', () => RendererModule.bindSettingsEvents());
 
 
-        // 面板已经插好，再跑各模块的 init：这样某个模块炸了，用户仍有入口把它关掉
-        runModule('全局字体', () => GlobalFontModule.init());
-        runModule('主页分组', () => RecentFoldersModule.init());
+        // 面板已经插好，再跑各模块的 init：这样某个模块炸了，用户仍有入口把它关掉。
+        // 顺序按「谁影响第一屏」排：渲染器接管卡片 → 打码（渲染前钩子）→ 其余。
+        // 以前渲染器排在壁纸取色/滚动条之后，而壁纸采样要 ~94ms、滚动条 ~79ms，
+        // 等于卡片多裸奔 170ms。
+        runModule('苹果渲染器', () => RendererModule.init());
         runModule('打码模式', () => PrivacyMaskModule.init());
         runModule('模型显示', () => ModelDisplayModule.init());
         runModule('输入框', () => PlaceholderModule.init());
+        runModule('全局字体', () => GlobalFontModule.init());
         runModule('标语注入', () => SloganInjectionModule.init());
+        runModule('主页分组', () => RecentFoldersModule.init());
 
         // 壁纸取色要尽早跑：滚动条想用「壁纸重点色」时依赖它
         runModule('壁纸取色', () => ThemeColorModule.init());
         runModule('滚动条', () => ScrollbarModule.init());
-        runModule('苹果渲染器', () => RendererModule.init());
         // 版本变了就轻提示一次：扩展管理器更新时酒馆不读 manifest.postUpdate
         runModule('更新提示', () => UpdaterModule.notifyIfUpdated());
 
@@ -583,35 +586,30 @@ function bindMainSettingsEvents() {
     });
 }
 
+/**
+ * 扩展设置容器（#extensions_settings）是酒馆 index.html 里的静态节点，脚本执行时通常已经在。
+ * 以前这里盲等 1000ms：那条 setTimeout 加上 loading_order=999（排在所有扩展最后执行），
+ * 让初始化被推到 ~4.7s，而聊天在 ~2.1s 就已经用原生渲染画出来了 —— 会看到一次「先原生、再被接管」的重排。
+ * 现在立刻尝试，缺容器就按帧重试（最多约 2 秒）。
+ */
 function waitForExtensionSettings() {
-    const tryInitialize = () => {
-        if (
-            $('#extensions_settings').length &&
-            typeof script !== 'undefined'
-        ) {
-            initializeCombinedExtension();
-            return true;
-        }
-
-        return false;
-    };
-
-    if (tryInitialize()) return;
-
-    const observer = new MutationObserver(() => {
-        if (tryInitialize()) {
-            observer.disconnect();
-        }
-    });
-
-    observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true
-    });
+    if ($('#extensions_settings').length && typeof script !== 'undefined') {
+        initializeCombinedExtension();
+        return true;
+    }
+    return false;
 }
 
 $(document).ready(() => {
-    setTimeout(waitForExtensionSettings, 1000);
+    if (waitForExtensionSettings()) return;
+    let frames = 0;
+    const tick = () => {
+        if (waitForExtensionSettings()) return;
+        frames += 1;
+        if (frames < 120) requestAnimationFrame(tick);
+        else console.warn('[小美化集] 找不到 #extensions_settings，设置面板未插入');
+    };
+    requestAnimationFrame(tick);
 });
 
 
