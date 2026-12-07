@@ -209,4 +209,32 @@ export const UpdaterModule = {
                 .forEach(key => sessionStorage.removeItem(key));
         } catch { /* ignore */ }
     },
+
+    /**
+     * 更新提示的兜底。
+     * manifest 里的 postUpdate 不是酒馆的标准字段：从「扩展管理器」更新时酒馆不会读它，
+     * 于是面板里那段更新说明就没人看了。这里用「记住上次看到的版本」补一次轻提示；
+     * 首次安装只记版本、不打扰。
+     */
+    async notifyIfUpdated() {
+        try {
+            const response = await fetch(this.localManifestUrl, { cache: 'no-store' });
+            if (!response.ok) return;
+            const manifest = await response.json();
+            const version = manifest?.version;
+            if (!version) return;
+            const key = 'stmd.seenVersion';
+            const seen = localStorage.getItem(key);
+            if (!seen) { localStorage.setItem(key, version); return; }   // 首次安装
+            if (seen === version) return;
+            localStorage.setItem(key, version);
+            const text = manifest?.postUpdate?.message || `已更新到 v${version}`;
+            const toast = window.toastr;
+            if (toast && typeof toast.info === 'function') {
+                toast.info(text, '小美化集已更新', { timeOut: 8000, extendedTimeOut: 4000 });
+            } else {
+                console.log('[小美化集]', text);
+            }
+        } catch { /* 拿不到 manifest 就算了，不打扰 */ }
+    },
 };

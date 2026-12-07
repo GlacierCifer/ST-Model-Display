@@ -3,6 +3,7 @@ import {
     selectCharacterById,
     setActiveCharacter,
     getCurrentChatId,
+    deleteCharacterChatByName,
     openCharacterChat,
     saveSettingsDebounced,
     getRequestHeaders,
@@ -318,9 +319,21 @@ export const RecentFoldersModule = {
         return `${fromData || fromTitle}.jsonl`;
     },
 
-    /** Deletes one chat file by its exact name, without relying on character indexes. */
+    /**
+     * 删除一个聊天文件。
+     * 优先走酒馆自己的删除流程：它会处理「删的正是当前打开的聊天」（自动换一个空聊天）
+     * 并广播 CHAT_DELETED。以前直接打 /api/chats/delete，酒馆还停在已删文件上，
+     * 继续发消息会把文件写回来、界面状态也对不上。
+     */
     async deleteChatFile(avatar, file) {
         const chatfile = /\.jsonl$/i.test(file) ? file : `${file}.jsonl`;
+        const name = chatfile.replace(/\.jsonl$/i, '');
+        const index = Array.isArray(characters) ? characters.findIndex(c => c?.avatar === avatar) : -1;
+        if (index >= 0) {
+            await deleteCharacterChatByName(index, name);
+            return;
+        }
+        // 角色卡已经不在了（被删/换设备）：退回裸接口，至少把文件清掉
         const response = await fetch('/api/chats/delete', {
             method: 'POST',
             headers: getRequestHeaders(),

@@ -298,6 +298,8 @@ function initializeCombinedExtension() {
         runModule('壁纸取色', () => ThemeColorModule.init());
         runModule('滚动条', () => ScrollbarModule.init());
         runModule('苹果渲染器', () => RendererModule.init());
+        // 版本变了就轻提示一次：扩展管理器更新时酒馆不读 manifest.postUpdate
+        runModule('更新提示', () => UpdaterModule.notifyIfUpdated());
 
         if (getDetailsFoldEnabled()) {
             runModule('折叠框收起', () => DetailsFoldModule.init());
@@ -541,7 +543,9 @@ function bindMainSettingsEvents() {
     const groupKey = 'stmd.settings.group';
     const openGroup = (name) => {
         document.querySelectorAll('.stmd-group').forEach(group => {
-            group.classList.toggle('open', group.dataset.group === name);
+            const open = !!name && group.dataset.group === name;
+            group.classList.toggle('open', open);
+            group.querySelector('.stmd-group-head')?.setAttribute('aria-expanded', String(open));
         });
         try { localStorage.setItem(groupKey, name || ''); } catch { /* ignore */ }
     };
@@ -573,6 +577,9 @@ function bindMainSettingsEvents() {
         $(this)
             .find('.sub-setting-icon')
             .toggleClass('up');
+
+        // 键盘/读屏用户需要知道这块现在开没开
+        $(this).attr('aria-expanded', $(this).attr('aria-expanded') === 'true' ? 'false' : 'true');
     });
 }
 

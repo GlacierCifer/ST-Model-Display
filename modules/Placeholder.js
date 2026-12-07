@@ -25,13 +25,17 @@ export const PlaceholderModule = {
     _reapplyTimers: [],
     _headObserver: null,
     _chatHandler: null,   // CHAT_CHANGED 的处理器引用：关掉时能解绑
+    _iframeTimer: null,   // 等 iframe 的轮询计时器
+    _disposed: false,     // 关掉后让还在排队的轮询直接退出
 
     init() {
         if (!this.getSettings().enabled) {
             this.cleanup();
             return;
         }
+        this._disposed = false;
         this.waitForIframe().then(() => {
+            if (this._disposed) return;   // 等待期间被关掉了
             // 只绑一次：面板反复开关会让 CHAT_CHANGED 的处理器越叠越多
             if (script.eventSource && script.event_types) {
                 if (!this._chatHandler) {
@@ -83,6 +87,9 @@ export const PlaceholderModule = {
             try { script.eventSource.off(script.event_types.CHAT_CHANGED, this._chatHandler); } catch (e) { /* ignore */ }
         }
         this._chatHandler = null;
+        // 停掉还在等 iframe 的轮询
+        this._disposed = true;
+        if (this._iframeTimer) { clearTimeout(this._iframeTimer); this._iframeTimer = null; }
 
         const state = this._modifiedRuleState;
         if (state.rule) {
@@ -465,12 +472,36 @@ export const PlaceholderModule = {
         return finalPlaceholder;
     },
 
-    waitForIframe() {
-        return new Promise(resolve => {
+    /**
+     * 等世界书 API 所在的 iframe。
+     * 以前是「抓页面里第一个 iframe」+ 无限 100ms 轮询：装了前端卡之后第一个 iframe
+     * 根本不是酒馆的世界书面板，世界书模式会静默失效；而轮询永远停不下来。
+     * 现在只认「真的带 getCurrentCharPrimaryLorebook 的窗口」，超时后放弃并记一条日志。
+     */
+    waitForIframe(timeoutMs = 15000) {
+        return new Promise((resolve) => {
+            const deadline = Date.now() + timeoutMs;
             const check = () => {
-                const iframe = document.querySelector('iframe');
-                if (iframe?.contentWindow) { this.iframeWindow = iframe.contentWindow; resolve(); }
-                else { setTimeout(check, 100); }
+                if (this._disposed) { this._iframeTimer = null; resolve(); return; }
+                const frames = Array.from(document.querySelectorAll('iframe'));
+                const usable = frames.find((frame) => {
+                    try {
+                        return typeof frame.contentWindow?.getCurrentCharPrimaryLorebook === 'function';
+                    } catch (e) { return false; }
+                });
+                if (usable) {
+                    this.iframeWindow = usable.contentWindow;
+                    this._iframeTimer = null;
+                    resolve();
+                    return;
+                }
+                if (Date.now() > deadline) {
+                    this._iframeTimer = null;
+                    console.warn('[模块-输入框] 没等到带世界书 API 的 iframe，跳过世界书联动');
+                    resolve();
+                    return;
+                }
+                this._iframeTimer = setTimeout(check, 100);
             };
             check();
         });
