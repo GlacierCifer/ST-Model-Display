@@ -14,11 +14,11 @@ import { power_user } from '../../../../../scripts/power-user.js';
 // 2. 名字/楼层这类 UI 文字走 DOM，但只在「内容变了」时处理变化的节点，不再看视口、不跟滚动。
 // 3. 头像跟着名字走：名字命中才把同一张卡里的头像一起打码。
 //
-// 黑框 / 模糊必须落在节点上（要背景色、要 filter），所以这两种样式仍走 DOM。
+// 替换词与黑框都是纯文本替换（黑框把每个非空白字符换成 █），所以这两条走渲染前钩子、零 DOM；
+// 只有模糊必须落在元素上（filter），仍走 DOM。
 
 const STYLE_CLASS = {
     blur: 'stmd-mask-blur',
-    bar: 'stmd-mask-bar',
 };
 
 const AVATAR_CLASS = 'stmd-mask-avatar';
@@ -124,24 +124,31 @@ export const PrivacyMaskModule = {
         }
     },
 
-    /** 正文是否已经交给渲染前钩子（决定 DOM 扫描要不要跳过 .mes_text） */
+    /** 正文是否已经交给渲染前钩子（replace / bar 都是纯文本替换；blur 必须要节点） */
     bodyByHook() {
-        return !!this._textHook && this._applied?.style === 'replace';
+        return !!this._textHook && this._applied?.style !== 'blur';
+    },
+
+    /** 黑框：把每个非空白字符换成 █，空格与换行保留（行内断行位置不变） */
+    blockFor(text) {
+        return String(text).replace(/[^\s]/g, '█');
     },
 
     /** 渲染前替换：纯字符串处理，不碰 DOM */
     maskRenderedText(text) {
         const settings = this._applied;
         if (!settings || !settings.enabled) return text;
-        if (settings.style !== 'replace') return text;
+        if (settings.style === 'blur') return text;
         const rules = this._rules || (this._rules = this.buildRules(settings));
         if (!rules.length) return text;
+        const asBar = settings.style === 'bar';
         let out = text;
         for (const rule of rules) {
             rule.regex.lastIndex = 0;
             if (!rule.regex.test(out)) continue;
             rule.regex.lastIndex = 0;
-            out = out.replace(rule.regex, rule.replacement || settings.token);
+            out = out.replace(rule.regex, (match) =>
+                asBar ? this.blockFor(match) : (rule.replacement || settings.token));
         }
         return out;
     },
@@ -234,7 +241,7 @@ export const PrivacyMaskModule = {
         if (!rules.length) return;
         for (const root of roots) {
             if (!root || !root.isConnected) continue;
-            if (root.closest?.('.stmd-mask-blur, .stmd-mask-bar')) continue;
+            if (root.closest?.('.stmd-mask-blur')) continue;
             this.maskText(settings, rules, root);
         }
     },
@@ -302,7 +309,7 @@ export const PrivacyMaskModule = {
                 if (!parent) return NodeFilter.FILTER_REJECT;
                 const tag = parent.tagName;
                 if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'INPUT') return NodeFilter.FILTER_REJECT;
-                if (parent.closest('.stmd-mask-blur, .stmd-mask-bar')) return NodeFilter.FILTER_REJECT;
+                if (parent.closest('.stmd-mask-blur')) return NodeFilter.FILTER_REJECT;
                 // 正文已经由渲染前钩子替换过，这里只处理名字/楼层这类 UI 文字
                 if (this.bodyByHook() && parent.closest('.mes_text')) return NodeFilter.FILTER_REJECT;
                 // 不再判断「是否在视口内」：打码改的是内容，看不见的地方改了也不影响观感，
@@ -321,20 +328,24 @@ export const PrivacyMaskModule = {
 
             let replaced = text;
             let hit = false;
+            const asBar = settings.style === 'bar';
             for (const rule of rules) {
                 rule.regex.lastIndex = 0;
                 if (!rule.regex.test(replaced)) continue;
+                rule.regex.lastIndex = 0;
                 hit = true;
-                replaced = replaced.replace(rule.regex, rule.replacement || settings.token);
+                replaced = replaced.replace(rule.regex, (match) =>
+                    asBar ? this.blockFor(match) : (rule.replacement || settings.token));
             }
             if (!hit) continue;
 
-            if (settings.style === 'replace') {
+            if (settings.style !== 'blur') {
+                // 替换词 / 黑框：直接改写文本，不产生任何包装节点
                 originalText.set(node, text);
                 node.nodeValue = replaced;
                 if (settings.avatarMode === 'rule') this.maskAvatarsNear(node.parentElement);
             } else {
-                // Only the matched slice gets blurred / barred, not the whole node.
+                // 只有模糊需要节点（filter 必须落在元素上）
                 this.wrapRanges(node, text, rules, settings);
             }
         }
@@ -365,7 +376,8 @@ export const PrivacyMaskModule = {
             else merged.push([start, end]);
         }
 
-        const className = STYLE_CLASS[settings.style] || STYLE_CLASS.blur;
+        // 只有模糊会走到这里（替换词 / 黑框都是直接改文本）
+        const className = STYLE_CLASS.blur;
         const fragment = document.createDocumentFragment();
         let cursor = 0;
         for (const [start, end] of merged) {
@@ -442,8 +454,8 @@ export const PrivacyMaskModule = {
         const rows = settings.rules.map((rule, index) => this.renderRuleRow(rule, index)).join('');
         const styleSeg = this.renderSeg('style', [
             ['replace', '替换 ***'],
+            ['bar', '黑框 █'],
             ['blur', '模糊'],
-            ['bar', '黑条'],
         ], settings.style);
         const avatarSeg = this.renderSeg('avatarMode', [
             ['rule', '跟随规则'],

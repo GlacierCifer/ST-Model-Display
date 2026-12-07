@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.9",
+  "version": "1.9.10",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.9.9（性能）：打码的正文改为在渲染前替换（走酒馆 messageFormatter 钩子），不再写 DOM、不产生包装节点、流式输出时正文每帧重写也不再触发扫描；DOM 通道只处理名字/楼层，头像跟着名字走。黑框/模糊仍走 DOM。代价：替换词模式应用/还原时会自动重渲一次当前聊天才看得到效果。"
+    "message": "版本 1.9.10：打码的「黑框」改成文本层——命中的每个非空白字符换成 █（空格与换行保留），和「替换词」一样走渲染前钩子，不写 DOM、不产生包装节点，流式输出时零开销。现在三种样式里只有「模糊」还需要 DOM。面板里该选项改名为「黑框 █」。"
   }
 }
