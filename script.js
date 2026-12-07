@@ -257,7 +257,8 @@ function initializeCombinedExtension() {
 
                     <div class="stmd-group" data-group="render">
                         <div class="stmd-group-head" role="button" tabindex="0">
-                            <span>苹果专研渲染器</span>
+                            <span>Apple 专研渲染器</span>
+                            <span class="stmd-group-state" id="stmd_render_group_state"></span>
                             <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
                         </div>
                         <div class="stmd-group-body">
@@ -486,14 +487,20 @@ function bindMainSettingsEvents() {
         privacy: ['#misc_privacy_mask_toggle'],
         home: ['#misc_recent_folders_toggle'],
     };
+    // 渲染器是主打功能：它不参与「启用/停用」排序和停用抽屉，永远固定在第一组
     const groupOrder = ['chat', 'appearance', 'privacy', 'home'];
 
-    const isGroupActive = (name) => (groupToggles[name] || []).some(selector => {
-        const input = document.querySelector(selector);
-        return input && input.checked;
-    });
+    const isGroupActive = (name) => {
+        // 渲染器开关要经过接管确认：不能按复选框的「点击意图」算，
+        // 要以真正写进设置里的 enabled 为准，否则确认框还没点就先把标题条点亮了。
+        if (name === 'render') return !!RendererModule.getSettings().enabled;
+        return (groupToggles[name] || []).some(selector => {
+            const input = document.querySelector(selector);
+            return input && input.checked;
+        });
+    };
 
-    const layoutGroups = () => {
+    const layoutGroups = (animate = false) => {
         const content = document.querySelector('#misc_beautify_settings .inline-drawer-content');
         if (!content) return;
 
@@ -516,7 +523,13 @@ function bindMainSettingsEvents() {
             if (!group) continue;
             (isGroupActive(name) ? active : idle).push(group);
         }
-        [...active, ...idle].forEach(group => content.appendChild(group));
+        const renderGroup = groups.get('render');
+        // 渲染器固定第一组，不参与启用/停用排序，也不进停用抽屉
+        const desired = [...(renderGroup ? [renderGroup] : []), ...active, ...idle];
+        const current = [...content.children].filter(el => el.classList.contains('stmd-group') && el.dataset.group !== 'disabled');
+        const sameOrder = desired.length === current.length && desired.every((el, i) => el === current[i]);
+        // 顺序没变就别 append：appendChild 会先把节点摘下来，正在跑的过渡会被重置。
+        if (!sameOrder) desired.forEach(group => content.appendChild(group));
 
         // Dim what is switched off, so the enabled rows stand out.
         content.querySelectorAll('.checkbox_label input[type="checkbox"]').forEach(input => {
@@ -527,18 +540,45 @@ function bindMainSettingsEvents() {
             group.classList.toggle('stmd-group-idle', !isGroupActive(group.dataset.group));
         });
 
-        if (idle.length > 2) {
+        // 渲染器分组：开启时不只是取消灰显，标题条会有「运行中」的质感 + 角标。
+        // 渲染器开关要经过接管确认，异步完成后 Renderer 会发 stmd:render-state 事件再跑一次。
+        if (renderGroup) {
+            const renderOn = isGroupActive('render');
+            const wasLive = renderGroup.classList.contains('stmd-group-live');
+            const stateEl = document.getElementById('stmd_render_group_state');
+            if (stateEl && renderOn) {
+                clearTimeout(stateEl._stmdHideTimer);
+                stateEl.textContent = '运行中';
+            }
+            // 分组刚刚被重新 append 过，直接加 class 不会触发过渡；
+            // 先强制一次样式计算，让「灰条 → 运行中」从当前状态开始动画。
+            // 只在由用户操作触发的那一次（animate=true）这样做，刷新页面不播动画。
+            if (animate && renderOn !== wasLive) void renderGroup.offsetWidth;
+            renderGroup.classList.toggle('stmd-group-live', renderOn);
+            if (stateEl && !renderOn) {
+                // 关闭时让角标先跟着收窄/淡出，文字晚一点再清，避免「字先没了、壳还在缩」
+                clearTimeout(stateEl._stmdHideTimer);
+                stateEl._stmdHideTimer = setTimeout(() => {
+                    if (!renderGroup.classList.contains('stmd-group-live')) stateEl.textContent = '';
+                }, 520);
+            }
+            if (renderOn) renderGroup.classList.remove('stmd-group-idle');
+        }
+
+        // 渲染器是主功能，停用时也不塞进「停用功能」抽屉，免得找不到入口
+        const wrappableIdle = idle.filter(group => group.dataset.group !== 'render');
+        if (wrappableIdle.length > 2) {
             const wrapper = document.createElement('div');
             wrapper.className = 'stmd-group stmd-group-disabled';
             wrapper.dataset.group = 'disabled';
             wrapper.innerHTML = `
                 <div class="stmd-group-head" role="button" tabindex="0">
-                    <span>停用功能 (${idle.length})</span>
+                    <span>停用功能 (${wrappableIdle.length})</span>
                     <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
                 </div>
                 <div class="stmd-group-body"></div>`;
             const body = wrapper.querySelector('.stmd-group-body');
-            idle.forEach(group => body.appendChild(group));
+            wrappableIdle.forEach(group => body.appendChild(group));
             content.appendChild(wrapper);
         }
     };
@@ -567,6 +607,9 @@ function bindMainSettingsEvents() {
     try { savedGroup = localStorage.getItem(groupKey) || ''; } catch { /* ignore */ }
     openGroup(savedGroup || 'chat');
     layoutGroups();
+
+    // 渲染器开关要过接管确认，是异步的；完成后按真实设置再上色一次（这次才播过渡）
+    document.addEventListener('stmd:render-state', () => layoutGroups(true));
 
     $(document).on('change.miscBeautify', '#misc_beautify_settings .checkbox_label input', () => {
         layoutGroups();

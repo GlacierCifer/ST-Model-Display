@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.20",
+  "version": "1.9.21",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.9.20（修补）：同一张消息复用同一个原生图标、模型名变化时，模型标签现在会删掉重画（以前会变成没有标签、图标还被藏着）；补了对应断言。README 补充打码说明——打码只用于截图时的视觉遮挡，只改显示、不改存档，导出/分享聊天文件不会带打码。"
+    "message": "小版本 1.9.21：Apple 专研渲染器面板整理与「运行中」标题条（固定第一组、运行时标签替换箭头、主题自适应玻璃 + 重点色环境光、开关过渡）；修复开启后标题条仍灰显与操作按钮竖排。"
   }
 }

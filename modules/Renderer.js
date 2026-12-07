@@ -1171,7 +1171,7 @@ export const RendererModule = {
 
         if (!plat.apple) {
             const ok = await askConfirm(
-                `「苹果专研渲染器」是为 iOS/iPadOS/macOS（WebKit）专门调的。\n\n` +
+                `「Apple 专研渲染器」是为 iOS/iPadOS/macOS（WebKit）专门调的。\n\n` +
                 `当前平台：${plat.label}\n\n仍要开启吗？`,
             );
             if (!ok) return { ok: false, reason: 'non-apple-declined' };
@@ -1182,7 +1182,7 @@ export const RendererModule = {
         if (active.length) {
             const ok = await askConfirm(
                 `检测到「${names}」渲染器正在工作。\n\n` +
-                `建议改用本苹果平台专用渲染器替代：会先关闭它的「前端卡渲染」（不影响它的脚本/变量/API 等功能），` +
+                `建议改用本 Apple 平台专用渲染器替代：会先关闭它的「前端卡渲染」（不影响它的脚本/变量/API 等功能），` +
                 `再开启我们的渲染器。\n\n是否继续？`,
             );
             if (!ok) return { ok: false, reason: 'takeover-declined' };
@@ -1198,7 +1198,7 @@ export const RendererModule = {
         if (needsReload) {
             this.notify(`已关闭「${names}」渲染器，部分设置需刷新页面后才能完全生效。`);
         } else {
-            this.notify(`已开启苹果专研渲染器${records.length ? `，并接管了「${names}」的渲染` : ''}。`);
+            this.notify(`已开启 Apple 专研渲染器${records.length ? `，并接管了「${names}」的渲染` : ''}。`);
         }
         return { ok: true, tookOver: records.map(r => r.name), needsReload };
     },
@@ -1217,9 +1217,9 @@ export const RendererModule = {
         }
         this.refreshStatusUi();
         if (restored.length) {
-            this.notify(`已关闭苹果专研渲染器，并恢复「${restored.join('、')}」的渲染${needsReload ? '（建议刷新页面）' : ''}。`);
+            this.notify(`已关闭 Apple 专研渲染器，并恢复「${restored.join('、')}」的渲染${needsReload ? '（建议刷新页面）' : ''}。`);
         } else {
-            this.notify('已关闭苹果专研渲染器。');
+            this.notify('已关闭 Apple 专研渲染器。');
         }
         return { ok: true, restored, needsReload };
     },
@@ -1243,14 +1243,16 @@ export const RendererModule = {
             (took.length ? ` · 已接管：<b>${escapeHtml(took.join('、'))}</b>` : '') +
             (info.activeRenderers.length ? ` · 仍在工作：${escapeHtml(info.activeRenderers.join('、'))}` : '') +
             `</div>` +
-            (info.appleWebKit ? '' : `<div class="stmd-render-note">非苹果 WebKit 环境：专研优化只部分生效，可以试用。</div>`);
+            (info.appleWebKit ? '' : `<div class="stmd-render-note">非 Apple WebKit 环境：专研优化只部分生效，可以试用。</div>`);
     },
 
-    /** 刷新面板上的「当前状态」一行 */
+    /** 刷新面板上的「当前状态」一行；同时通知外层分组更新「运行中」样式 */
     refreshStatusUi() {
         const dock = document.getElementById('stmd_render_status');
-        if (!dock) return;
-        dock.innerHTML = this.statusHtml();
+        if (dock) dock.innerHTML = this.statusHtml();
+        try {
+            document.dispatchEvent(new CustomEvent('stmd:render-state', { detail: { enabled: readSettings().enabled } }));
+        } catch (e) { /* ignore */ }
     },
 
     renderSettingsHtml() {
@@ -1259,7 +1261,7 @@ export const RendererModule = {
             <div class="stmd-render-settings">
                 <label class="checkbox_label stmd-render-enable">
                     <input type="checkbox" id="stmd_render_enabled" ${s.enabled ? 'checked' : ''}>
-                    <span>启用苹果专研渲染器</span>
+                    <span>启用 Apple 专研渲染器</span>
                 </label>
 
                 <div id="stmd_render_status" class="stmd-render-status">${this.statusHtml()}</div>
