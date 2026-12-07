@@ -1,4 +1,4 @@
-import { saveSettingsDebounced } from '../../../../../script.js';
+import { printMessages, saveSettingsDebounced } from '../../../../../script.js';
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { power_user } from '../../../../../scripts/power-user.js';
@@ -8,10 +8,13 @@ import { power_user } from '../../../../../scripts/power-user.js';
 // Rules are explicit rows (pattern + replacement) and only run when the user
 // presses 应用 — typing a half-finished pattern must never repaint the page.
 //
-// 扫描策略（2026-12-07 改）：以前每次滚动/改尺寸都对整页每个文本节点跑一遍
-// getBoundingClientRect 判断可见性——一次滚动停顿就要几千次强制布局，手机上是主要卡顿源。
-// 现在：打码是改内容，看不见的地方改了也不影响观感，所以不再看视口；
-// 只在「内容真的变了」（新增节点 / 文本被改写）时处理变化的那一小块，滚动与改尺寸完全不触发扫描。
+// 分三层干活（2026-12-07）：
+// 1. 正文（「替换词」模式）走酒馆渲染前的文本钩子 messageFormatter.addHook：
+//    在文本变成 DOM 之前替换，零 DOM 操作、零重排；存档不受影响（只改显示副本）。
+// 2. 名字/楼层这类 UI 文字走 DOM，但只在「内容变了」时处理变化的节点，不再看视口、不跟滚动。
+// 3. 头像跟着名字走：名字命中才把同一张卡里的头像一起打码。
+//
+// 黑框 / 模糊必须落在节点上（要背景色、要 filter），所以这两种样式仍走 DOM。
 
 const STYLE_CLASS = {
     blur: 'stmd-mask-blur',
@@ -65,6 +68,8 @@ export const PrivacyMaskModule = {
     _pending: new Set(),     // 待处理的新增节点（增量扫描用）
     _needFull: false,        // 下一次要不要全量扫（启用 / 改规则 / 切聊天）
     _chatHandler: null,
+    _textHook: null,         // 渲染前钩子（正文替换走它）
+    _rules: null,            // 规则缓存：钩子每条消息都会调用，不能每次重建
 
     getSettings() {
         if (!extension_settings[this.name]) {
@@ -98,7 +103,47 @@ export const PrivacyMaskModule = {
     init() {
         this.watch();
         this.bindChatEvents();
+        this.registerTextHook();
         this.schedule(0, true);
+    },
+
+    /**
+     * 正文打码注册到酒馆的渲染前钩子（只有「替换词」模式用）。
+     * 拿到的是要渲染的文本副本，改成什么样都只影响显示，存档不动。
+     */
+    registerTextHook() {
+        if (this._textHook) return;
+        let mf = null;
+        try { mf = window.SillyTavern?.getContext?.()?.messageFormatter; } catch (e) { mf = null; }
+        if (!mf || typeof mf.addHook !== 'function') return;   // 老版本酒馆：正文退回 DOM 扫描
+        this._textHook = (mes) => this.maskRenderedText(mes);
+        try {
+            mf.addHook(this._textHook, { stage: mf.stage?.AFTER_REGEX });
+        } catch (e) {
+            this._textHook = null;
+        }
+    },
+
+    /** 正文是否已经交给渲染前钩子（决定 DOM 扫描要不要跳过 .mes_text） */
+    bodyByHook() {
+        return !!this._textHook && this._applied?.style === 'replace';
+    },
+
+    /** 渲染前替换：纯字符串处理，不碰 DOM */
+    maskRenderedText(text) {
+        const settings = this._applied;
+        if (!settings || !settings.enabled) return text;
+        if (settings.style !== 'replace') return text;
+        const rules = this._rules || (this._rules = this.buildRules(settings));
+        if (!rules.length) return text;
+        let out = text;
+        for (const rule of rules) {
+            rule.regex.lastIndex = 0;
+            if (!rule.regex.test(out)) continue;
+            rule.regex.lastIndex = 0;
+            out = out.replace(rule.regex, rule.replacement || settings.token);
+        }
+        return out;
     },
 
     watch() {
@@ -110,14 +155,18 @@ export const PrivacyMaskModule = {
             for (const mutation of mutations) {
                 if (mutation.type === 'childList') {
                     for (const node of mutation.addedNodes) {
-                        if (node.nodeType === Node.ELEMENT_NODE) {
-                            this._pending.add(node);
-                            changed = true;
-                        }
+                        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+                        // 正文由渲染前钩子处理：.mes_text 里的变化一律不看
+                        if (this.bodyByHook() && node.closest?.('.mes_text')) continue;
+                        this._pending.add(node);
+                        changed = true;
                     }
                 } else if (mutation.type === 'characterData') {
                     const parent = mutation.target?.parentElement;
-                    if (parent) { this._pending.add(parent); changed = true; }
+                    if (!parent) continue;
+                    if (this.bodyByHook() && parent.closest?.('.mes_text')) continue;
+                    this._pending.add(parent);
+                    changed = true;
                 }
             }
             if (changed || this._pending.size) this.schedule(200);
@@ -205,6 +254,7 @@ export const PrivacyMaskModule = {
         this._running = true;
         try {
             const rules = this.buildRules(settings);
+            this._rules = rules;   // 钩子复用这份缓存（每条消息都会调用，不能每次重建）
             if (rules.length > 0) this.maskText(settings, rules, document.body);
             if (settings.avatarMode === 'all') this.maskAllAvatars();
             this._pending.clear();
@@ -253,6 +303,8 @@ export const PrivacyMaskModule = {
                 const tag = parent.tagName;
                 if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'INPUT') return NodeFilter.FILTER_REJECT;
                 if (parent.closest('.stmd-mask-blur, .stmd-mask-bar')) return NodeFilter.FILTER_REJECT;
+                // 正文已经由渲染前钩子替换过，这里只处理名字/楼层这类 UI 文字
+                if (this.bodyByHook() && parent.closest('.mes_text')) return NodeFilter.FILTER_REJECT;
                 // 不再判断「是否在视口内」：打码改的是内容，看不见的地方改了也不影响观感，
                 // 而逐节点 getBoundingClientRect 是整页扫描里最贵的一步。
                 return NodeFilter.FILTER_ACCEPT;
@@ -472,20 +524,40 @@ export const PrivacyMaskModule = {
                 });
                 this.save();
                 this.restore();
+                this._rules = null;
                 this.schedule(50, true);
+                this.rerenderIfMaskedByHook();
             })
             .on('click.stmdMask', '#stmd_mask_apply', () => {
                 this.updateRulesFromUI();
                 this._applied = JSON.parse(JSON.stringify(this.getSettings()));
+                this._rules = null;
                 this.restore();
                 this.apply();
+                // 正文由钩子在渲染时替换：已有消息要重渲一次才看得到（DOM 方案本来就是即时的）
+                this.rerenderIfMaskedByHook();
                 const toast = window.toastr || { success() {} };
                 toast.success('打码已应用');
             })
             .on('click.stmdMask', '#stmd_mask_clear', () => {
                 this._applied = null;
+                this._rules = null;
                 this.restore();
+                this.rerenderIfMaskedByHook();
             });
+    },
+
+    /** 「替换词」模式下正文不经 DOM，改动后要重渲当前聊天才会生效 */
+    rerenderIfMaskedByHook() {
+        if (!this.bodyByHook()) return;
+        this.rerenderNow();
+    },
+
+    /** 重渲当前聊天（钩子改的是「渲染结果」，不重渲看不到变化 / 也看不到还原） */
+    rerenderNow() {
+        try {
+            Promise.resolve(printMessages()).catch(() => {});
+        } catch (e) { /* ignore */ }
     },
 };
 
