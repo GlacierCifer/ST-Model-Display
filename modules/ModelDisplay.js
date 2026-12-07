@@ -411,6 +411,9 @@ export const ModelDisplayModule = {
                 return;
             }
             existing.remove();
+            // 旧标签已删：icon 上的「已注入」标记也要一并复位，否则下面会提前 return，
+            // 变成「旧标签没了、新标签也没画、图标还被藏着」（同一 DOM 换模型时）
+            if (iconSvg) delete iconSvg.dataset.modelInjected;
         }
         if (iconSvg && iconSvg.dataset.modelInjected === 'true') return;
         if (iconSvg) iconSvg.dataset.modelInjected = 'true';
