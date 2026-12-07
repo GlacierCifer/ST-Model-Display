@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.22",
+  "version": "1.9.23",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.9.22（修复）：主题给背景图加了淡入过渡时，换壁纸不会自动取色。过渡期间浏览器把背景写成 cross-fade(旧图, 新图)，旧逻辑只取第一个 url，永远判定「壁纸未变」；现在取最后一个 url，并把检查延后到过渡开始后。手动「立即提取」不受影响。"
+    "message": "版本 1.9.23（优化）：卡片高度上报做了节流——CSS 高度动画时不再每帧给宿主发消息（实测 1 秒约 52 条降到 15 条），2px 内的小抖动合并后在动画结束补发最终高度，不会差 1px；渲染器查找消息不再限定 #chat 直接子元素，主题或扩展在消息外再套一层时流式渲染仍正常。"
   }
 }

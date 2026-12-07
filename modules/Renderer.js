@@ -182,15 +182,37 @@ function readSettings() {
 // 量高度脚本：ResizeObserver 监听内容根节点，回调合并到下一帧再上报
 // （WebKit 官方提示：在 RO 回调里改尺寸会二次布局，未投递的通知会排到下一帧并报
 //  "loop completed with undelivered notifications"）
+//
+// 高度节流：卡片里的 CSS 高度动画会让 RO 每帧触发。宿主每收到一条消息就要读一次布局
+// （WebKit 上 applyHeight 还会为滚动补偿再读一次），所以这里做两件事：
+//   - 2px 以内的小抖动先合并，动画结束后必定补发最终高度（不会差 1px）；
+//   - 大一点的变化按 60ms 节流，期间只保留最后一次。
 const MEASURE_SCRIPT = `(function(){
-    var last=0, queued=false;
+    var last=0, lastAt=0, queued=false, timer=null;
     function post(){
         var h=Math.ceil(document.documentElement.getBoundingClientRect().height||0);
-        if(h&&h!==last){last=h;try{parent.postMessage({source:'stmd-render',height:h},'*')}catch(e){}}
+        if(h&&h!==last){
+            last=h; lastAt=performance.now();
+            try{parent.postMessage({source:'stmd-render',height:h},'*')}catch(e){}
+        }
+    }
+    function flushLater(delay){
+        if(timer)return;
+        timer=setTimeout(function(){ timer=null; post(); }, delay);
     }
     function schedule(){
         if(queued)return; queued=true;
-        requestAnimationFrame(function(){ queued=false; post(); });
+        requestAnimationFrame(function(){
+            queued=false;
+            var h=Math.ceil(document.documentElement.getBoundingClientRect().height||0);
+            if(!h||h===last)return;
+            if(!last){ post(); return; }              // 首次上报不延迟
+            var now=performance.now();
+            if(Math.abs(h-last)<2){ flushLater(120); return; }   // 小抖动：合并后补发
+            var wait=60-(now-lastAt);
+            if(wait>0){ flushLater(wait); return; }   // 60ms 节流：等下一次窗口
+            post();
+        });
     }
     try{new ResizeObserver(schedule).observe(document.documentElement)}catch(e){}
     // 卡内脚本报错也要能看见：白屏时宿主至少知道是脚本挂了
@@ -477,7 +499,7 @@ function chatLengthOf(chatEl) {
         const ctx = window.SillyTavern?.getContext?.();
         if (ctx && Array.isArray(ctx.chat)) return ctx.chat.length;
     } catch (e) { /* ignore */ }
-    return chatEl ? chatEl.querySelectorAll(':scope > .mes').length : 0;
+    return chatEl ? chatEl.querySelectorAll('.mes').length : 0;
 }
 
 function scanRoot(root, settings, chatLength) {
@@ -511,7 +533,8 @@ function requestScan({ all = false, messageId = null } = {}) {
             scanRoot(chatEl, settings, chatLength);
         } else {
             ids.forEach(id => {
-                const mes = chatEl?.querySelector(`:scope > .mes[mesid="${id}"]`) || document.querySelector(`#chat > .mes[mesid="${id}"]`);
+                // 不写死 #chat > .mes：主题/扩展可能在消息外再套一层容器
+                const mes = chatEl?.querySelector(`.mes[mesid="${id}"]`) || document.querySelector(`#chat .mes[mesid="${id}"]`);
                 if (mes) scanRoot(mes, settings, chatLength);
             });
         }
@@ -875,7 +898,8 @@ function streamScan(allowOpenLastCard = false) {
     const chatArr = ctx?.chat || [];
     const mesid = chatArr.length - 1;
     if (mesid < 0) return;
-    const mes = document.querySelector(`#chat > .mes[mesid="${mesid}"]`);
+    // 同样不限定直接子元素：消息外面可能被主题包了一层
+    const mes = document.querySelector(`#chat .mes[mesid="${mesid}"]`);
     if (!mes) return;
     const mesText = mes.querySelector('.mes_text');
     if (!mesText) return;
