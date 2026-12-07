@@ -1,4 +1,5 @@
 import { escapeHtml } from './util.js';
+import { isFrontendText, hashOf, countFences, splitMessage, textSegSig } from './shared/stream.js';
 
 /**
  * 苹果平台专研渲染器（自研，替代/并行于「酒馆助手」渲染器）
@@ -37,10 +38,6 @@ const DEFAULTS = Object.freeze({
 });
 
 const AUTO_MAX_LIVE = { ios: 4, other: 8 };
-
-// 前端卡判定：真正的卡是一份「完整文档」——含 <body>，或成对的 <html>…</html>。
-// 不再匹配单独的 </body>：教程里出现一个闭合标签也被当卡执行，口子太宽。
-const FRONTEND_RE = /<body[\s>]|<html[\s>][\s\S]*<\/html\s*>/i;
 
 // 每张卡的状态记在元素上（WeakMap 语义，节点被删就自然回收）
 const states = new WeakMap();
@@ -233,17 +230,9 @@ function injectMeasure(iframe) {
     }
 }
 
-/** 内容哈希：整段 djb2（一张卡通常 2–10KB，成本可忽略）；只取首尾会漏掉中间的改动 */
-function hashOf(text) {
-    const t = String(text || '');
-    let h = 5381;
-    for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
-    return t.length + ':' + h;
-}
-
 function isFrontendPre(pre) {
     if (!pre || pre.tagName !== 'PRE') return false;
-    return FRONTEND_RE.test(pre.textContent || '');
+    return isFrontendText(pre.textContent);
 }
 
 function mesIdOf(pre) {
@@ -701,7 +690,7 @@ function patchHljs() {
             if (el && el.tagName === 'CODE') el = el.closest('pre') || el;
             if (el && el.tagName === 'PRE') {
                 if (el.closest('.stmd-render')) return;
-                if (FRONTEND_RE.test(el.textContent || '')) return;
+                if (isFrontendText(el.textContent || '')) return;
             }
         } catch (e) { /* ignore */ }
         return hljsOriginal.call(this, element, ...rest);
@@ -738,52 +727,6 @@ let lastStreamScanSig = '';   // 上一次扫描的内容签名：内容没变�
 // 所以那份文本永远看起来「已闭合」。STREAM_TOKEN_RECEIVED 在平衡之前发出（:3895 早于 :3896），
 // 事件里的 text 才是原始未平衡文本 —— 闭合判定必须用它，否则生长中的卡会被当成已闭合、每段重建。
 let streamRawText = '';
-
-/** 数原始文本里以 ``` 开头的行（围栏），用于判断最后一个块是否还没闭合。 */
-function countFences(raw) {
-    const m = String(raw || '').match(/^[ \t]*```/gm);
-    return m ? m.length : 0;
-}
-
-/**
- * 把 .mes_text 当前 DOM 拆成「文字段 / 前端卡」；最后一个未闭合的块继续当文字显示。
- * 返回的是节点引用（不克隆、不序列化）：真正要写 DOM 时由 applyStreamSegments 按签名决定重建哪一段。
- * 以前这里对每个文字段 cloneNode + innerHTML，每 ~90ms 把整条消息深拷贝一遍，长回复在手机上很贵。
- */
-function splitMessage(mesText, closedBlockCount) {
-    const segs = [];
-    let buf = [];
-    const flush = () => {
-        if (!buf.length) return;
-        segs.push({ type: 'text', nodes: buf });
-        buf = [];
-    };
-    let preIndex = 0;
-    for (const node of mesText.childNodes) {
-        const el = node.nodeType === 1 ? node : null;
-        const isPre = !!el && el.tagName === 'PRE';
-        const thisIndex = isPre ? preIndex++ : -1;
-        // 只有「已闭合」的前端块才当卡；还没闭合的那块继续当文字（显示代码）
-        const isCard = isPre && isFrontendPre(el) && thisIndex < closedBlockCount;
-        if (isCard) {
-            flush();
-            segs.push({ type: 'card', code: (el.querySelector('code') || el).textContent || '' });
-        } else {
-            buf.push(node);
-        }
-    }
-    flush();
-    return segs;
-}
-
-/** 文字段的轻量签名：节点数 + 总长度 + 首尾各 8 字（流式时只有尾部在长） */
-function textSegSig(nodes) {
-    let len = 0;
-    for (const node of nodes) len += node.nodeValue != null ? node.nodeValue.length : (node.textContent || '').length;
-    const first = nodes.length ? (nodes[0].textContent || '').slice(0, 8) : '';
-    const last = nodes.length ? (nodes[nodes.length - 1].textContent || '').slice(-8) : '';
-    return `${nodes.length}:${len}:${first}|${last}`;
-}
 
 function createStreamCard(index, code) {
     const wrap = document.createElement('div');

@@ -3,6 +3,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { power_user } from '../../../../../scripts/power-user.js';
 import { escapeHtml } from './util.js';
+import { buildRegex, escapeRegExp, blockFor, applyRules, markdownSafeToken } from './shared/privacy-rules.js';
 
 // Screenshot privacy: mask sensitive names/avatars.
 //
@@ -30,22 +31,6 @@ const wrappedNodes = new Map();
 const maskedImages = new Set();
 const maskedAttrs = new Map();      // el -> Map(attr -> 原值)，title/alt/aria-label 里的真名
 let attrScanned = new WeakSet();    // 已经检查过属性的容器（避免每次命中都扫一遍）
-
-const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function buildRegex(pattern) {
-    const raw = String(pattern || '').trim();
-    if (!raw) return null;
-    try {
-        if (raw.startsWith('/') && raw.lastIndexOf('/') > 0) {
-            const body = raw.slice(1, raw.lastIndexOf('/'));
-            const flags = raw.slice(raw.lastIndexOf('/') + 1) || 'g';
-            return new RegExp(body, flags.includes('g') ? flags : `${flags}g`);
-        }
-        return new RegExp(raw, 'g');
-    } catch {
-        return new RegExp(escapeRegExp(raw), 'g');
-    }
-}
 
 export const PrivacyMaskModule = {
     name: 'privacy_mask',
@@ -133,9 +118,9 @@ export const PrivacyMaskModule = {
         return !!this._textHook && this._applied?.style !== 'blur';
     },
 
-    /** 黑框：把每个非空白字符换成 █，空格与换行保留（行内断行位置不变） */
+    /** 黑框：把每个非空白字符换成 █（实现见 shared/privacy-rules.js） */
     blockFor(text) {
-        return String(text).replace(/[^\s]/g, '█');
+        return blockFor(text);
     },
 
     /**
@@ -143,7 +128,7 @@ export const PrivacyMaskModule = {
      * 默认的 `***` 会变成强调/分隔线；这里按 Markdown 规则转义成字面量。
      */
     maskedToken(settings) {
-        return String(settings.token || '***').replace(/([\\`*_{}\[\]()#+\-.!|>~])/g, '\\$1');
+        return markdownSafeToken(settings.token);
     },
 
     /** 渲染前替换：纯字符串处理，不碰 DOM */
@@ -153,16 +138,10 @@ export const PrivacyMaskModule = {
         if (settings.style === 'blur') return text;
         const rules = this._rules || (this._rules = this.buildRules(settings));
         if (!rules.length) return text;
-        const asBar = settings.style === 'bar';
-        const token = this.maskedToken(settings);
-        let out = text;
-        for (const rule of rules) {
-            rule.regex.lastIndex = 0;
-            if (!rule.regex.test(out)) continue;
-            rule.regex.lastIndex = 0;
-            out = out.replace(rule.regex, (match) =>
-                asBar ? this.blockFor(match) : (rule.replacement || token));
-        }
+        const { text: out } = applyRules(text, rules, {
+            asBar: settings.style === 'bar',
+            token: this.maskedToken(settings),
+        });
         return out;
     },
 
@@ -342,17 +321,10 @@ export const PrivacyMaskModule = {
             const text = node.nodeValue;
             if (!text || !text.trim()) continue;
 
-            let replaced = text;
-            let hit = false;
-            const asBar = settings.style === 'bar';
-            for (const rule of rules) {
-                rule.regex.lastIndex = 0;
-                if (!rule.regex.test(replaced)) continue;
-                rule.regex.lastIndex = 0;
-                hit = true;
-                replaced = replaced.replace(rule.regex, (match) =>
-                    asBar ? this.blockFor(match) : (rule.replacement || token));
-            }
+            const { text: replaced, hit } = applyRules(text, rules, {
+                asBar: settings.style === 'bar',
+                token,
+            });
             if (!hit) continue;
 
             const parentEl = node.parentElement;
@@ -439,16 +411,7 @@ export const PrivacyMaskModule = {
             for (const attr of ['title', 'alt', 'aria-label']) {
                 const value = el.getAttribute(attr);
                 if (!value) continue;
-                let out = value;
-                let hit = false;
-                for (const rule of rules) {
-                    rule.regex.lastIndex = 0;
-                    if (!rule.regex.test(out)) continue;
-                    rule.regex.lastIndex = 0;
-                    hit = true;
-                    out = out.replace(rule.regex, (match) =>
-                        asBar ? this.blockFor(match) : (rule.replacement || token));
-                }
+                const { text: out, hit } = applyRules(value, rules, { asBar, token });
                 if (!hit) continue;
                 if (!maskedAttrs.has(el)) maskedAttrs.set(el, new Map());
                 const saved = maskedAttrs.get(el);

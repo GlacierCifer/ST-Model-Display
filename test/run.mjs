@@ -1,0 +1,134 @@
+// 纯逻辑自测：node test/run.mjs
+// 只测不依赖 DOM/酒馆的那部分（切段、签名、正则、黑框、替换），
+// 因为这几处最容易在改动时悄悄坏掉，而且坏了很难在真机上发现。
+import assert from 'node:assert/strict';
+import {
+    isFrontendText, countFences, splitMessage, textSegSig, hashOf,
+} from '../modules/shared/stream.js';
+import {
+    buildRegex, blockFor, applyRules, markdownSafeToken, escapeRegExp,
+} from '../modules/shared/privacy-rules.js';
+
+let passed = 0;
+const test = (name, fn) => {
+    try {
+        fn();
+        passed += 1;
+        console.log(`  ok   ${name}`);
+    } catch (error) {
+        console.error(`  FAIL ${name}\n       ${error.message}`);
+        process.exitCode = 1;
+    }
+};
+
+// ── 假节点：只提供 splitMessage / textSegSig 读到的字段
+const text = (value) => ({ nodeType: 3, nodeValue: value, textContent: value });
+const pre = (code) => ({ nodeType: 1, tagName: 'PRE', textContent: code, querySelector: () => null });
+const box = (...nodes) => ({ childNodes: nodes });
+
+console.log('stream.js');
+
+test('前端卡判定：<body> / 完整 <html> 算卡', () => {
+    assert.equal(isFrontendText('<body class="x">'), true);
+    assert.equal(isFrontendText('<html><head></head><body></body></html>'), true);
+    assert.equal(isFrontendText('<html lang="zh">…</html>'), true);
+});
+
+test('前端卡判定：<head>、单独 <html>、单独 </body> 不算', () => {
+    assert.equal(isFrontendText('<head>'), false);
+    assert.equal(isFrontendText('<html>'), false);
+    assert.equal(isFrontendText('</body>'), false);
+    assert.equal(isFrontendText('教程里提到 <html> 和 <head>'), false);
+});
+
+test('围栏计数：按行首 ``` 计', () => {
+    assert.equal(countFences('普通文本'), 0);
+    assert.equal(countFences('```html\n<div></div>\n```'), 2);
+    assert.equal(countFences('行内 `代码` 不算'), 0);
+});
+
+test('切段：全是文字 → 一段', () => {
+    const segs = splitMessage(box(text('你好'), text('世界')), 0);
+    assert.equal(segs.length, 1);
+    assert.equal(segs[0].type, 'text');
+    assert.equal(segs[0].nodes.length, 2);
+});
+
+test('切段：文字 / 已闭合卡 / 文字 → 三段', () => {
+    const card = '<html><body><div>卡</div></body></html>';
+    const segs = splitMessage(box(text('前'), pre(card), text('后')), 1);
+    assert.deepEqual(segs.map((s) => s.type), ['text', 'card', 'text']);
+    assert.equal(segs[1].code, card);
+});
+
+test('切段：没闭合的块继续当文字（closedBlockCount=0）', () => {
+    const segs = splitMessage(box(text('前'), pre('<body>还在写')), 0);
+    assert.deepEqual(segs.map((s) => s.type), ['text']);
+    assert.equal(segs[0].nodes.length, 2);
+});
+
+test('签名：尾部变长即变化，内容相同则稳定', () => {
+    const a = textSegSig([text('abc')]);
+    assert.equal(textSegSig([text('abc')]), a);
+    assert.notEqual(textSegSig([text('abcd')]), a);
+});
+
+test('哈希：能发现中间改动', () => {
+    const a = hashOf('aaa' + 'bbb'.repeat(50) + 'ccc');
+    const b = hashOf('aaa' + 'bXb'.repeat(50) + 'ccc');
+    assert.notEqual(a, b);
+    assert.equal(a, hashOf('aaa' + 'bbb'.repeat(50) + 'ccc'));
+});
+
+console.log('privacy-rules.js');
+
+test('正则：字面量 / 斜杠写法 / 非法写法', () => {
+    assert.equal(buildRegex('小明').test('我是小明'), true);
+    const slash = buildRegex('/a.b/i');
+    assert.equal(slash.test('AxB'), true);
+    assert.equal(buildRegex('[').test('['), true);
+    assert.equal(buildRegex(''), null);
+});
+
+test('转义：正则字面量', () => {
+    assert.equal(escapeRegExp('a.b*c'), 'a\\.b\\*c');
+});
+
+test('黑框：只换非空白字符，空格换行保留', () => {
+    assert.equal(blockFor('ab c\n'), '██ █\n');
+    assert.equal(blockFor('张三'), '██');
+});
+
+test('替换：默认 token / 规则自带替换词', () => {
+    const rules = [{ regex: buildRegex('小明'), replacement: '' }];
+    assert.equal(applyRules('我是小明', rules).text, '我是***');
+    const custom = [{ regex: buildRegex('小明'), replacement: '某君' }];
+    assert.equal(applyRules('我是小明', custom).text, '我是某君');
+});
+
+test('替换：黑框模式忽略替换词', () => {
+    const rules = [{ regex: buildRegex('小明'), replacement: '某君' }];
+    assert.equal(applyRules('我是小明', rules, { asBar: true }).text, '我是██');
+});
+
+test('替换：未命中时 hit=false 且文本不变', () => {
+    const rules = [{ regex: buildRegex('小红'), replacement: '' }];
+    const out = applyRules('我是小明', rules);
+    assert.equal(out.hit, false);
+    assert.equal(out.text, '我是小明');
+});
+
+test('替换：多条规则依次生效', () => {
+    const rules = [
+        { regex: buildRegex('小明'), replacement: '' },
+        { regex: buildRegex('小红'), replacement: '' },
+    ];
+    assert.equal(applyRules('小明和小红', rules).text, '***和***');
+});
+
+test('替换词：Markdown 元字符要转义', () => {
+    assert.equal(markdownSafeToken('***'), '\\*\\*\\*');
+    assert.equal(markdownSafeToken('', ), '\\*\\*\\*');
+});
+
+console.log(`\n${passed} 项通过`);

@@ -100,7 +100,18 @@ modules/
   Platform.js          # 平台与特性自检
   Updater.js           # 检查更新
   util.js              # 公共小工具（escapeHtml）
+  shared/
+    stream.js          # 流式切段/签名/前端卡判定（纯逻辑，可单测）
+    privacy-rules.js   # 打码规则：正则、黑框字符、替换（纯逻辑，可单测）
+test/
+  run.mjs              # 纯逻辑自测：node test/run.mjs
 docs/screenshots/      # README 用图
+```
+
+## 自测
+
+```bash
+node test/run.mjs     # 16 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
 ```
 
 ## 更新日志
