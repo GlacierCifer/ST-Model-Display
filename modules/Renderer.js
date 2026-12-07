@@ -688,6 +688,12 @@ let generatingTimer = null;
 const streamViews = new Map();      // mesid -> { host, mesText, gaps, cards }
 let streamObserver = null;
 let streamScanRaf = 0;
+let streamScanTimer = 0;
+let lastStreamScanTs = 0;
+// 酒馆流式期间会把 chat[mesid].mes 的 fence 自动补全（public/script.js:3667），
+// 所以那份文本永远看起来「已闭合」。STREAM_TOKEN_RECEIVED 在平衡之前发出（:3895 早于 :3896），
+// 事件里的 text 才是原始未平衡文本 —— 闭合判定必须用它，否则生长中的卡会被当成已闭合、每段重建。
+let streamRawText = '';
 
 /** 数原始文本里以 ``` 开头的行（围栏），用于判断最后一个块是否还没闭合。 */
 function countFences(raw) {
@@ -771,7 +777,7 @@ function applyStreamSegments(view, segs) {
             let gap = view.gaps[ti];
             if (!gap) {
                 gap = document.createElement('div');
-                gap.className = 'stmd-stream-gap';
+                gap.className = 'stmd-stream-gap mes_text';   // 带上 mes_text 类，主题对 .mes_text 的样式才会生效
                 view.host.appendChild(gap);
                 view.gaps[ti] = gap;
             }
@@ -841,8 +847,16 @@ function streamScan(allowOpenLastCard = false) {
         return;
     }
 
-    const raw = String(chatArr[mesid]?.mes || '');
-    const closedBlockCount = allowOpenLastCard ? Infinity : Math.floor(countFences(raw) / 2);
+    let closedBlockCount;
+    if (allowOpenLastCard) {
+        closedBlockCount = Infinity;
+    } else if (streamRawText) {
+        // 用未平衡的原始流式文本数围栏：酒馆会把 chat.mes 的 fence 补全，那份不可信
+        closedBlockCount = Math.floor(countFences(streamRawText) / 2);
+    } else {
+        // 拿不到原始文本：保守处理，DOM 里最后一个 pre 一律当「还在写」
+        closedBlockCount = Math.max(0, mesText.querySelectorAll('pre').length - 1);
+    }
     const segs = splitMessage(mesText, closedBlockCount);
     if (!segs.some(s => s.type === 'card')) return;       // 还没卡：不接管，让酒馆原生渲染
     const view = existing || createStreamView(mes, mesid);
@@ -852,12 +866,17 @@ function streamScan(allowOpenLastCard = false) {
 }
 
 function scheduleStreamScan() {
-    if (streamScanRaf) return;
-    streamScanRaf = requestAnimationFrame(() => {
-        streamScanRaf = 0;
-        if (!isGenerating) return;
-        streamScan(false);
-    });
+    if (streamScanRaf || streamScanTimer) return;
+    const delay = Math.max(0, 90 - (performance.now() - lastStreamScanTs));
+    streamScanTimer = setTimeout(() => {
+        streamScanTimer = 0;
+        streamScanRaf = requestAnimationFrame(() => {
+            streamScanRaf = 0;
+            if (!isGenerating) return;
+            lastStreamScanTs = performance.now();
+            streamScan(false);
+        });
+    }, delay);
 }
 
 function startStreamWatch() {
@@ -872,12 +891,14 @@ function startStreamWatch() {
 function stopStreamWatch() {
     if (streamObserver) { streamObserver.disconnect(); streamObserver = null; }
     if (streamScanRaf) { cancelAnimationFrame(streamScanRaf); streamScanRaf = 0; }
+    if (streamScanTimer) { clearTimeout(streamScanTimer); streamScanTimer = 0; }
 }
 
 function setGenerating(value) {
     isGenerating = value;
     if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
     if (value) {
+        streamRawText = '';
         startStreamWatch();
         generatingTimer = setTimeout(() => {
             generatingTimer = null;
@@ -887,10 +908,11 @@ function setGenerating(value) {
         }, 30000);
         return;
     }
-    // 结束：最后一块也铺一遍（模型可能没写收官围栏），然后把正文交还酒馆、交回归内渲染
+    // 结束：最后一块也铺一遍（模型可能没写收官围栏），然后保留视图（销毁重建等于每张卡重载一次）
     stopStreamWatch();
+    // 最后一块也铺一遍（模型可能没写收官围栏），然后**保留视图**：
+    // 一销毁再回归内渲染，就等于每张卡重建一次（iframe 搬家必重载）。
     try { streamScan(true); } catch (e) { /* ignore */ }
-    destroyAllStreamViews();
     requestScan({ all: true });
 }
 
@@ -901,7 +923,7 @@ function bindEvents() {
         const types = ctx.eventTypes || ctx.event_types || {};
         const names = [
             'CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_UPDATED',
-            'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'CHAT_CHANGED', 'MORE_MESSAGES_LOADED',
+            'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSAGE_EDITED', 'CHAT_CHANGED', 'MORE_MESSAGES_LOADED',
         ];
         if (src) {
             names.forEach(key => {
@@ -915,7 +937,7 @@ function bindEvents() {
                             setGenerating(false);
                             pruneRecords();
                         }
-                        if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED') {
+                        if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED' || key === 'MESSAGE_EDITED') {
                             // 内容被改写：这条消息上的流式卡作废，交回归内渲染重新算
                             if (Number.isFinite(Number(arg))) destroyStreamView(Number(arg));
                         }
@@ -924,7 +946,10 @@ function bindEvents() {
                 } catch (e) { /* ignore */ }
             });
             // 流式期间每来一段就尝试增量渲染已闭合的块
-            try { src.on(types.STREAM_TOKEN_RECEIVED || 'stream_token_received', () => { if (isGenerating) scheduleStreamScan(); }); } catch (e) { /* ignore */ }
+            try { src.on(types.STREAM_TOKEN_RECEIVED || 'stream_token_received', (text) => {
+                if (typeof text === 'string') streamRawText = text;
+                if (isGenerating) scheduleStreamScan();
+            }); } catch (e) { /* ignore */ }
             // 生成开始/结束
             try {
                 src.on(types.GENERATION_STARTED || 'generation_started', () => setGenerating(true));
