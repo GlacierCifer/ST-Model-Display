@@ -10,6 +10,7 @@ import {
     doNewChat,
 } from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
+import { escapeHtml } from './util.js';
 
 // Turns the home screen's "recent chats" list into character folders:
 // one row per character (newest activity first), expanding into every chat of
@@ -18,11 +19,7 @@ import { extension_settings } from '../../../../extensions.js';
 const NAME = 'recent_folders';
 const OPEN_KEY = 'stmd.folders.open';
 
-const escape = (value) => String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+const escape = escapeHtml;   // 统一实现见 util.js
 
 /** Direct avatar file, used when the thumbnail endpoint cannot serve one. */
 const characterImage = (avatar) => (avatar ? `/characters/${encodeURIComponent(avatar)}` : '');

@@ -2,6 +2,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { ThemeColorModule } from './ThemeColor.js';
 import { showToast } from './Toast.js';
+import { escapeHtml } from './util.js';
 
 /**
  * 滚动条美化
@@ -156,11 +157,7 @@ export const ScrollbarModule = {
     },
 
     escapeHtml(str) {
-        return String(str ?? '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
+        return escapeHtml(str);   // 统一实现见 util.js
     },
 
     /** 实际使用的颜色（主题色或自定义） */

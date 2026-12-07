@@ -1,5 +1,6 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
+import { escapeHtml } from './util.js';
 
 export const ModelDisplayModule = {
     name: 'model_display',
@@ -30,12 +31,7 @@ export const ModelDisplayModule = {
         iconRules: [],
     }),
     escapeHTML(str) {
-        return String(str || '')
-            .replace(/&/g, '&a' + 'mp;')
-            .replace(/</g, '&l' + 't;')
-            .replace(/>/g, '&g' + 't;')
-            .replace(/"/g, '&qu' + 'ot;')
-            .replace(/'/g, '&#' + '39;');
+        return escapeHtml(str);   // 统一实现见 util.js
     },
     init() {
         if (this.getSettings().enabled) {

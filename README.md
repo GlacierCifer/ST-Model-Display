@@ -99,6 +99,7 @@ modules/
   RendererTakeover.js  # 与其它渲染器的接管/恢复
   Platform.js          # 平台与特性自检
   Updater.js           # 检查更新
+  util.js              # 公共小工具（escapeHtml）
 docs/screenshots/      # README 用图
 ```
 

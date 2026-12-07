@@ -1,0 +1,17 @@
+# 行尾统一：仓库里只存 LF，检出时也保持 LF。
+# 之前 Windows/服务器两端各自写文件，CRLF 与 LF 来回翻，导致「整文件差异」把真正的改动埋掉。
+* text=auto eol=lf
+
+# 二进制（图片/压缩包）不做任何转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.tgz binary
+*.zip binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary

@@ -2,6 +2,7 @@ import { redisplayChat, saveSettingsDebounced } from '../../../../../script.js';
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { power_user } from '../../../../../scripts/power-user.js';
+import { escapeHtml } from './util.js';
 
 // Screenshot privacy: mask sensitive names/avatars.
 //
@@ -29,12 +30,6 @@ const wrappedNodes = new Map();
 const maskedImages = new Set();
 
 const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const escapeHtml = (value) => String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-
 function buildRegex(pattern) {
     const raw = String(pattern || '').trim();
     if (!raw) return null;

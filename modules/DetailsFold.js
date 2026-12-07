@@ -823,6 +823,11 @@ export const DetailsFoldModule = {
             return;
         }
 
+        // 本扩展渲染器的前端卡：卡里是别人写的应用界面，不该被折叠框样式和按钮侵入
+        if (iframe.classList && iframe.classList.contains('stmd-render-frame')) {
+            return;
+        }
+
         const loadHandler = () => {
             try {
                 const frameDocument = iframe.contentDocument;

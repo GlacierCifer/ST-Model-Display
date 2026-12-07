@@ -1,3 +1,5 @@
+import { escapeHtml } from './util.js';
+
 /**
  * 苹果平台专研渲染器（自研，替代/并行于「酒馆助手」渲染器）
  *
@@ -694,6 +696,7 @@ let streamObserver = null;
 let streamScanRaf = 0;
 let streamScanTimer = 0;
 let lastStreamScanTs = 0;
+let lastStreamScanSig = '';   // 上一次扫描的内容签名：内容没变就不再拆段/重写 DOM
 // 酒馆流式期间会把 chat[mesid].mes 的 fence 自动补全（public/script.js:3667），
 // 所以那份文本永远看起来「已闭合」。STREAM_TOKEN_RECEIVED 在平衡之前发出（:3895 早于 :3896），
 // 事件里的 text 才是原始未平衡文本 —— 闭合判定必须用它，否则生长中的卡会被当成已闭合、每段重建。
@@ -705,19 +708,21 @@ function countFences(raw) {
     return m ? m.length : 0;
 }
 
-/** 把 .mes_text 当前 DOM 拆成「文字段 / 前端卡」；最后一个未闭合的块继续当文字显示。 */
+/**
+ * 把 .mes_text 当前 DOM 拆成「文字段 / 前端卡」；最后一个未闭合的块继续当文字显示。
+ * 返回的是节点引用（不克隆、不序列化）：真正要写 DOM 时由 applyStreamSegments 按签名决定重建哪一段。
+ * 以前这里对每个文字段 cloneNode + innerHTML，每 ~90ms 把整条消息深拷贝一遍，长回复在手机上很贵。
+ */
 function splitMessage(mesText, closedBlockCount) {
     const segs = [];
     let buf = [];
-    let preIndex = 0;
     const flush = () => {
         if (!buf.length) return;
-        const tmp = document.createElement('div');
-        tmp.append(...buf);
-        segs.push({ type: 'text', html: tmp.innerHTML });
+        segs.push({ type: 'text', nodes: buf });
         buf = [];
     };
-    for (const node of [...mesText.childNodes]) {
+    let preIndex = 0;
+    for (const node of mesText.childNodes) {
         const el = node.nodeType === 1 ? node : null;
         const isPre = !!el && el.tagName === 'PRE';
         const thisIndex = isPre ? preIndex++ : -1;
@@ -727,11 +732,20 @@ function splitMessage(mesText, closedBlockCount) {
             flush();
             segs.push({ type: 'card', code: (el.querySelector('code') || el).textContent || '' });
         } else {
-            buf.push(node.cloneNode(true));
+            buf.push(node);
         }
     }
     flush();
     return segs;
+}
+
+/** 文字段的轻量签名：节点数 + 总长度 + 首尾各 8 字（流式时只有尾部在长） */
+function textSegSig(nodes) {
+    let len = 0;
+    for (const node of nodes) len += node.nodeValue != null ? node.nodeValue.length : (node.textContent || '').length;
+    const first = nodes.length ? (nodes[0].textContent || '').slice(0, 8) : '';
+    const last = nodes.length ? (nodes[nodes.length - 1].textContent || '').slice(-8) : '';
+    return `${nodes.length}:${len}:${first}|${last}`;
 }
 
 function createStreamCard(index, code) {
@@ -806,7 +820,14 @@ function applyStreamSegments(view, segs) {
                 view.host.appendChild(gap);
                 view.gaps[ti] = gap;
             }
-            if (gap.innerHTML !== seg.html) gap.innerHTML = seg.html;
+            const sig = textSegSig(seg.nodes);
+            // 只有内容真的变了才重建这一段；流式时通常只有最后一段在长
+            if (gap.dataset.stmdSig !== sig) {
+                const frag = document.createDocumentFragment();
+                for (const node of seg.nodes) frag.appendChild(node.cloneNode(true));
+                gap.replaceChildren(frag);
+                gap.dataset.stmdSig = sig;
+            }
             ti++;
         } else {
             let card = view.cards[ci];
@@ -882,6 +903,12 @@ function streamScan(allowOpenLastCard = false) {
         // 拿不到原始文本：保守处理，DOM 里最后一个 pre 一律当「还在写」
         closedBlockCount = Math.max(0, mesText.querySelectorAll('pre').length - 1);
     }
+
+    // 内容没变就别扫：我们自己写 DOM 也会触发观察器，这里把「自己触发的空跑」挡掉
+    const scanSig = `${mesid}:${allowOpenLastCard ? 'final' : hashOf(streamRawText)}:${mesText.childNodes.length}:${closedBlockCount}`;
+    if (!allowOpenLastCard && existing && scanSig === lastStreamScanSig) return;
+    lastStreamScanSig = scanSig;
+
     const segs = splitMessage(mesText, closedBlockCount);
     if (!segs.some(s => s.type === 'card')) return;       // 还没卡：不接管，让酒馆原生渲染
     const view = existing || createStreamView(mes, mesid);
@@ -892,6 +919,7 @@ function streamScan(allowOpenLastCard = false) {
 
 function scheduleStreamScan() {
     if (streamScanRaf || streamScanTimer) return;
+    if (document.hidden) return;   // 切后台时 rAF 本来就被节流，别再排队
     const delay = Math.max(0, 90 - (performance.now() - lastStreamScanTs));
     streamScanTimer = setTimeout(() => {
         streamScanTimer = 0;
@@ -943,6 +971,7 @@ function setGenerating(value) {
     if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
     if (value) {
         streamRawText = '';
+        lastStreamScanSig = '';   // 新一轮生成：清掉上一轮的签名
         startStreamWatch();
         armGeneratingWatchdog();
         return;
@@ -1302,13 +1331,6 @@ export const RendererModule = {
             });
     },
 };
-
-/** HTML 转义（面板里要显示平台/渲染器名） */
-function escapeHtml(text) {
-    return String(text == null ? '' : text)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
 
 /** 确认框：优先用酒馆自带弹窗，拿不到再退回系统 confirm */
 async function askConfirm(text) {

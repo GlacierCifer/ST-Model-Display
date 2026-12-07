@@ -5,6 +5,8 @@
 // fails (usually because the folder has local edits), "clean reinstall" deletes
 // the folder and clones it again, which also throws away any accumulated junk.
 
+import { escapeHtml } from './util.js';
+
 const OWNER = 'GlacierCifer';
 const REPO = 'ST-Model-Display';
 const BRANCH = 'main';
@@ -33,10 +35,6 @@ function directoryName() {
     return REPO;
 }
 
-const escapeHtml = (value) => String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
 
 function requestHeaders() {
     try {
@@ -137,7 +135,21 @@ export const UpdaterModule = {
     /** Delete + clone again: clears local edits and any accumulated leftovers. */
     async reinstall() {
         await this.post('delete', { extensionName: this.extensionName, global: false });
-        await this.post('install', { url: this.repoUrl, global: false });
+        // 目录已经被删掉了：克隆失败不能让扩展就那么消失，重试一次再明确报错
+        try {
+            await this.post('install', { url: this.repoUrl, global: false });
+        } catch (first) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            try {
+                await this.post('install', { url: this.repoUrl, global: false });
+            } catch (second) {
+                throw new Error(
+                    `扩展目录已删除，重新克隆失败：${second.message || first.message}
+` +
+                    `请到「扩展」页手动安装：${this.repoUrl}`
+                );
+            }
+        }
         return true;
     },
 

@@ -5,7 +5,6 @@ import { ModelDisplayModule } from './modules/ModelDisplay.js';
 import { PlaceholderModule, SloganInjectionModule } from './modules/Placeholder.js';
 import { DetailsFoldModule } from './modules/DetailsFold.js';
 import { GlobalFontModule } from './modules/GlobalFont.js';
-import { QuickRefreshModule } from './modules/QuickRefresh.js';
 import { RecentFoldersModule } from './modules/RecentFolders.js';
 import { UpdaterModule } from './modules/Updater.js';
 import { PrivacyMaskModule } from './modules/PrivacyMask.js';
@@ -55,6 +54,45 @@ function runModule(name, fn) {
         return false;
     }
 }
+
+/**
+ * 标准设置行：勾选框 + （可选）详细设置子面板。
+ * 这几段 HTML 原本复制了 7 份，改一个 ID 要同步改三处，很容易走样。
+ */
+function renderToggleRow({ id, label, checked, panelId, panelHtml = '', panelClass = '', note = '', withToggle = true }) {
+    const body = withToggle
+        ? `<div class="sub-setting-toggle">
+                            <b>详细设置</b>
+                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
+                        </div>
+
+                        <div class="sub-setting-content" style="display: none;">
+                            ${panelHtml}
+                        </div>`
+        : (note
+            ? `<div class="sub-setting-description">
+                            ${note}
+                        </div>`
+            : panelHtml);
+    return `
+                    <label class="checkbox_label">
+                        <input
+                            type="checkbox"
+                            id="${id}"
+                            ${checked ? 'checked' : ''}
+                        >
+                        <span>${label}</span>
+                    </label>
+
+                    <div
+                        id="${panelId}"
+                        class="sub-setting-container${panelClass ? ' ' + panelClass : ''}"
+                        style="${checked ? '' : 'display: none;'}"
+                    >
+                        ${body}
+                    </div>`;
+}
+
 
 function initializeCombinedExtension() {
     if (combinedExtensionInitialized) return;
@@ -108,98 +146,42 @@ function initializeCombinedExtension() {
                         <div class="stmd-group-body">
 
                     <!-- 模型名称显示 -->
-                    <label class="checkbox_label">
-                        <input
-                            type="checkbox"
-                            id="misc_model_display_toggle"
-                            ${ModelDisplayModule.getSettings().enabled ? 'checked' : ''}
-                        >
-                        <span>模型名称显示</span>
-                    </label>
-
-                    <div
-                        id="model_display_settings_panel"
-                        class="sub-setting-container"
-                        style="${ModelDisplayModule.getSettings().enabled ? '' : 'display: none;'}"
-                    >
-                        <div class="sub-setting-toggle">
-                            <b>详细设置</b>
-                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
-                        </div>
-
-                        <div class="sub-setting-content" style="display: none;">
-                            ${ModelDisplayModule.renderSettingsHtml()}
-                        </div>
-                    </div>
+                    ${renderToggleRow({
+                        id: 'misc_model_display_toggle',
+                        label: '模型名称显示',
+                        checked: ModelDisplayModule.getSettings().enabled,
+                        panelId: 'model_display_settings_panel',
+                        panelHtml: ModelDisplayModule.renderSettingsHtml(),
+                    })}
 
                     <!-- 输入框文字替换 -->
-                    <label class="checkbox_label">
-                        <input
-                            type="checkbox"
-                            id="misc_placeholder_toggle"
-                            ${PlaceholderModule.getSettings().enabled ? 'checked' : ''}
-                        >
-                        <span>输入框文字替换</span>
-                    </label>
-
-                    <div
-                        id="placeholder_settings_panel"
-                        class="sub-setting-container"
-                        style="${PlaceholderModule.getSettings().enabled ? '' : 'display: none;'}"
-                    >
-                        <div class="sub-setting-toggle">
-                            <b>详细设置</b>
-                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
-                        </div>
-
-                        <div class="sub-setting-content" style="display: none;">
-                            ${PlaceholderModule.renderSettingsHtml()}
-                        </div>
-                    </div>
+                    ${renderToggleRow({
+                        id: 'misc_placeholder_toggle',
+                        label: '输入框文字替换',
+                        checked: PlaceholderModule.getSettings().enabled,
+                        panelId: 'placeholder_settings_panel',
+                        panelHtml: PlaceholderModule.renderSettingsHtml(),
+                    })}
 
                     <!-- 折叠框底部收起 -->
-                    <label class="checkbox_label">
-                        <input
-                            type="checkbox"
-                            id="misc_details_fold_toggle"
-                            ${detailsFoldEnabled ? 'checked' : ''}
-                        >
-                        <span>折叠框底部收起</span>
-                    </label>
-
-                    <div
-                        id="details_fold_settings_panel"
-                        class="sub-setting-container details-fold-settings-panel"
-                        style="${detailsFoldEnabled ? '' : 'display: none;'}"
-                    >
-                        <div class="sub-setting-description">
-                            为聊天消息中的折叠框添加底部收起按钮，并为可安全处理的折叠框提供开合动画。
-                        </div>
-                    </div>
+                    ${renderToggleRow({
+                        id: 'misc_details_fold_toggle',
+                        label: '折叠框底部收起',
+                        checked: detailsFoldEnabled,
+                        panelId: 'details_fold_settings_panel',
+                        panelClass: 'details-fold-settings-panel',
+                        withToggle: false,
+                        note: '为聊天消息中的折叠框添加底部收起按钮，并为可安全处理的折叠框提供开合动画。',
+                    })}
 
                     <!-- 滚动条美化（带总开关） -->
-                    <label class="checkbox_label">
-                        <input
-                            type="checkbox"
-                            id="misc_scrollbar_toggle"
-                            ${ScrollbarModule.getSettings().featureEnabled ? 'checked' : ''}
-                        >
-                        <span>滚动条美化</span>
-                    </label>
-
-                    <div
-                        id="scrollbar_settings_panel"
-                        class="sub-setting-container"
-                        style="${ScrollbarModule.getSettings().featureEnabled ? '' : 'display: none;'}"
-                    >
-                        <div class="sub-setting-toggle">
-                            <b>详细设置</b>
-                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
-                        </div>
-                        <div class="sub-setting-content" style="display: none;">
-                            ${ScrollbarModule.renderSettingsHtml()}
-                        </div>
-                    </div>
+                    ${renderToggleRow({
+                        id: 'misc_scrollbar_toggle',
+                        label: '滚动条美化',
+                        checked: ScrollbarModule.getSettings().featureEnabled,
+                        panelId: 'scrollbar_settings_panel',
+                        panelHtml: ScrollbarModule.renderSettingsHtml(),
+                    })}
 
                         </div>
                     </div>
@@ -212,29 +194,13 @@ function initializeCombinedExtension() {
                         <div class="stmd-group-body">
 
                     <!-- 全局字体替换 -->
-                    <label class="checkbox_label">
-                        <input
-                            type="checkbox"
-                            id="misc_global_font_toggle"
-                            ${GlobalFontModule.getSettings().enabled ? 'checked' : ''}
-                        >
-                        <span>全局字体替换</span>
-                    </label>
-
-                    <div
-                        id="global_font_settings_panel"
-                        class="sub-setting-container"
-                        style="${GlobalFontModule.getSettings().enabled ? '' : 'display: none;'}"
-                    >
-                        <div class="sub-setting-toggle">
-                            <b>详细设置</b>
-                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
-                        </div>
-
-                        <div class="sub-setting-content" style="display: none;">
-                            ${GlobalFontModule.renderSettingsHtml()}
-                        </div>
-                    </div>
+                    ${renderToggleRow({
+                        id: 'misc_global_font_toggle',
+                        label: '全局字体替换',
+                        checked: GlobalFontModule.getSettings().enabled,
+                        panelId: 'global_font_settings_panel',
+                        panelHtml: GlobalFontModule.renderSettingsHtml(),
+                    })}
 
                     <div class="sub-setting-container">
                         <div class="sub-setting-toggle">
@@ -257,22 +223,14 @@ function initializeCombinedExtension() {
                         </div>
                         <div class="stmd-group-body">
 
-                    <label class="checkbox_label">
-                        <input
-                            type="checkbox"
-                            id="misc_privacy_mask_toggle"
-                            ${PrivacyMaskModule.getSettings().enabled ? 'checked' : ''}
-                        >
-                        <span>打码模式</span>
-                    </label>
-
-                    <div
-                        id="privacy_mask_settings_panel"
-                        class="sub-setting-container"
-                        style="${PrivacyMaskModule.getSettings().enabled ? '' : 'display: none;'}"
-                    >
-                        ${PrivacyMaskModule.renderSettingsHtml()}
-                    </div>
+                    ${renderToggleRow({
+                        id: 'misc_privacy_mask_toggle',
+                        label: '打码模式',
+                        checked: PrivacyMaskModule.getSettings().enabled,
+                        panelId: 'privacy_mask_settings_panel',
+                        panelHtml: PrivacyMaskModule.renderSettingsHtml(),
+                        withToggle: false,
+                    })}
 
                         </div>
                     </div>
@@ -284,22 +242,14 @@ function initializeCombinedExtension() {
                         </div>
                         <div class="stmd-group-body">
 
-                    <label class="checkbox_label">
-                        <input
-                            type="checkbox"
-                            id="misc_recent_folders_toggle"
-                            ${RecentFoldersModule.getSettings().enabled ? 'checked' : ''}
-                        >
-                        <span>主页按角色分组</span>
-                    </label>
-
-                    <div
-                        id="recent_folders_settings_panel"
-                        class="sub-setting-container"
-                        style="${RecentFoldersModule.getSettings().enabled ? '' : 'display: none;'}"
-                    >
-                        ${RecentFoldersModule.renderSettingsHtml()}
-                    </div>
+                    ${renderToggleRow({
+                        id: 'misc_recent_folders_toggle',
+                        label: '主页按角色分组',
+                        checked: RecentFoldersModule.getSettings().enabled,
+                        panelId: 'recent_folders_settings_panel',
+                        panelHtml: RecentFoldersModule.renderSettingsHtml(),
+                        withToggle: false,
+                    })}
 
                         </div>
                     </div>
@@ -335,7 +285,6 @@ function initializeCombinedExtension() {
         runModule('滚动条设置', () => ScrollbarModule.bindSettingsEvents());
         runModule('渲染器设置', () => RendererModule.bindSettingsEvents());
 
-        runModule('快捷刷新', () => QuickRefreshModule.init());
 
         // 面板已经插好，再跑各模块的 init：这样某个模块炸了，用户仍有入口把它关掉
         runModule('全局字体', () => GlobalFontModule.init());
@@ -471,6 +420,13 @@ function bindMainSettingsEvents() {
         }
     });
 
+    // 快捷刷新（原来是一个 14 行的小模块，只有一个确认 + reload）
+    $(document).on('click.quickRefresh', '#misc_quick_refresh_btn', () => {
+        if (confirm('确定要重新载入(刷新)整个页面吗？\n\n注意：如果有未保存的文本或设置可能会丢失。')) {
+            window.location.reload();
+        }
+    });
+
     $(document).on('click.miscBeautify', '#misc_update_btn', async () => {
         const button = document.getElementById('misc_update_btn');
         const toast = window.toastr || { success() {}, warning() {}, error() {} };
@@ -506,6 +462,14 @@ function bindMainSettingsEvents() {
         } finally {
             button?.classList.remove('fa-spin');
         }
+    });
+
+    // 键盘可达性：分组头与两个图标按钮写的是 role="button" tabindex="0"，
+    // 只有 click 的话键盘根本按不动（RecentFolders / Scrollbar 里早有现成写法，主面板漏了）
+    $(document).on('keydown.miscBeautify', '.stmd-group-head, #misc_quick_refresh_btn, #misc_update_btn', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
+        event.preventDefault();
+        this.click();
     });
 
     // Groups follow activity: anything still enabled stays on top; more than
