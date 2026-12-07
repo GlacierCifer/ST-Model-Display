@@ -57,6 +57,8 @@ export const RecentFoldersModule = {
     _force: false,
     _nativeNodes: null,   // 原生「最近聊天」行的快照：关掉开关时放回去，不刷新也能恢复
     _homePanel: null,     // 主页面板缓存（isConnected 失效）
+    _listObserver: null,  // 直接盯最近聊天列表（就地重建也能发现）
+    _observedList: null,
     _selecting: false,    // 是否处于选择模式（多选删除）
     _totals: new Map(),
     _inflight: new Map(),   // 同一角色的进行中请求：并发时共用一份结果
@@ -106,12 +108,33 @@ export const RecentFoldersModule = {
             this.schedule();
         });
         this._observer.observe(chat, { childList: true, subtree: true });
+        this.attachListObserver();
+    },
+
+    /**
+     * 直接盯「最近聊天列表」本身：酒馆有时不是重建整个面板，而是就地替换列表内容，
+     * 这时 dataset 上的「已建」标记会留下来，只靠 #chat 观察器 + 标记判断会误以为不用重建。
+     */
+    attachListObserver() {
+        const list = document.querySelector('.welcomePanel .recentChatList');
+        if (!list) return;
+        if (list === this._observedList && this._listObserver) return;
+        this._listObserver?.disconnect();
+        this._observedList = list;
+        this._listObserver = new MutationObserver(() => {
+            if (this._applying) return;
+            if (this._selecting) return;
+            if (!list.isConnected) { this.attachListObserver(); return; }
+            this.schedule();
+        });
+        this._listObserver.observe(list, { childList: true });
     },
 
     /** 主页欢迎面板（缓存 + isConnected 校验，避免每次变异都全文档查一次 class） */
     homePanel() {
         if (this._homePanel && this._homePanel.isConnected) return this._homePanel;
         this._homePanel = document.querySelector('.welcomePanel');
+        if (this._homePanel) this.attachListObserver();
         return this._homePanel;
     },
 
@@ -140,8 +163,11 @@ export const RecentFoldersModule = {
         if (this._selecting) return;
         const list = document.querySelector('.welcomePanel .recentChatList');
         if (!list) return;
-        if (list.dataset.stmdBuilt === '1' && !this._force) return;
-        if (!this._force && list.querySelector('.stmd-folder-head')) return;
+        // 标记只在「我们的行还在」时才算数：酒馆回主页时会自己重绘这个列表，
+        // 行被换掉了但 dataset 还留着 —— 以前因此直接 return，主页就露出原始聊天列表。
+        const built = list.dataset.stmdBuilt === '1' && !!list.querySelector('.stmd-folder-head');
+        if (!built) delete list.dataset.stmdBuilt;
+        if (built && !this._force) return;
         this._force = false;
         // 首次构建前留一份原生行快照（之后列表里就是我们的行了，不能再抓）
         if (!this._nativeNodes || !list.querySelector('.stmd-folder-head')) {
