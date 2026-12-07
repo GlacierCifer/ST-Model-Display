@@ -113,6 +113,7 @@ docs/screenshots/      # README 用图
 ```bash
 node test/run.mjs              # 16 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
 node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）
+node test/home-harness.mjs     # 9 项主页分组断言（展开/折叠/置顶/开关还原/重绘重建），同样需要酒馆
 ```
 
 流式夹具的做法：不动扩展代码，在页面里伪造一条「带前端卡的最后一条消息」+ 假 chat 数组，
