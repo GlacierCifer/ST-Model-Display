@@ -939,3 +939,34 @@ html body #misc_beautify_settings .stmd-dirty * { color: #172422 !important; }
 }
 .stmd-render-state { opacity: 0.92; }
 .stmd-render-state b { font-weight: 600; }
+
+/* ===== 卡片交互：默认只读，滚动优先 =====
+   WKWebView 里 iframe 内的滚动不会冒泡到父页面，卡片一大就会吞掉聊天区的滑动。
+   所以 iframe 默认不吃指针事件；点一下才激活并转发这一下点击。 */
+.stmd-render-frame { pointer-events: none; }
+.stmd-render.stmd-render-active .stmd-render-frame { pointer-events: auto; }
+.stmd-render.stmd-render-active { outline: 1px solid rgba(10, 132, 255, 0.35); outline-offset: 2px; border-radius: 12px; }
+
+/* 查看源码按钮 */
+.stmd-render-src-btn {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    z-index: 3;
+    padding: 1px 5px;
+    border-radius: 6px;
+    font-size: 11px;
+    line-height: 16px;
+    background: rgba(0, 0, 0, 0.35);
+    color: #fff;
+    cursor: pointer;
+    opacity: 0.35;
+    transition: opacity 0.15s;
+    user-select: none;
+}
+.stmd-render:hover .stmd-render-src-btn,
+.stmd-render-src-open .stmd-render-src-btn { opacity: 0.9; }
+/* 看源码时让出空间：隐藏 iframe、高度交给代码块自己撑 */
+.stmd-render-src-open { height: auto !important; }
+.stmd-render-src-open .stmd-render-frame { display: none; }
+.stmd-render-src-open::after { display: none; }

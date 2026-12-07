@@ -37,13 +37,11 @@ const DEFAULTS = Object.freeze({
 const AUTO_MAX_LIVE = { ios: 4, other: 8 };
 
 const FRONTEND_RE = /<body[\s>]|<html[\s>]|<head[\s>]/i;
-const HASH_LEN = 96;
 
 // 每张卡的状态记在元素上（WeakMap 语义，节点被删就自然回收）
 const states = new WeakMap();
 let io = null;           // IntersectionObserver
 let mounted = [];        // 当前挂载中的记录，按挂载时间排序
-let scanning = false;
 let observerBound = false;
 let messageHandlerBound = false;
 let isGenerating = false;   // 流式生成中：最后一条卡先不渲染，生成结束再补
@@ -95,16 +93,24 @@ function remountVisible() {
 
 /**
  * iOS 上切到后台会被系统压缩内存（Jetsam），iframe 是最容易被回收又最容易崩页的东西。
- * 所以切后台主动全卸，回来按可见性挂载——代价只是回来时重建几张卡。
+ * 完全卸载能省内存，但「看一眼通知就回来」会闪一下——所以给 8 秒宽限：
+ * 短暂切走不动它，真离开了才卸；回来先取消待卸载，再补挂缺失的。
  */
+let hiddenTimer = null;
+
 function bindMemoryEvents() {
     if (memoryEventsBound) return;
     memoryEventsBound = true;
     document.addEventListener('visibilitychange', () => {
         if (!readSettings().enabled) return;
         if (document.hidden) {
-            mounted.slice().forEach(unmount);
+            if (hiddenTimer) clearTimeout(hiddenTimer);
+            hiddenTimer = setTimeout(() => {
+                hiddenTimer = null;
+                if (document.hidden) mounted.slice().forEach(unmount);
+            }, 8000);
         } else {
+            if (hiddenTimer) { clearTimeout(hiddenTimer); hiddenTimer = null; }
             requestAnimationFrame(() => remountVisible());
         }
     });
@@ -144,6 +150,25 @@ function readSettings() {
     };
 }
 
+// 量高度脚本：ResizeObserver 监听内容根节点，回调合并到下一帧再上报
+// （WebKit 官方提示：在 RO 回调里改尺寸会二次布局，未投递的通知会排到下一帧并报
+//  "loop completed with undelivered notifications"）
+const MEASURE_SCRIPT = `(function(){
+    var last=0, queued=false;
+    function post(){
+        var h=Math.ceil(document.documentElement.getBoundingClientRect().height||0);
+        if(h&&h!==last){last=h;try{parent.postMessage({source:'stmd-render',height:h},'*')}catch(e){}}
+    }
+    function schedule(){
+        if(queued)return; queued=true;
+        requestAnimationFrame(function(){ queued=false; post(); });
+    }
+    try{new ResizeObserver(schedule).observe(document.documentElement)}catch(e){}
+    window.addEventListener('load',schedule);
+    schedule();
+})();`;
+const MEASURE_TAG = `<script id="stmd-measure">${MEASURE_SCRIPT}<\/script>`;
+
 function buildSrcDoc(code) {
     const plat = detectPlatform();
     // iOS/Safari：不加 viewport-fit 会被安全区顶到；-webkit-text-size-adjust 关掉横竖屏自动放大文字
@@ -152,33 +177,38 @@ function buildSrcDoc(code) {
         '<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;' +
         (plat.webkit ? '-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent;' : '') +
         '}img{max-width:100%;height:auto}</style>';
-    // 卡里自带完整 html 文档就不动；否则拼一个最小文档
-    const doc = /<html[\s>]/i.test(code)
-        ? code
-        : `<!doctype html><html><head>${head}</head>${code}</html>`;
-    // 只注入一段「量高度」脚本：ResizeObserver 监听内容根节点，
-    // 回调合并到下一帧再上报（WebKit 官方提示：在 RO 回调里改尺寸会二次布局，
-    // 未投递的通知会排到下一帧并报 "loop completed with undelivered notifications"）
-    const measure = `<script>(function(){
-        var last=0, queued=false;
-        function post(){
-            var h=Math.ceil(document.documentElement.getBoundingClientRect().height||0);
-            if(h&&h!==last){last=h;try{parent.postMessage({source:'stmd-render',height:h},'*')}catch(e){}}
-        }
-        function schedule(){
-            if(queued)return; queued=true;
-            requestAnimationFrame(function(){ queued=false; post(); });
-        }
-        try{new ResizeObserver(schedule).observe(document.documentElement)}catch(e){}
-        window.addEventListener('load',schedule);
-        schedule();
-    })();<\/script>`;
-    return doc.replace(/<\/body>/i, measure + '</body>');
+    // 卡里自带完整 html 文档：原样返回；量高脚本改为 onload 后从父页面注入（见 injectMeasure）
+    // 为什么不在这里对用户内容做字符串替换：卡里的 </body> 可能出现在 <script> 字符串里，
+    // 替换会注入到错误位置；没有 </body> 时干脆注入失败，高度就永远停在占位值。
+    if (/<html[\s>]/i.test(code)) return code;
+    // 自己拼文档时，脚本直接进 head，不依赖任何字符串匹配
+    return `<!doctype html><html><head>${head}${MEASURE_TAG}</head>${code}</html>`;
 }
 
+/** 同源 iframe：从父页面把量高脚本注入进去（幂等）。只在卡自带完整文档时用得上。 */
+function injectMeasure(iframe) {
+    try {
+        const doc = iframe.contentDocument;
+        if (!doc) return false;
+        if (doc.getElementById('stmd-measure')) return true;
+        const target = doc.body || doc.documentElement;
+        if (!target) return false;
+        const script = doc.createElement('script');
+        script.id = 'stmd-measure';
+        script.textContent = MEASURE_SCRIPT;
+        target.appendChild(script);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+/** 内容哈希：整段 djb2（一张卡通常 2–10KB，成本可忽略）；只取首尾会漏掉中间的改动 */
 function hashOf(text) {
     const t = String(text || '');
-    return t.length + ':' + t.slice(0, HASH_LEN) + ':' + t.slice(-HASH_LEN);
+    let h = 5381;
+    for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+    return t.length + ':' + h;
 }
 
 function isFrontendPre(pre) {
@@ -206,6 +236,20 @@ function ensureWrapper(pre) {
     wrap.style.minHeight = '0px';
     parent.insertBefore(wrap, pre);
     wrap.appendChild(pre);
+    // 「查看源码」按钮：接管后源码默认藏起来，总得留个入口能看/能复制
+    const srcBtn = document.createElement('div');
+    srcBtn.className = 'stmd-render-src-btn';
+    srcBtn.textContent = '</>';
+    srcBtn.title = '查看 / 隐藏这张卡的原始代码';
+    srcBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const hidden = pre.style.display === 'none';
+        pre.style.display = hidden ? '' : 'none';
+        wrap.classList.toggle('stmd-render-src-open', hidden);
+        if (hidden) wrap.dataset.stmdSourceShown = '1';
+        else delete wrap.dataset.stmdSourceShown;
+    });
+    wrap.appendChild(srcBtn);
     return wrap;
 }
 
@@ -216,10 +260,10 @@ function unmount(record) {
         try { record.iframe.remove(); } catch (e) { /* ignore */ }
         record.iframe = null;
     }
-    wrap.classList.remove('stmd-render-live');
+    wrap.classList.remove('stmd-render-live', 'stmd-render-active');
     wrap.style.height = (h || DEFAULTS.placeholderHeight) + 'px';
     // 原始代码块保持隐藏：卸下时显示占位提示，恢复由 destroy() 负责
-    if (pre) pre.style.display = 'none';
+    if (pre && !wrap.dataset.stmdSourceShown) pre.style.display = 'none';
     mounted = mounted.filter(r => r !== record);
 }
 
@@ -230,8 +274,14 @@ function unmount(record) {
  */
 function initialHeightFor(record) {
     if (record.height) return record.height;
-    if (/\b\d+(?:\.\d+)?(?:dvh|svh|lvh|vh)\b/i.test(record.code || '')) {
-        return Math.min(Math.max(window.innerHeight || 800, 320), 1200);
+    const re = /(\d+(?:\.\d+)?)(?:dvh|svh|lvh|vh)\b/gi;
+    let maxPct = 0;
+    let m;
+    while ((m = re.exec(record.code || ''))) maxPct = Math.max(maxPct, parseFloat(m[1]));
+    if (maxPct > 0) {
+        // 按卡里出现过的最大 vh 比例起步：100vh 卡不会先矮后撑，30vh 短卡也不会先撑满再缩
+        const viewport = window.innerHeight || 800;
+        return Math.min(Math.max(Math.ceil(viewport * Math.min(maxPct, 100) / 100), 120), 1200);
     }
     return DEFAULTS.placeholderHeight;
 }
@@ -244,12 +294,15 @@ function mount(record, settings) {
     iframe.className = 'stmd-render-frame';
     iframe.setAttribute('title', '前端卡');
     iframe.setAttribute('loading', 'lazy');
-    iframe.style.cssText = 'width:100%;border:0;display:block;background:transparent;' +
+    iframe.style.cssText = 'width:100%;border:0;background:transparent;' +
         'height:' + startHeight + 'px;';
     iframe.srcdoc = buildSrcDoc(code);
+    // 卡自带完整 html 文档时，量高脚本要在 load 之后从父页面注入（同源）
+    iframe.addEventListener('load', () => { injectMeasure(iframe); });
     wrap.appendChild(iframe);
     wrap.classList.add('stmd-render-live');
-    if (pre) pre.style.display = 'none';
+    wrap.classList.remove('stmd-render-active');
+    if (pre && !wrap.dataset.stmdSourceShown) pre.style.display = 'none';
     record.iframe = iframe;
     record.mountedAt = Date.now();
     mounted.push(record);
@@ -294,23 +347,61 @@ function renderPre(pre, settings, chatLength) {
     else mount(record, settings);
 }
 
-function scan(settings) {
-    if (scanning) return;
-    if (!settings.enabled) return;
-    if (jsrRendererEnabled()) return;   // 酒馆助手渲染器开着 → 让位，避免双份
-    const chat = document.getElementById('chat');
-    if (!chat) return;
-    scanning = true;
-    try {
-        const chatLength = (window.SillyTavern && window.SillyTavern.getContext)
-            ? (window.SillyTavern.getContext().chat || []).length
-            : chat.querySelectorAll(':scope > .mes').length;
-        chat.querySelectorAll('.mes .mes_text pre').forEach(pre => {
-            try { renderPre(pre, settings, chatLength); } catch (e) { console.warn('[自研渲染] 单张卡失败:', e); }
-        });
-    } finally {
-        scanning = false;
+/**
+ * 回收「已经不在 DOM 里」的记录：消息被删、切聊天、酒馆重渲染都会让 wrap 脱离文档，
+ * 但 allRecords / IntersectionObserver / mounted 还强引用着它们 → 挂机久了内存慢慢涨。
+ */
+function pruneRecords() {
+    for (const record of [...allRecords]) {
+        if (record.wrap && record.wrap.isConnected) continue;
+        if (record.iframe) { try { record.iframe.remove(); } catch (e) { /* ignore */ } record.iframe = null; }
+        if (io && record.wrap) { try { io.unobserve(record.wrap); } catch (e) { /* ignore */ } }
+        allRecords.delete(record);
+        const idx = mounted.indexOf(record);
+        if (idx >= 0) mounted.splice(idx, 1);
     }
+}
+
+function scanRoot(root, settings) {
+    if (!root) return;
+    const chatLength = (window.SillyTavern && window.SillyTavern.getContext)
+        ? (window.SillyTavern.getContext().chat || []).length
+        : document.querySelectorAll('#chat > .mes').length;
+    root.querySelectorAll('.mes_text pre').forEach(pre => {
+        try { renderPre(pre, settings, chatLength); } catch (e) { console.warn('[苹果专研渲染] 单张卡失败:', e); }
+    });
+}
+
+// 同一帧里可能连着来好几个事件（渲染/更新/滑动），合并成一次扫描
+let scanPending = { all: false, ids: new Set(), rafId: 0 };
+
+function requestScan({ all = false, messageId = null } = {}) {
+    if (all) scanPending.all = true;
+    else if (Number.isFinite(Number(messageId))) scanPending.ids.add(Number(messageId));
+    else scanPending.all = true;
+    if (scanPending.rafId) return;
+    scanPending.rafId = requestAnimationFrame(() => {
+        scanPending.rafId = 0;
+        const { all: doAll, ids } = scanPending;
+        scanPending = { all: false, ids: new Set(), rafId: 0 };
+        const settings = readSettings();
+        if (!settings.enabled) return;
+        if (jsrRendererEnabled()) return;      // 酒馆助手接管中：让位，避免双份
+        pruneRecords();
+        if (doAll) {
+            scanRoot(document.getElementById('chat'), settings);
+        } else {
+            ids.forEach(id => {
+                const mes = document.querySelector(`#chat > .mes[mesid="${id}"]`);
+                if (mes) scanRoot(mes, settings);
+            });
+        }
+    });
+}
+
+function scan(settings) {
+    if (!settings || !settings.enabled) return;
+    requestScan({ all: true });
 }
 
 function bindObserver(settings) {
@@ -341,19 +432,123 @@ function handleHeightMessage(event) {
     for (const record of mounted) {
         const iframe = record.iframe;
         if (iframe && iframe.contentWindow === event.source) {
-            record.height = Math.min(h, 6000);
-            record.wrap.style.height = record.height + 'px';
-            iframe.style.height = record.height + 'px';
+            const next = Math.min(h, 6000);
+            if (Math.abs(next - (record.height || 0)) < 1) break;
+            applyHeight(record, next);
             break;
         }
     }
 }
 
-function handleRenderEvent() {
+/**
+ * 改高度时要不要补偿滚动：
+ * - Safari 27+ 原生支持 overflow-anchor，浏览器自己会锚住可见内容，不用我们管；
+ * - 27 以下没有锚定，卡片在视口上方时改高度会让整段内容位移 → 手动按差值补 #chat.scrollTop；
+ * - 手指正在拖的时候不补，避免和惯性滚动打架。
+ */
+function applyHeight(record, next) {
+    const wrap = record.wrap;
+    const iframe = record.iframe;
+    const anchorChat = document.getElementById('chat');
+    const needCompensate = !detectFeatures().overflowAnchor && anchorChat && !touching;
+    let before = null;
+    if (needCompensate) {
+        const rect = wrap.getBoundingClientRect();
+        if (rect.bottom < 0) before = { top: rect.top, scrollTop: anchorChat.scrollTop };
+    }
+
+    record.height = next;
+    wrap.style.height = next + 'px';
+    if (iframe) iframe.style.height = next + 'px';
+
+    if (before) {
+        const delta = wrap.getBoundingClientRect().top - before.top;
+        if (Math.abs(delta) > 2) anchorChat.scrollTop = before.scrollTop + delta;
+    }
+}
+
+let touching = false;
+
+function bindTouchState() {
+    if (bindTouchState.bound) return;
+    bindTouchState.bound = true;
+    document.addEventListener('touchstart', () => { touching = true; deactivateAllCards(); }, { passive: true });
+    document.addEventListener('touchend', () => { setTimeout(() => { touching = false; }, 60); }, { passive: true });
+    document.addEventListener('touchcancel', () => { touching = false; }, { passive: true });
+}
+
+/**
+ * 卡片交互（这条是 iOS 上体验的关键）：
+ * WKWebView 里 iframe 内的滚动**不会冒泡到父页面**，卡片一大就把聊天区「滑动」吞掉。
+ * 所以默认让 iframe 不接收指针事件（pointer-events:none），整页滑动交给聊天区；
+ * 用户想操作卡片时点一下，我们把这一下的坐标回灌进 iframe（elementFromPoint + click），
+ * 同时把这张卡切成「可交互」，滚动聊天时再自动切回只读。
+ */
+function activateCard(record) {
+    if (!record || !record.iframe) return;
+    deactivateAllCards(record);
+    record.wrap.classList.add('stmd-render-active');
+}
+
+function deactivateAllCards(except) {
+    for (const record of mounted) {
+        if (record === except) continue;
+        if (record.wrap.classList.contains('stmd-render-active')) {
+            record.wrap.classList.remove('stmd-render-active');
+        }
+    }
+}
+
+/** 点一下只读卡片：激活它，并把这一下转发进 iframe（这样单击就能按到卡里的按钮） */
+function forwardTap(record, event) {
+    const iframe = record.iframe;
+    if (!iframe) return;
+    activateCard(record);
+    try {
+        const rect = iframe.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        const doc = iframe.contentDocument;
+        const el = doc && doc.elementFromPoint(x, y);
+        if (el && typeof el.click === 'function') {
+            el.click();
+        } else if (el) {
+            el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+        }
+    } catch (e) { /* 跨域/异常就只激活，不转发 */ }
+}
+
+function bindCardInteraction() {
+    if (bindCardInteraction.bound) return;
+    bindCardInteraction.bound = true;
+    document.addEventListener('click', (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        // 我们自己的按钮（查看源码）不算「点卡片」，让它自己的 handler 干活
+        if (target && target.closest('.stmd-render-src-btn')) return;
+        const wrap = target ? target.closest('.stmd-render') : null;
+        if (!wrap) { deactivateAllCards(); return; }
+        if (wrap.classList.contains('stmd-render-active')) return; // 已激活：正常点卡片
+        const record = states.get(wrap);
+        if (!record || !record.iframe) return;
+        // 只读状态下的点击：先吃掉这一下，再转发进 iframe
+        event.preventDefault();
+        event.stopPropagation();
+        forwardTap(record, event);
+    }, true);
+}
+
+function handleRenderEvent(messageId) {
     const cfg = readSettings();
     if (!cfg.enabled) return;
-    // 延到下一帧再扫，避免和酒馆自己的 DOM 更新抢同一帧
-    requestAnimationFrame(() => scan(cfg));
+    if (jsrRendererEnabled()) {
+        // 用户可能手动又开了酒馆助手渲染器：提示一次，别让人以为坏了
+        if (!handleRenderEvent.notified) {
+            handleRenderEvent.notified = true;
+            RendererModule.notify('检测到酒馆助手渲染器已开启，本渲染器暂时让位；可在面板点「重新检测并接管」。');
+        }
+        return;
+    }
+    requestScan({ all: messageId == null, messageId });
 }
 
 let hljsPatched = false;
@@ -393,6 +588,21 @@ function unpatchHljs() {
     hljsPatched = false;
 }
 
+// 生成期标志：中途 abort / 报错 / 切聊天时可能收不到结束事件，所以还给一个兜底复位
+let generatingTimer = null;
+
+function setGenerating(value) {
+    isGenerating = value;
+    if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
+    if (!value) return;
+    generatingTimer = setTimeout(() => {
+        generatingTimer = null;
+        if (!isGenerating) return;
+        isGenerating = false;                       // 兜底：30 秒还没结束就认为没在生成
+        requestScan({ all: true });
+    }, 30000);
+}
+
 function bindEvents() {
     if (!observerBound && window.SillyTavern && window.SillyTavern.getContext) {
         const ctx = window.SillyTavern.getContext();
@@ -405,15 +615,25 @@ function bindEvents() {
         if (src) {
             names.forEach(key => {
                 const name = types[key] || key.toLowerCase();
-                try { src.on(name, handleRenderEvent); } catch (e) { /* ignore */ }
+                // 事件名与「是否全量扫描」的对应：只有这几类才需要扫整个聊天
+                const full = key === 'CHAT_CHANGED' || key === 'MORE_MESSAGES_LOADED';
+                try {
+                    src.on(name, (arg) => {
+                        if (key === 'CHAT_CHANGED') {
+                            setGenerating(false);
+                            pruneRecords();
+                        }
+                        handleRenderEvent(full ? null : arg);
+                    });
+                } catch (e) { /* ignore */ }
             });
             // 生成期保护：最后一条卡等生成结束再渲染
             try {
-                src.on(types.GENERATION_STARTED || 'generation_started', () => { isGenerating = true; });
+                src.on(types.GENERATION_STARTED || 'generation_started', () => setGenerating(true));
                 const done = () => {
                     if (!isGenerating) return;
-                    isGenerating = false;
-                    requestAnimationFrame(() => scan(readSettings()));
+                    setGenerating(false);
+                    requestScan({ all: true });
                 };
                 src.on(types.GENERATION_ENDED || 'generation_ended', done);
                 src.on(types.GENERATION_STOPPED || 'generation_stopped', done);
@@ -425,6 +645,8 @@ function bindEvents() {
         window.addEventListener('message', handleHeightMessage);
         messageHandlerBound = true;
     }
+    bindTouchState();
+    bindCardInteraction();
 }
 
 export const RendererModule = {
@@ -482,6 +704,16 @@ export const RendererModule = {
             }
             wrap.remove();
         });
+    },
+
+    /** 诊断用：看记录/挂载/包裹数量（排查泄漏） */
+    debugStats() {
+        return {
+            records: allRecords.size,
+            mounted: mounted.length,
+            wrappers: document.querySelectorAll('.stmd-render').length,
+            observer: io ? 'on' : 'off',
+        };
     },
 
     rescan() {
@@ -695,8 +927,8 @@ function escapeHtml(text) {
 
 /** 确认框：优先用酒馆自带弹窗，拿不到再退回系统 confirm */
 async function askConfirm(text) {
-    // 自动化测试用钩子（正常使用不会存在）
-    if (typeof window.__stmdTestConfirm === 'function') {
+    // 自动化测试用钩子：必须显式打开 __stmdTestMode 才生效（正式使用不会存在）
+    if (window.__stmdTestMode === true && typeof window.__stmdTestConfirm === 'function') {
         const answer = await window.__stmdTestConfirm(text);
         window.__stmdLastPrompt = text;
         return answer;
@@ -712,6 +944,9 @@ async function askConfirm(text) {
     window.__stmdLastPrompt = text;
     return window.confirm(text);
 }
+
+
+
 
 
 
