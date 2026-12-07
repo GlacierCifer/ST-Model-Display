@@ -11,6 +11,7 @@ import { UpdaterModule } from './modules/Updater.js';
 import { PrivacyMaskModule } from './modules/PrivacyMask.js';
 import { ThemeColorModule } from './modules/ThemeColor.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
+import { RendererModule } from './modules/Renderer.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
 const DEFAULT_DETAILS_FOLD_ENABLED = true;
@@ -43,6 +44,7 @@ function initializeCombinedExtension() {
 
     try {
         window.__stmdGlobalFont = GlobalFontModule;
+        window.__stmdRenderer = RendererModule;
 GlobalFontModule.init();
         FontObserverModule.init(GlobalFontModule.docContext);
         RecentFoldersModule.init();
@@ -288,6 +290,16 @@ GlobalFontModule.init();
                         </div>
                     </div>
 
+                    <div class="stmd-group" data-group="render">
+                        <div class="stmd-group-head" role="button" tabindex="0">
+                            <span>苹果专研渲染器</span>
+                            <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
+                        </div>
+                        <div class="stmd-group-body">
+                            ${RendererModule.renderSettingsHtml()}
+                        </div>
+                    </div>
+
 
                 </div>
             </div>
@@ -307,6 +319,7 @@ GlobalFontModule.init();
         GlobalFontModule.bindSettingsEvents();
         ThemeColorModule.bindSettingsEvents();
         ScrollbarModule.bindSettingsEvents();
+        RendererModule.bindSettingsEvents();
 
         QuickRefreshModule.init();
 
@@ -317,6 +330,7 @@ GlobalFontModule.init();
         // 壁纸取色要尽早跑：滚动条想用「壁纸重点色」时依赖它
         ThemeColorModule.init();
         ScrollbarModule.init();
+        RendererModule.init();
 
         if (getDetailsFoldEnabled()) {
             DetailsFoldModule.init();
@@ -410,6 +424,7 @@ function bindMainSettingsEvents() {
 
         if (enabled) {
             window.__stmdGlobalFont = GlobalFontModule;
+        window.__stmdRenderer = RendererModule;
 GlobalFontModule.init();
 
             if (GlobalFontModule.getActiveFontName()) {
@@ -615,6 +630,8 @@ function waitForExtensionSettings() {
 $(document).ready(() => {
     setTimeout(waitForExtensionSettings, 1000);
 });
+
+
 
 
 

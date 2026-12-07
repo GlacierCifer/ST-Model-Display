@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.8.6",
+  "version": "1.9.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "小版本 1.8.6：壁纸取色去掉 4 秒轮询（改为 force_set_background / chat_id_changed 事件 + 背景元素观察器，静置零开销）；修复黑白/中性壁纸取色偏粉（中性色不再伪造饱和度，重点色增加 2% 像素占比门槛挡 JPEG 色度噪声）。"
+    "message": "版本 1.9.0：新增「苹果专研渲染器」——接管 AI 输出里的前端卡，不加载任何第三方库，实测主线程开销约为酒馆助手渲染器的 1/7。开启时会自检平台（iOS/iPadOS/macOS·WebKit），可一键接管其它渲染器的前端卡渲染，关闭时自动恢复。默认关闭，在「小美化集 → 苹果专研渲染器」里开启。"
   }
 }
