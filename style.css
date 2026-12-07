@@ -994,6 +994,21 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 .stmd-render-src-open .stmd-render-src-btn { opacity: 0.9; }
 /* 看源码时让出空间：隐藏 iframe、高度交给代码块自己撑 */
 .stmd-render-src-open { height: auto !important; }
+/* 流式卡没有原生 pre，源码是我们自己塞的：给它一套与聊天代码块接近的基础样式 */
+.stmd-stream-src {
+    margin: 0;
+    padding: 8px 10px;
+    max-height: 60vh;
+    overflow: auto;
+    font-size: 0.82em;
+    line-height: 1.5;
+    font-family: var(--monoFontFamily, ui-monospace, monospace);
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: inherit;
+    background: rgba(127, 127, 127, 0.12);
+    border-radius: 8px;
+}
 .stmd-render-src-open .stmd-render-frame { display: none; }
 .stmd-render-src-open::after { display: none; }
 

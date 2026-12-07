@@ -332,13 +332,11 @@ export const GlobalFontModule = {
         const fontName = this.getActiveFontName();
         if (fontName) {
             this.applyFontStyles(fontName);
-            if (typeof FontObserverModule !== 'undefined') FontObserverModule.start();
         } else {
             const fontStyleEl = this.docContext.getElementById(this.STYLE_ID);
             if (fontStyleEl) fontStyleEl.textContent = '';
             this.docContext.documentElement.style.removeProperty('--mainFontFamily');
             this.docContext.documentElement.style.removeProperty('--monoFontFamily');
-            if (typeof FontObserverModule !== 'undefined') FontObserverModule.stop();
         }
 
         this.applyFauxBoldStyles();
@@ -354,8 +352,6 @@ export const GlobalFontModule = {
 
         const fauxBoldStyleEl = this.docContext.getElementById(this.FAUX_BOLD_STYLE_ID);
         if (fauxBoldStyleEl) fauxBoldStyleEl.remove();
-
-        if (typeof FontObserverModule !== 'undefined') FontObserverModule.stop();
 
         console.log('[模块-全局字体] 已禁用并清理所有样式，恢复主题默认。');
     },
@@ -382,9 +378,10 @@ export const GlobalFontModule = {
             }
         }
 
-        const sentinelRule = `.font-sentinel-target { font-family: "${fontName}" !important; }`;
+        // overrideRule 里的 `body *` 已经覆盖全部元素（含之后新建的），
+        // 不需要再靠 MutationObserver 给输入框打标（那套每次 DOM 变动都要全文档扫一遍）。
         const overrideRule = `:root { --mainFontFamily: "${fontName}" !important; --monoFontFamily: "${fontName}" !important; } body, body *:not([class*="fa-"]):not([class*="icon"]):not([class*="material-symbols"]) { font-family: var(--mainFontFamily, "${fontName}") !important; }`;
-        styleEl.textContent = `${baseRules}\n\n${overrideRule}\n\n${sentinelRule}`;
+        styleEl.textContent = `${baseRules}\n\n${overrideRule}`;
     },
 
     applyFauxBoldStyles() {
@@ -659,79 +656,6 @@ export const GlobalFontModule = {
             $('#font_file_display').text('未选择文件');
             $('#new_font_css_rules').val('');
             $('#new_font_name_input').val('');
-        });
-    }
-};
-
-export const FontObserverModule = {
-    observer: null,
-    docContext: null,
-    isRunning: false,
-    targets: [
-        '#curEditTextarea',
-        '.swal2-textarea',
-        '.swal2-input',
-        '#send_textarea',
-        '.text_pole',
-        'textarea'
-    ],
-
-    init(context) {
-        this.docContext = context;
-        console.log('[字体哨兵] 已初始化。');
-    },
-
-    start() {
-        if (this.isRunning || !this.docContext) return;
-        if (this.observer) this.observer.disconnect();
-
-        // Streaming updates append nodes one by one, which used to run a
-        // six-selector query per node. Batch them into a single pass per frame.
-        let scheduled = false;
-        this.observer = new MutationObserver(() => {
-            if (scheduled) return;
-            scheduled = true;
-            const run = () => {
-                scheduled = false;
-                this.applyAll();
-            };
-            if (this.docContext.requestAnimationFrame) {
-                this.docContext.requestAnimationFrame(run);
-            } else {
-                setTimeout(run, 16);
-            }
-        });
-
-        this.observer.observe(this.docContext.body, { childList: true, subtree: true });
-        this.isRunning = true;
-        console.log('[字体哨兵] 开始监视。');
-    },
-
-    stop() {
-        if (this.observer) {
-            this.observer.disconnect();
-            this.observer = null;
-        }
-        this.isRunning = false;
-        console.log('[字体哨兵] 已停止监视。');
-    },
-
-    applyAll() {
-        const selector = this.targets.join(',');
-        this.docContext.querySelectorAll(selector).forEach(el => {
-            if (!el.classList.contains('font-sentinel-target')) {
-                el.classList.add('font-sentinel-target');
-            }
-        });
-    },
-
-    checkAndApply(node) {
-        const selector = this.targets.join(',');
-        if (node.matches(selector)) {
-            node.classList.add('font-sentinel-target');
-        }
-        node.querySelectorAll(selector).forEach(child => {
-            child.classList.add('font-sentinel-target');
         });
     }
 };

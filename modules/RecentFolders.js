@@ -25,7 +25,7 @@ const escape = (value) => String(value ?? '')
     .replaceAll('"', '&quot;');
 
 /** Direct avatar file, used when the thumbnail endpoint cannot serve one. */
-const characterImage = (avatar) => /characters/;
+const characterImage = (avatar) => (avatar ? `/characters/${encodeURIComponent(avatar)}` : '');
 
 /** Same source SillyTavern uses for character thumbnails. */
 const thumbnailUrl = (avatar) => `/thumbnail?type=avatar&file=${encodeURIComponent(avatar || '')}`;
@@ -57,6 +57,7 @@ export const RecentFoldersModule = {
     _timer: null,
     _applying: false,
     _force: false,
+    _nativeNodes: null,   // 原生「最近聊天」行的快照：关掉开关时放回去，不刷新也能恢复
     _totals: new Map(),
     _allChats: new Map(),
     _loading: new Set(),
@@ -109,6 +110,21 @@ export const RecentFoldersModule = {
         this._timer = setTimeout(() => this.run(), 150);
     },
 
+    /**
+     * 关掉开关时把酒馆原生的「最近聊天」行放回去。
+     * 不这么做的话，页面还停在文件夹视图上（原生行已被 replaceChildren 换掉），
+     * 必须刷新页面或重新进主页才能恢复。
+     */
+    restoreNativeList() {
+        const list = document.querySelector('.welcomePanel .recentChatList');
+        if (!list || list.dataset.stmdBuilt !== '1') return;
+        const nodes = this._nativeNodes || [];
+        if (!nodes.length) return;
+        list.replaceChildren(...nodes);
+        delete list.dataset.stmdBuilt;
+        console.log('[模块-主页文件夹] 已还原原生最近聊天列表');
+    },
+
     async run() {
         if (!this.getSettings().enabled) return;
         if (document.querySelector('.stmd-folder-body.stmd-selecting')) return;
@@ -117,6 +133,10 @@ export const RecentFoldersModule = {
         if (list.dataset.stmdBuilt === '1' && !this._force) return;
         if (!this._force && list.querySelector('.stmd-folder-head')) return;
         this._force = false;
+        // 首次构建前留一份原生行快照（之后列表里就是我们的行了，不能再抓）
+        if (!this._nativeNodes || !list.querySelector('.stmd-folder-head')) {
+            this._nativeNodes = [...list.childNodes];
+        }
 
         let chats;
         try {
@@ -869,6 +889,7 @@ export const RecentFoldersModule = {
 
     /** Forces a rebuild on the next tick (settings changed or re-enabled). */
     refresh() {
+        if (!this.getSettings().enabled) this.restoreNativeList();
         this._force = true;
         document.querySelectorAll('.recentChatList').forEach(list => { delete list.dataset.stmdBuilt; });
         this.schedule();

@@ -776,6 +776,20 @@ export const DetailsFoldModule = {
             });
         };
 
+        // 消息被删 / 重渲 / 切换聊天后，旧 iframe 会一直留在 iframeRecords 里（强引用 → 内存缓慢上涨）
+        const untrackIframes = (root) => {
+            if (!root) return;
+            const frames = [];
+            if (root.matches?.('iframe')) frames.push(root);
+            root.querySelectorAll?.('iframe').forEach((iframe) => frames.push(iframe));
+            for (const iframe of frames) {
+                const record = this.iframeRecords.get(iframe);
+                if (!record) continue;
+                iframe.removeEventListener('load', record.loadHandler);
+                this.iframeRecords.delete(iframe);
+            }
+        };
+
         trackIframes(document);
 
         if (!document.body) return;
@@ -788,6 +802,12 @@ export const DetailsFoldModule = {
                     }
 
                     trackIframes(node);
+                }
+
+                for (const node of record.removedNodes) {
+                    if (node.nodeType === Node.ELEMENT_NODE) {
+                        untrackIframes(node);
+                    }
                 }
             }
         });

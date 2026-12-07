@@ -78,6 +78,7 @@ export const ScrollbarModule = {
     _overlayThumb: null,
     _overlayTimer: null,
     _overlayRaf: null,
+    _resizeRaf: 0,              // resize 合并到下一帧（事件里直接测量会每帧强制重排）
     _scrollHandler: null,
     _geom: null,        // 缓存几何：容器矩形/可视高/滑块长/可滚距离/可走行程
     _geomTs: 0,
@@ -174,7 +175,9 @@ export const ScrollbarModule = {
 
     buildCss(source = null) {
         const s = source || this.getSettings();
-        const { r, g, b } = this.getColorRgb();
+        // 颜色也要跟着传入的快照走：否则刷新后「没点应用」的改色会静默生效，
+        // 而透明度取的却是快照，两半来自不同来源。
+        const { r, g, b } = this.getColorRgb(s);
         // 系统模式用 fadeAlpha，自绘用 alpha —— 两套透明度互不影响
         const a = Math.min(Math.max(Number(s.mode === 'fade' ? s.fadeAlpha : s.alpha) || 0, 0.02), 1);
         const rgba = `rgba(${r}, ${g}, ${b}, ${a})`;
@@ -615,7 +618,13 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             this._measure(sc, performance.now());
         };
         this._resizeHandler = () => {
-            measureSoon();
+            // 合并到下一帧：拖窗口时 resize 能连发 60 次/秒，在事件里直接测量就是每帧强制重排
+            if (!this._resizeRaf) {
+                this._resizeRaf = requestAnimationFrame(() => {
+                    this._resizeRaf = 0;
+                    measureSoon();
+                });
+            }
             if (this._vpTimer) clearTimeout(this._vpTimer);
             this._vpTimer = setTimeout(() => { this._vpTimer = null; measureSoon(); }, 160);
         };
@@ -1306,6 +1315,8 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
     stopOverlay() {
         if (this._scrollHandler) {
             document.removeEventListener('scroll', this._scrollHandler, { capture: true });
+            this._scrollHandler = null;
+        }
         if (this._resizeHandler) {
             window.removeEventListener('resize', this._resizeHandler);
             this._resizeHandler = null;
@@ -1316,10 +1327,9 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         }
         if (this._vpTimer) { clearTimeout(this._vpTimer); this._vpTimer = null; }
         if (this._vvTimer) { clearTimeout(this._vvTimer); this._vvTimer = null; }
-            this._scrollHandler = null;
-        }
         if (this._overlayRaf) cancelAnimationFrame(this._overlayRaf);
         this._overlayRaf = null;
+        if (this._resizeRaf) { cancelAnimationFrame(this._resizeRaf); this._resizeRaf = 0; }
         if (this._overlayTimer) clearTimeout(this._overlayTimer);
         this._overlayTimer = null;
         if (this._invalidateTimer) clearTimeout(this._invalidateTimer);
@@ -1900,6 +1910,8 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             if (shape) s.shape = shape.value;
             const onlyChatEl = document.getElementById('stmd_sb_onlychat');
             if (onlyChatEl) s.onlyChat = !!onlyChatEl.checked;
+            // 白名单可多选：这几个界面在布局上互斥（一级/二级菜单、抽屉侧栏），不会同屏，
+            // 所以一个浮层跟着「当前正在滚的那个」切换就够；没勾的界面走原生条染色。
             const wlOpts = Array.from(document.querySelectorAll('.stmd-wl-opt'));
             if (wlOpts.length) {
                 const picked = wlOpts.filter((el) => el.checked).map((el) => el.dataset.sel);
