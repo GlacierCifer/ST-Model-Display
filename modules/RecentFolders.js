@@ -9,6 +9,8 @@ import {
     getRequestHeaders,
     renameGroupOrCharacterChat,
     doNewChat,
+    eventSource,
+    event_types,
 } from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml } from './util.js';
@@ -84,6 +86,15 @@ export const RecentFoldersModule = {
     init() {
         window.__stmdFolders = this;   // 调试/自测出口（与其它模块一致）
         this.watch();
+        // 多选状态只在同一个面板生命周期里有意义：切聊天时面板会被重建，
+        // 若不复位 _selecting，run() 会一直提前返回，主页停在原生列表、也没有「取消」入口。
+        try {
+            eventSource?.on(event_types?.CHAT_CHANGED || 'chat_id_changed', () => {
+                this._selecting = false;
+                this._homePanel = null;
+                this._observedList = null;
+            });
+        } catch (e) { /* ignore */ }
         this.run();
     },
 
@@ -123,6 +134,10 @@ export const RecentFoldersModule = {
         this._observedList = list;
         this._listObserver = new MutationObserver(() => {
             if (this._applying) return;
+            // 列表被就地重绘时，多选条已经没了；标志不复位会永远卡住
+            if (this._selecting && !list.querySelector('.stmd-folder-body.stmd-selecting')) {
+                this._selecting = false;
+            }
             if (this._selecting) return;
             if (!list.isConnected) { this.attachListObserver(); return; }
             this.schedule();
@@ -149,6 +164,7 @@ export const RecentFoldersModule = {
      * 必须刷新页面或重新进主页才能恢复。
      */
     restoreNativeList() {
+        this._selecting = false;   // 还原时多选状态一并作废
         const list = document.querySelector('.welcomePanel .recentChatList');
         if (!list || list.dataset.stmdBuilt !== '1') return;
         const nodes = this._nativeNodes || [];
@@ -160,6 +176,10 @@ export const RecentFoldersModule = {
 
     async run() {
         if (!this.getSettings().enabled) return;
+        // 自愈：面板被酒馆重建后选择条已经不存在，标志却是旧的 → 会一直卡在「不能重建」
+        if (this._selecting && !document.querySelector('.stmd-folder-body.stmd-selecting')) {
+            this._selecting = false;
+        }
         if (this._selecting) return;
         const list = document.querySelector('.welcomePanel .recentChatList');
         if (!list) return;

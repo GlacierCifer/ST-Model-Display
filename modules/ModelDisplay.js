@@ -396,6 +396,22 @@ export const ModelDisplayModule = {
         return svgStr;
     },
     async processIcon(iconSvg, modelName, messageElement = null) {
+        // 防重：没有原生图标（酒馆的「显示模型图标」默认是关的）时，dataset 标记无从打，
+        // 之前每扫一次就往同一条消息里再插一个 wrapper——多扫几次就叠成一串标签。
+        // 以「这条消息里已经有同模型的标签」为准；晚到的原生图标顺手藏掉。
+        // 若已有标签但模型变了（同一条 DOM 换了模型），删掉重画，避免显示旧名字。
+        const mes = messageElement?.closest?.('.mes') || iconSvg?.closest?.('.mes') || null;
+        const existing = mes?.querySelector('.model-display-wrapper') || null;
+        if (existing) {
+            if (existing.dataset.modelName === modelName) {
+                if (iconSvg && iconSvg.style.display !== 'none') {
+                    iconSvg.style.display = 'none';
+                    iconSvg.dataset.modelInjected = 'true';
+                }
+                return;
+            }
+            existing.remove();
+        }
         if (iconSvg && iconSvg.dataset.modelInjected === 'true') return;
         if (iconSvg) iconSvg.dataset.modelInjected = 'true';
 

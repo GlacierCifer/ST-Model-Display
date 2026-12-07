@@ -2,20 +2,9 @@
 // 前提：本地酒馆在跑（默认 http://127.0.0.1:8000/），小美化集已安装且「主页按角色分组」可用。
 // 会临时改设置（开启/置顶），结束前还原；不删除任何聊天。
 import fs from 'node:fs';
+import { loadChromium } from './playwright-loader.mjs';
 
-async function loadPlaywright() {
-    try { return await import('playwright'); } catch { /* 继续找 */ }
-    const fallback = process.env.STMD_PLAYWRIGHT || 'file:///D:/AI/Work/ssh/node_modules/playwright/index.js';
-    try {
-        const mod = await import(fallback);
-        return mod.default ?? mod;
-    } catch (error) {
-        console.error('找不到 playwright：设 STMD_PLAYWRIGHT 指向它的入口，或在装有 playwright 的环境里跑。');
-        console.error(String(error.message || error));
-        process.exit(3);
-    }
-}
-const { chromium } = await loadPlaywright();
+const chromium = await loadChromium();
 
 const URL = process.argv[2] || 'http://127.0.0.1:8000/';
 const CHROME = 'D:/chrome-win/chrome.exe';

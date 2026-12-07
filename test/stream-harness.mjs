@@ -6,20 +6,9 @@
 // 注意：酒馆的 eventSource.emit 是 async 且逐个 await 监听器，所以这里必须 await 它，
 // 否则断言会跑在监听器之前（踩过一次）。
 import fs from 'node:fs';
+import { loadChromium } from './playwright-loader.mjs';
 
-async function loadPlaywright() {
-    try { return await import('playwright'); } catch { /* 继续找 */ }
-    const fallback = process.env.STMD_PLAYWRIGHT || 'file:///D:/AI/Work/ssh/node_modules/playwright/index.js';
-    try {
-        const mod = await import(fallback);
-        return mod.default ?? mod;
-    } catch (error) {
-        console.error('找不到 playwright：设 STMD_PLAYWRIGHT 指向它的入口，或在装有 playwright 的环境里跑。');
-        console.error(String(error.message || error));
-        process.exit(3);
-    }
-}
-const { chromium } = await loadPlaywright();
+const chromium = await loadChromium();
 
 const URL = process.argv[2] || 'http://127.0.0.1:8000/';
 const CHROME = 'D:/chrome-win/chrome.exe';

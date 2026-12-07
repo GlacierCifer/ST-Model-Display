@@ -113,8 +113,15 @@ docs/screenshots/      # README 用图
 ```bash
 node test/run.mjs              # 16 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
 node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）
-node test/home-harness.mjs     # 9 项主页分组断言（展开/折叠/置顶/开关还原/重绘重建），同样需要酒馆
+node test/home-harness.mjs     # 9 项主页分组断言（展开/折叠/置顶/开关还原/重绘重建）
+node test/model-harness.mjs    # 6 项模型名称断言（无图标不叠标签、图标晚到、重复补扫）
+
+# 或者一次跑完（需要浏览器与本地酒馆）
+npm run test:all               # = test（纯逻辑）+ test:dom（三个 DOM 夹具）
 ```
+
+DOM 夹具默认找 `D:/chrome-win/chrome.exe`（找不到就退到 Edge），Playwright 从
+`STMD_PLAYWRIGHT` → 当前环境 → 本机工具目录依次找；路径都会在报错里列出来。
 
 流式夹具的做法：不动扩展代码，在页面里伪造一条「带前端卡的最后一条消息」+ 假 chat 数组，
 再按真实顺序发 `generation_started → stream_token_received → generation_ended`，断言 DOM：

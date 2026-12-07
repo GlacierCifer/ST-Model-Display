@@ -1,7 +1,7 @@
 // 流式切段的纯逻辑：只读节点属性、不碰 DOM API，所以可以直接被 node 单测覆盖。
 // Renderer 里只保留「什么时候扫、怎么挂载」，切分/签名/哈希都在这里。
 
-/** 前端卡判定：含 <body>（或 </body>），或成对的 <html>…</html>。
+/** 前端卡判定：含 <body>（`<body>` 或 `<body ...>`），或成对的 <html>…</html>。
  *  单独的 </body>、以及 <html>/<head> 字样不算——教程里出现一个标签就被当卡执行，口子太宽。 */
 export const FRONTEND_RE = /<body[\s>]|<html[\s>][\s\S]*<\/html\s*>/i;
 
