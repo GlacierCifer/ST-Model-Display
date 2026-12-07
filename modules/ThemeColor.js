@@ -25,6 +25,7 @@ export const ThemeColorModule = {
     _observers: [],
     _eventUnsubscribers: [],
     _retryTimer: null,
+    _bgCheckTimer: null,   // 观察器回调的延迟检查（等 background-image 过渡开始）
     _lastUrl: '',
     _running: false,
 
@@ -94,9 +95,11 @@ export const ThemeColorModule = {
         const el = document.querySelector('#bg1') || document.querySelector('#bg_custom') || document.querySelector('.bg');
         if (!el) return '';
         const bg = getComputedStyle(el).backgroundImage || '';
-        const m = /url\(["']?(.+?)["']?\)/.exec(bg);
-        if (!m) return '';
-        const url = m[1].trim();
+        // 主题常给 #bg1 配 background-image 过渡：过渡期间浏览器返回的是
+        // cross-fade(url(旧图) 40%, url(新图))，目标壁纸是「最后一个 url」。
+        // 以前只取第一个 url，于是换壁纸时永远读到旧图、永远判定「壁纸未变」。
+        const urls = [...String(bg).matchAll(/url\(["']?(.+?)["']?\)/g)].map(m => m[1].trim());
+        const url = urls.length ? urls[urls.length - 1] : '';
         if (!url || url === 'none' || url.startsWith('linear-gradient')) return '';
         return url;
     },
@@ -116,7 +119,12 @@ export const ThemeColorModule = {
             for (const selector of ['#bg1', '#bg_custom', '.bg']) {
                 const el = document.querySelector(selector);
                 if (!el) continue;
-                const observer = new MutationObserver(() => this.checkWallpaper('bg-changed'));
+                const observer = new MutationObserver(() => {
+                    // 有 background-image 过渡时，MutationObserver 的微任务回调里读到的还是旧图；
+                    // 等约一帧、过渡开始后再读，才能拿到 cross-fade 里的目标壁纸。
+                    clearTimeout(this._bgCheckTimer);
+                    this._bgCheckTimer = setTimeout(() => this.checkWallpaper('bg-changed'), 80);
+                });
                 observer.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
                 this._observers.push(observer);
             }
@@ -157,6 +165,10 @@ export const ThemeColorModule = {
         this._eventUnsubscribers = [];
         if (this._retryTimer) clearTimeout(this._retryTimer);
         this._retryTimer = null;
+        if (this._bgCheckTimer) {
+            clearTimeout(this._bgCheckTimer);
+            this._bgCheckTimer = null;
+        }
     },
 
     async extract(reason = 'manual', { force = false } = {}) {

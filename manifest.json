@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.21",
+  "version": "1.9.22",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "小版本 1.9.21：Apple 专研渲染器面板整理与「运行中」标题条（固定第一组、运行时标签替换箭头、主题自适应玻璃 + 重点色环境光、开关过渡）；修复开启后标题条仍灰显与操作按钮竖排。"
+    "message": "版本 1.9.22（修复）：主题给背景图加了淡入过渡时，换壁纸不会自动取色。过渡期间浏览器把背景写成 cross-fade(旧图, 新图)，旧逻辑只取第一个 url，永远判定「壁纸未变」；现在取最后一个 url，并把检查延后到过渡开始后。手动「立即提取」不受影响。"
   }
 }
