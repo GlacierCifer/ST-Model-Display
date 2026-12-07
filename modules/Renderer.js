@@ -41,13 +41,42 @@ const AUTO_MAX_LIVE = { ios: 4, other: 8 };
 
 // 每张卡的状态记在元素上（WeakMap 语义，节点被删就自然回收）
 const states = new WeakMap();
-let io = null;           // IntersectionObserver
-let mounted = [];        // 当前挂载中的记录，按挂载时间排序
-let observerBound = false;
-let messageHandlerBound = false;
-let isGenerating = false;   // 流式生成中：最后一条卡先不渲染，生成结束再补
-const allRecords = new Set();   // 所有受管记录（用于切后台释放 / 回前台恢复）
-let memoryEventsBound = false;
+
+/**
+ * 运行期状态集中在一处。以前这些是 20 多个散在模块顶层的 let，
+ * 切聊天 / 关闭功能时得靠人肉记住清哪些——我们修过的三个流式 bug 都出在这。
+ * 只放会变的东西；纯常量（DEFAULTS、MEASURE_SCRIPT…）仍留在模块顶层。
+ */
+const rt = {
+    // 卡片挂载
+    io: null,                    // IntersectionObserver
+    mounted: [],                 // 当前挂载中的记录，按挂载时间排序
+    allRecords: new Set(),       // 所有受管记录（切后台释放 / 回前台恢复）
+    mountQueue: [],
+    mountDrainScheduled: false,
+    lastMountTs: 0,
+    // 事件绑定
+    observerBound: false,
+    messageHandlerBound: false,
+    memoryEventsBound: false,
+    hiddenTimer: null,
+    // 流式
+    isGenerating: false,
+    streamRawText: '',
+    streamViews: new Map(),      // mesid -> { host, mesText, gaps, cards }
+    streamObserver: null,
+    streamScanRaf: 0,
+    streamScanTimer: 0,
+    lastStreamScanTs: 0,
+    lastStreamScanSig: '',
+    generatingTimer: null,
+    scanPending: { all: false, ids: new Set(), rafId: 0 },
+    // 交互 / 语法高亮
+    touching: false,
+    hljsPatched: false,
+    hljsOriginal: null,
+};
+
 
 const APPLE_PROFILE_ID = 'stmd-apple-profile';
 const APPLE_PROFILE_CSS = `
@@ -85,7 +114,7 @@ function remountVisible() {
     const cfg = readSettings();
     if (!cfg.enabled) return;
     const vh = window.innerHeight || 800;
-    for (const record of allRecords) {
+    for (const record of rt.allRecords) {
         if (record.iframe) continue;
         const rect = record.wrap.getBoundingClientRect();
         if (rect.bottom > -600 && rect.top < vh + 600) mount(record, cfg);
@@ -97,21 +126,20 @@ function remountVisible() {
  * 完全卸载能省内存，但「看一眼通知就回来」会闪一下——所以给 8 秒宽限：
  * 短暂切走不动它，真离开了才卸；回来先取消待卸载，再补挂缺失的。
  */
-let hiddenTimer = null;
 
 function bindMemoryEvents() {
-    if (memoryEventsBound) return;
-    memoryEventsBound = true;
+    if (rt.memoryEventsBound) return;
+    rt.memoryEventsBound = true;
     document.addEventListener('visibilitychange', () => {
         if (!readSettings().enabled) return;
         if (document.hidden) {
-            if (hiddenTimer) clearTimeout(hiddenTimer);
-            hiddenTimer = setTimeout(() => {
-                hiddenTimer = null;
-                if (document.hidden) mounted.slice().forEach(unmount);
+            if (rt.hiddenTimer) clearTimeout(rt.hiddenTimer);
+            rt.hiddenTimer = setTimeout(() => {
+                rt.hiddenTimer = null;
+                if (document.hidden) rt.mounted.slice().forEach(unmount);
             }, 8000);
         } else {
-            if (hiddenTimer) { clearTimeout(hiddenTimer); hiddenTimer = null; }
+            if (rt.hiddenTimer) { clearTimeout(rt.hiddenTimer); rt.hiddenTimer = null; }
             requestAnimationFrame(() => remountVisible());
         }
     });
@@ -297,7 +325,7 @@ function unmount(record) {
     wrap.style.height = (h || DEFAULTS.placeholderHeight) + 'px';
     // 原始代码块保持隐藏：卸下时显示占位提示，恢复由 destroy() 负责
     if (pre && !wrap.dataset.stmdSourceShown) pre.style.display = 'none';
-    mounted = mounted.filter(r => r !== record);
+    rt.mounted = rt.mounted.filter(r => r !== record);
 }
 
 /**
@@ -321,16 +349,13 @@ function initialHeightFor(record) {
 
 // 挂载排队：一次 rAF 里可能同时有多张卡进入视口 / 加载更多历史，
 // 连续解析多个 srcdoc 会把这一帧撑爆。每 16ms 最多建一张，其余排到后面几帧。
-let mountQueue = [];
-let mountDrainScheduled = false;
-let lastMountTs = 0;
 
 function scheduleMountDrain() {
-    if (mountDrainScheduled) return;
-    mountDrainScheduled = true;
+    if (rt.mountDrainScheduled) return;
+    rt.mountDrainScheduled = true;
     requestAnimationFrame(() => {
-        mountDrainScheduled = false;
-        const next = mountQueue.shift();
+        rt.mountDrainScheduled = false;
+        const next = rt.mountQueue.shift();
         if (next) {
             next.mountQueued = false;
             const current = states.get(next.wrap);
@@ -338,16 +363,16 @@ function scheduleMountDrain() {
                 doMount(next, readSettings());
             }
         }
-        if (mountQueue.length) scheduleMountDrain();
+        if (rt.mountQueue.length) scheduleMountDrain();
     });
 }
 
 function mount(record, settings) {
     if (!record || record.iframe) return;
-    if (performance.now() - lastMountTs < 16) {
+    if (performance.now() - rt.lastMountTs < 16) {
         if (!record.mountQueued) {
             record.mountQueued = true;
-            mountQueue.push(record);
+            rt.mountQueue.push(record);
             scheduleMountDrain();
         }
         return;
@@ -358,7 +383,7 @@ function mount(record, settings) {
 function doMount(record, settings) {
     const { wrap, pre, code } = record;
     if (record.iframe) return;
-    lastMountTs = performance.now();
+    rt.lastMountTs = performance.now();
     const startHeight = initialHeightFor(record);
     const iframe = document.createElement('iframe');
     iframe.className = 'stmd-render-frame';
@@ -381,13 +406,13 @@ function doMount(record, settings) {
     if (pre && !wrap.dataset.stmdSourceShown) pre.style.display = 'none';
     record.iframe = iframe;
     record.mountedAt = Date.now();
-    mounted.push(record);
-    allRecords.add(record);
+    rt.mounted.push(record);
+    rt.allRecords.add(record);
 
     // 超出上限就先卸最久远、且当前不在视口里的
     let guard = 0;
-    while (mounted.length > settings.maxLive && guard++ < 100) {
-        const victim = mounted.find(r => r !== record && !r.visible);
+    while (rt.mounted.length > settings.maxLive && guard++ < 100) {
+        const victim = rt.mounted.find(r => r !== record && !r.visible);
         if (!victim) break;
         unmount(victim);
     }
@@ -398,7 +423,7 @@ function renderPre(pre, settings, chatLength) {
     if (pre.closest('.TH-render')) return;       // 酒馆助手已接管，跳过
     if (!shouldRender(pre, settings, chatLength)) return;
     // 流式生成时最后一条交给 streamScan 处理（渲染到 .mes_text 的兄弟节点里）
-    if (isGenerating && mesIdOf(pre) === chatLength - 1) return;
+    if (rt.isGenerating && mesIdOf(pre) === chatLength - 1) return;
     // 这条消息已经有流式宿主在管卡，就别再就地渲染一份
     const mes = pre.closest('.mes');
     if (mes && mes.querySelector('.stmd-stream-view')) return;
@@ -412,37 +437,37 @@ function renderPre(pre, settings, chatLength) {
 
     if (record && record.hash === hash) {
         // 内容没变：只按可见性决定挂载
-        if (settings.lazy && io) io.observe(wrap);
+        if (settings.lazy && rt.io) rt.io.observe(wrap);
         else mount(record, settings);
         return;
     }
-    // 内容变了：旧记录必须同时移出 allRecords。否则它指向的 wrap 还在文档里，
+    // 内容变了：旧记录必须同时移出 rt.allRecords。否则它指向的 wrap 还在文档里，
     // pruneRecords 永远删不掉它，切后台回来 remountVisible 会给同一个 wrap 再挂一个 iframe。
-    if (record) { unmount(record); allRecords.delete(record); }
+    if (record) { unmount(record); rt.allRecords.delete(record); }
 
     record = {
         wrap, pre, code, hash, iframe: null, height: 0, visible: false,
     };
     states.set(wrap, record);
-    allRecords.add(record);
+    rt.allRecords.add(record);
     wrap.style.height = initialHeightFor(record) + 'px';
 
-    if (settings.lazy && io) io.observe(wrap);
+    if (settings.lazy && rt.io) rt.io.observe(wrap);
     else mount(record, settings);
 }
 
 /**
  * 回收「已经不在 DOM 里」的记录：消息被删、切聊天、酒馆重渲染都会让 wrap 脱离文档，
- * 但 allRecords / IntersectionObserver / mounted 还强引用着它们 → 挂机久了内存慢慢涨。
+ * 但 rt.allRecords / IntersectionObserver / rt.mounted 还强引用着它们 → 挂机久了内存慢慢涨。
  */
 function pruneRecords() {
-    for (const record of [...allRecords]) {
+    for (const record of [...rt.allRecords]) {
         if (record.wrap && record.wrap.isConnected) continue;
         if (record.iframe) { try { record.iframe.remove(); } catch (e) { /* ignore */ } record.iframe = null; }
-        if (io && record.wrap) { try { io.unobserve(record.wrap); } catch (e) { /* ignore */ } }
-        allRecords.delete(record);
-        const idx = mounted.indexOf(record);
-        if (idx >= 0) mounted.splice(idx, 1);
+        if (rt.io && record.wrap) { try { rt.io.unobserve(record.wrap); } catch (e) { /* ignore */ } }
+        rt.allRecords.delete(record);
+        const idx = rt.mounted.indexOf(record);
+        if (idx >= 0) rt.mounted.splice(idx, 1);
     }
 }
 
@@ -465,17 +490,16 @@ function scanRoot(root, settings, chatLength) {
 }
 
 // 同一帧里可能连着来好几个事件（渲染/更新/滑动），合并成一次扫描
-let scanPending = { all: false, ids: new Set(), rafId: 0 };
 
 function requestScan({ all = false, messageId = null } = {}) {
-    if (all) scanPending.all = true;
-    else if (Number.isFinite(Number(messageId))) scanPending.ids.add(Number(messageId));
-    else scanPending.all = true;
-    if (scanPending.rafId) return;
-    scanPending.rafId = requestAnimationFrame(() => {
-        scanPending.rafId = 0;
-        const { all: doAll, ids } = scanPending;
-        scanPending = { all: false, ids: new Set(), rafId: 0 };
+    if (all) rt.scanPending.all = true;
+    else if (Number.isFinite(Number(messageId))) rt.scanPending.ids.add(Number(messageId));
+    else rt.scanPending.all = true;
+    if (rt.scanPending.rafId) return;
+    rt.scanPending.rafId = requestAnimationFrame(() => {
+        rt.scanPending.rafId = 0;
+        const { all: doAll, ids } = rt.scanPending;
+        rt.scanPending = { all: false, ids: new Set(), rafId: 0 };
         const settings = readSettings();
         if (!settings.enabled) return;
         if (jsrRendererEnabled()) return;      // 酒馆助手接管中：让位，避免双份
@@ -500,8 +524,8 @@ function scan(settings) {
 }
 
 function bindObserver(settings) {
-    if (io || typeof IntersectionObserver === 'undefined') return;
-    io = new IntersectionObserver(entries => {
+    if (rt.io || typeof IntersectionObserver === 'undefined') return;
+    rt.io = new IntersectionObserver(entries => {
         const cfg = readSettings();
         for (const entry of entries) {
             const wrap = entry.target;
@@ -509,7 +533,7 @@ function bindObserver(settings) {
             if (!record) continue;
             record.visible = entry.isIntersecting;
             if (entry.isIntersecting) mount(record, cfg);
-            else if (cfg.lazy && mounted.length > cfg.maxLive) {
+            else if (cfg.lazy && rt.mounted.length > cfg.maxLive) {
                 // 视野外且超过上限 → 释放（保留高度）
                 const h = parseFloat(wrap.style.height) || record.height || 0;
                 if (h) record.height = h;
@@ -520,7 +544,7 @@ function bindObserver(settings) {
 }
 
 function findRecordBySource(source) {
-    for (const record of mounted) {
+    for (const record of rt.mounted) {
         if (record.iframe && record.iframe.contentWindow === source) return record;
     }
     return null;
@@ -561,7 +585,7 @@ function applyHeight(record, next) {
     const wrap = record.wrap;
     const iframe = record.iframe;
     const anchorChat = document.getElementById('chat');
-    const needCompensate = !getFeatures().overflowAnchor && anchorChat && !touching;
+    const needCompensate = !getFeatures().overflowAnchor && anchorChat && !rt.touching;
     let before = null;
     if (needCompensate) {
         const rect = wrap.getBoundingClientRect();
@@ -579,14 +603,13 @@ function applyHeight(record, next) {
     }
 }
 
-let touching = false;
 
 function bindTouchState() {
     if (bindTouchState.bound) return;
     bindTouchState.bound = true;
-    document.addEventListener('touchstart', () => { touching = true; deactivateAllCards(); }, { passive: true });
-    document.addEventListener('touchend', () => { setTimeout(() => { touching = false; }, 60); }, { passive: true });
-    document.addEventListener('touchcancel', () => { touching = false; }, { passive: true });
+    document.addEventListener('touchstart', () => { rt.touching = true; deactivateAllCards(); }, { passive: true });
+    document.addEventListener('touchend', () => { setTimeout(() => { rt.touching = false; }, 60); }, { passive: true });
+    document.addEventListener('touchcancel', () => { rt.touching = false; }, { passive: true });
 }
 
 /**
@@ -603,7 +626,7 @@ function activateCard(record) {
 }
 
 function deactivateAllCards(except) {
-    for (const record of mounted) {
+    for (const record of rt.mounted) {
         if (record === except) continue;
         if (record.wrap.classList.contains('stmd-render-active')) {
             record.wrap.classList.remove('stmd-render-active');
@@ -671,8 +694,6 @@ function handleRenderEvent(messageId) {
     requestScan({ all: messageId == null, messageId });
 }
 
-let hljsPatched = false;
-let hljsOriginal = null;
 
 /**
  * 前端卡的代码块反正要被换成界面，hljs 高亮是纯浪费。
@@ -680,10 +701,10 @@ let hljsOriginal = null;
  * 所以判据用「这段 pre 的文本里有没有 <body>/<html>/<head>」。
  */
 function patchHljs() {
-    if (hljsPatched) return;
+    if (rt.hljsPatched) return;
     const hljs = window.hljs;
     if (!hljs || typeof hljs.highlightElement !== 'function') return;
-    hljsOriginal = hljs.highlightElement;
+    rt.hljsOriginal = hljs.highlightElement;
     hljs.highlightElement = function (element, ...rest) {
         try {
             let el = element;
@@ -693,23 +714,22 @@ function patchHljs() {
                 if (isFrontendText(el.textContent || '')) return;
             }
         } catch (e) { /* ignore */ }
-        return hljsOriginal.call(this, element, ...rest);
+        return rt.hljsOriginal.call(this, element, ...rest);
     };
-    hljsPatched = true;
+    rt.hljsPatched = true;
 }
 
 function unpatchHljs() {
-    if (!hljsPatched || !hljsOriginal) return;
+    if (!rt.hljsPatched || !rt.hljsOriginal) return;
     const hljs = window.hljs;
     if (hljs && typeof hljs.highlightElement === 'function') {
-        hljs.highlightElement = hljsOriginal;
+        hljs.highlightElement = rt.hljsOriginal;
     }
-    hljsOriginal = null;
-    hljsPatched = false;
+    rt.hljsOriginal = null;
+    rt.hljsPatched = false;
 }
 
 // 生成期标志：中途 abort / 报错 / 切聊天时可能收不到结束事件，所以还给一个兜底复位
-let generatingTimer = null;
 
 /* ============ 流式渲染：接管整条消息 + 按块切段（卡在中间） ============
  * 为什么要接管正文：酒馆流式时每来一段就 `messageTextDom.innerHTML = 格式化(全文)`（public/script.js:3728），
@@ -717,16 +737,9 @@ let generatingTimer = null;
  * 就是因为它隐藏 .mes_text、自己按「文字段 / 前端块」切段渲染（见其 Streaming.vue / StreamingOne.vue）。
  * 这里用原生 JS 复刻：只在消息里真的出现前端块之后才接管，生成结束立刻交还，降低风险。
  */
-const streamViews = new Map();      // mesid -> { host, mesText, gaps, cards }
-let streamObserver = null;
-let streamScanRaf = 0;
-let streamScanTimer = 0;
-let lastStreamScanTs = 0;
-let lastStreamScanSig = '';   // 上一次扫描的内容签名：内容没变就不再拆段/重写 DOM
 // 酒馆流式期间会把 chat[mesid].mes 的 fence 自动补全（public/script.js:3667），
 // 所以那份文本永远看起来「已闭合」。STREAM_TOKEN_RECEIVED 在平衡之前发出（:3895 早于 :3896），
 // 事件里的 text 才是原始未平衡文本 —— 闭合判定必须用它，否则生长中的卡会被当成已闭合、每段重建。
-let streamRawText = '';
 
 function createStreamCard(index, code) {
     const wrap = document.createElement('div');
@@ -754,11 +767,11 @@ function createStreamCard(index, code) {
     });
     wrap.appendChild(srcBtn);
     states.set(wrap, record);
-    allRecords.add(record);
+    rt.allRecords.add(record);
     wrap.style.height = initialHeightFor(record) + 'px';
     doMount(record, readSettings());
     // 流式卡也要进 IntersectionObserver：滚远之后才轮到 maxLive 释放它
-    if (io) io.observe(wrap);
+    if (rt.io) rt.io.observe(wrap);
     return { wrap, record, hash: record.hash, index };
 }
 
@@ -767,10 +780,10 @@ function destroyStreamCard(card) {
     if (card.record) {
         if (card.record.iframe) { try { card.record.iframe.remove(); } catch (e) { /* ignore */ } }
         card.record.iframe = null;
-        if (io && card.record.wrap) { try { io.unobserve(card.record.wrap); } catch (e) { /* ignore */ } }
-        allRecords.delete(card.record);
-        const i = mounted.indexOf(card.record);
-        if (i >= 0) mounted.splice(i, 1);
+        if (rt.io && card.record.wrap) { try { rt.io.unobserve(card.record.wrap); } catch (e) { /* ignore */ } }
+        rt.allRecords.delete(card.record);
+        const i = rt.mounted.indexOf(card.record);
+        if (i >= 0) rt.mounted.splice(i, 1);
     }
     try { card.wrap.remove(); } catch (e) { /* ignore */ }
 }
@@ -784,8 +797,8 @@ function updateStreamCard(card, code) {
     record.hash = hash;
     record.height = 0;
     if (record.iframe) { try { record.iframe.remove(); } catch (e) { /* ignore */ } record.iframe = null; }
-    const i = mounted.indexOf(record);
-    if (i >= 0) mounted.splice(i, 1);
+    const i = rt.mounted.indexOf(record);
+    if (i >= 0) rt.mounted.splice(i, 1);
     card.wrap.style.height = initialHeightFor(record) + 'px';
     doMount(record, readSettings());
 }
@@ -837,21 +850,21 @@ function createStreamView(mes, mesid) {
     mesText.after(host);
     mesText.classList.add('stmd-mes-hidden');
     const view = { mesid, mes, mesText, host, gaps: [], cards: [] };
-    streamViews.set(mesid, view);
+    rt.streamViews.set(mesid, view);
     return view;
 }
 
 function destroyStreamView(mesid) {
-    const view = streamViews.get(mesid);
+    const view = rt.streamViews.get(mesid);
     if (!view) return;
     view.cards.slice().forEach(destroyStreamCard);
     try { view.host.remove(); } catch (e) { /* ignore */ }
     try { view.mesText.classList.remove('stmd-mes-hidden'); } catch (e) { /* ignore */ }
-    streamViews.delete(mesid);
+    rt.streamViews.delete(mesid);
 }
 
 function destroyAllStreamViews() {
-    for (const mesid of [...streamViews.keys()]) destroyStreamView(mesid);
+    for (const mesid of [...rt.streamViews.keys()]) destroyStreamView(mesid);
 }
 
 /** 流式增量扫描：只处理最后一条消息。allowOpenLastCard = 收尾时未闭合的最后一块也渲染。 */
@@ -869,7 +882,7 @@ function streamScan(allowOpenLastCard = false) {
 
     // 编辑态：酒馆把 textarea 放进 mes_text，这时显示原生正文、藏起我们的宿主
     const editing = !!mesText.querySelector('#curEditTextarea');
-    const existing = streamViews.get(mesid);
+    const existing = rt.streamViews.get(mesid);
     if (editing) {
         mesText.classList.remove('stmd-mes-hidden');
         if (existing) existing.host.classList.add('stmd-stream-hidden');
@@ -879,18 +892,18 @@ function streamScan(allowOpenLastCard = false) {
     let closedBlockCount;
     if (allowOpenLastCard) {
         closedBlockCount = Infinity;
-    } else if (streamRawText) {
+    } else if (rt.streamRawText) {
         // 用未平衡的原始流式文本数围栏：酒馆会把 chat.mes 的 fence 补全，那份不可信
-        closedBlockCount = Math.floor(countFences(streamRawText) / 2);
+        closedBlockCount = Math.floor(countFences(rt.streamRawText) / 2);
     } else {
         // 拿不到原始文本：保守处理，DOM 里最后一个 pre 一律当「还在写」
         closedBlockCount = Math.max(0, mesText.querySelectorAll('pre').length - 1);
     }
 
     // 内容没变就别扫：我们自己写 DOM 也会触发观察器，这里把「自己触发的空跑」挡掉
-    const scanSig = `${mesid}:${allowOpenLastCard ? 'final' : hashOf(streamRawText)}:${mesText.childNodes.length}:${closedBlockCount}`;
-    if (!allowOpenLastCard && existing && scanSig === lastStreamScanSig) return;
-    lastStreamScanSig = scanSig;
+    const scanSig = `${mesid}:${allowOpenLastCard ? 'final' : hashOf(rt.streamRawText)}:${mesText.childNodes.length}:${closedBlockCount}`;
+    if (!allowOpenLastCard && existing && scanSig === rt.lastStreamScanSig) return;
+    rt.lastStreamScanSig = scanSig;
 
     const segs = splitMessage(mesText, closedBlockCount);
     if (!segs.some(s => s.type === 'card')) return;       // 还没卡：不接管，让酒馆原生渲染
@@ -901,15 +914,15 @@ function streamScan(allowOpenLastCard = false) {
 }
 
 function scheduleStreamScan() {
-    if (streamScanRaf || streamScanTimer) return;
+    if (rt.streamScanRaf || rt.streamScanTimer) return;
     if (document.hidden) return;   // 切后台时 rAF 本来就被节流，别再排队
-    const delay = Math.max(0, 90 - (performance.now() - lastStreamScanTs));
-    streamScanTimer = setTimeout(() => {
-        streamScanTimer = 0;
-        streamScanRaf = requestAnimationFrame(() => {
-            streamScanRaf = 0;
-            if (!isGenerating) return;
-            lastStreamScanTs = performance.now();
+    const delay = Math.max(0, 90 - (performance.now() - rt.lastStreamScanTs));
+    rt.streamScanTimer = setTimeout(() => {
+        rt.streamScanTimer = 0;
+        rt.streamScanRaf = requestAnimationFrame(() => {
+            rt.streamScanRaf = 0;
+            if (!rt.isGenerating) return;
+            rt.lastStreamScanTs = performance.now();
             streamScan(false);
         });
     }, delay);
@@ -917,44 +930,58 @@ function scheduleStreamScan() {
 
 function startStreamWatch() {
     streamScan(false);
-    if (streamObserver || typeof MutationObserver === 'undefined') return;
+    if (rt.streamObserver || typeof MutationObserver === 'undefined') return;
     const chat = document.getElementById('chat');
     if (!chat) return;
-    streamObserver = new MutationObserver(() => scheduleStreamScan());
-    streamObserver.observe(chat, { childList: true, subtree: true, characterData: true });
+    rt.streamObserver = new MutationObserver(() => scheduleStreamScan());
+    rt.streamObserver.observe(chat, { childList: true, subtree: true, characterData: true });
 }
 
 function stopStreamWatch() {
-    if (streamObserver) { streamObserver.disconnect(); streamObserver = null; }
-    if (streamScanRaf) { cancelAnimationFrame(streamScanRaf); streamScanRaf = 0; }
-    if (streamScanTimer) { clearTimeout(streamScanTimer); streamScanTimer = 0; }
+    if (rt.streamObserver) { rt.streamObserver.disconnect(); rt.streamObserver = null; }
+    if (rt.streamScanRaf) { cancelAnimationFrame(rt.streamScanRaf); rt.streamScanRaf = 0; }
+    if (rt.streamScanTimer) { clearTimeout(rt.streamScanTimer); rt.streamScanTimer = 0; }
+}
+
+/**
+ * 流式状态的唯一复位入口：切聊天、关闭渲染器都走这里。
+ * 以前这些复位散在事件分支里，漏清一个就是一类 bug（「切聊天后最后一楼被当流式」
+ * 就是 isGenerating/streamRawText 没一起清）。
+ */
+function resetStreamRuntime() {
+    if (rt.generatingTimer) { clearTimeout(rt.generatingTimer); rt.generatingTimer = null; }
+    stopStreamWatch();
+    rt.isGenerating = false;
+    rt.streamRawText = '';
+    rt.lastStreamScanSig = '';
+    rt.lastStreamScanTs = 0;
 }
 
 /**
  * 流式看门狗：按「多久没有新 token」计时，不是按「从开始算起多久」。
  * 以前是总时长 30s：思考型模型写超 30 秒，就会在到点那一刻被判定「没在生成」，
- * 之后 token 继续来却不再扫描，结束事件又因 isGenerating 已为 false 早退 → 正文永久停在 30 秒处。
+ * 之后 token 继续来却不再扫描，结束事件又因 rt.isGenerating 已为 false 早退 → 正文永久停在 30 秒处。
  */
 function armGeneratingWatchdog() {
-    if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
-    if (!isGenerating) return;
-    generatingTimer = setTimeout(() => {
-        generatingTimer = null;
-        if (!isGenerating) return;
+    if (rt.generatingTimer) { clearTimeout(rt.generatingTimer); rt.generatingTimer = null; }
+    if (!rt.isGenerating) return;
+    rt.generatingTimer = setTimeout(() => {
+        rt.generatingTimer = null;
+        if (!rt.isGenerating) return;
         // 真的空了 30 秒：先把已有的铺上去，但不彻底放弃——下一个 token 到达时会自愈回生成态。
         try { streamScan(true); } catch (e) { /* ignore */ }
-        isGenerating = false;
+        rt.isGenerating = false;
         stopStreamWatch();
         requestScan({ all: true });
     }, 30000);
 }
 
 function setGenerating(value) {
-    isGenerating = value;
-    if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
+    rt.isGenerating = value;
+    if (rt.generatingTimer) { clearTimeout(rt.generatingTimer); rt.generatingTimer = null; }
     if (value) {
-        streamRawText = '';
-        lastStreamScanSig = '';   // 新一轮生成：清掉上一轮的签名
+        rt.streamRawText = '';
+        rt.lastStreamScanSig = '';   // 新一轮生成：清掉上一轮的签名
         startStreamWatch();
         armGeneratingWatchdog();
         return;
@@ -968,7 +995,7 @@ function setGenerating(value) {
 }
 
 function bindEvents() {
-    if (!observerBound && window.SillyTavern && window.SillyTavern.getContext) {
+    if (!rt.observerBound && window.SillyTavern && window.SillyTavern.getContext) {
         const ctx = window.SillyTavern.getContext();
         const src = ctx.eventSource;
         const types = ctx.eventTypes || ctx.event_types || {};
@@ -987,10 +1014,7 @@ function bindEvents() {
                             // 只做复位，不借 setGenerating(false) 当复位用：它会跑 streamScan(true)，
                             // 在新聊的最后一条上凭空建一个流式视图（隐藏原生正文、又没有源码入口）。
                             destroyAllStreamViews();
-                            isGenerating = false;
-                            if (generatingTimer) { clearTimeout(generatingTimer); generatingTimer = null; }
-                            streamRawText = '';
-                            stopStreamWatch();
+                            resetStreamRuntime();
                             pruneRecords();
                         }
                         if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED' || key === 'MESSAGE_EDITED') {
@@ -1004,8 +1028,8 @@ function bindEvents() {
             // 流式期间每来一段就尝试增量渲染已闭合的块
             try { src.on(types.STREAM_TOKEN_RECEIVED || 'stream_token_received', (text) => {
                 // 看门狗误判过（生成还没结束）时靠下一个 token 自愈，否则这条消息会停在半截
-                if (!isGenerating) setGenerating(true);   // 注意：它会清空 streamRawText
-                if (typeof text === 'string') streamRawText = text;
+                if (!rt.isGenerating) setGenerating(true);   // 注意：它会清空 rt.streamRawText
+                if (typeof text === 'string') rt.streamRawText = text;
                 armGeneratingWatchdog();
                 scheduleStreamScan();
             }); } catch (e) { /* ignore */ }
@@ -1013,20 +1037,20 @@ function bindEvents() {
             try {
                 src.on(types.GENERATION_STARTED || 'generation_started', () => setGenerating(true));
                 const done = () => {
-                    // 看门狗可能已把 isGenerating 置回 false；只要还有流式视图，收尾就得跑，
+                    // 看门狗可能已把 rt.isGenerating 置回 false；只要还有流式视图，收尾就得跑，
                     // 否则最后一块没闭合的卡会永远停在那儿。
-                    if (!isGenerating && streamViews.size === 0) return;
+                    if (!rt.isGenerating && rt.streamViews.size === 0) return;
                     setGenerating(false);
                 };
                 src.on(types.GENERATION_ENDED || 'generation_ended', done);
                 src.on(types.GENERATION_STOPPED || 'generation_stopped', done);
             } catch (e) { /* ignore */ }
-            observerBound = true;
+            rt.observerBound = true;
         }
     }
-    if (!messageHandlerBound) {
+    if (!rt.messageHandlerBound) {
         window.addEventListener('message', handleCardMessage);
-        messageHandlerBound = true;
+        rt.messageHandlerBound = true;
     }
     bindTouchState();
     bindCardInteraction();
@@ -1042,12 +1066,12 @@ export const RendererModule = {
     debugState() {
         return {
             enabled: readSettings().enabled,
-            generating: isGenerating,
-            rawLength: streamRawText.length,
-            views: [...streamViews.keys()],
-            records: allRecords.size,
-            mounted: mounted.length,
-            lastSig: lastStreamScanSig,
+            generating: rt.isGenerating,
+            rawLength: rt.streamRawText.length,
+            views: [...rt.streamViews.keys()],
+            records: rt.allRecords.size,
+            mounted: rt.mounted.length,
+            lastSig: rt.lastStreamScanSig,
             hidden: document.hidden,
         };
     },
@@ -1086,12 +1110,12 @@ export const RendererModule = {
     },
 
     destroy() {
-        stopStreamWatch();
+        resetStreamRuntime();
         destroyAllStreamViews();
-        mounted.slice().forEach(unmount);
-        mounted = [];
-        allRecords.clear();
-        if (io) { io.disconnect(); io = null; }
+        rt.mounted.slice().forEach(unmount);
+        rt.mounted = [];
+        rt.allRecords.clear();
+        if (rt.io) { rt.io.disconnect(); rt.io = null; }
         unpatchHljs();
         removePlatformProfile();
         document.querySelectorAll('.stmd-render').forEach(wrap => {
@@ -1108,10 +1132,10 @@ export const RendererModule = {
     /** 诊断用：看记录/挂载/包裹数量（排查泄漏） */
     debugStats() {
         return {
-            records: allRecords.size,
-            mounted: mounted.length,
+            records: rt.allRecords.size,
+            mounted: rt.mounted.length,
             wrappers: document.querySelectorAll('.stmd-render').length,
-            observer: io ? 'on' : 'off',
+            observer: rt.io ? 'on' : 'off',
         };
     },
 
