@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.9.3：流式渲染改成「块封口即渲染」——AI 边写，代码块一收口就渲染成界面，已渲染的卡后续不再重建（卡在消息末尾的独立区域，酒馆重写正文不会波及）。"
+    "message": "版本 1.9.4：流式期间卡片回到原来的位置——不再堆到消息末尾。做法与酒馆助手一致：流式时接管正文渲染，把消息按「文字段 / 已闭合的卡」切段，卡夹在原位；生成结束把正文交还酒馆。已渲染的卡在后续片段里不会重建。"
   }
 }

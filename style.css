@@ -972,12 +972,11 @@ html body #misc_beautify_settings .stmd-dirty * { color: #172422 !important; }
 .stmd-render-src-open::after { display: none; }
 
 
-/* ===== 流式增量渲染 =====
-   卡片渲染到 .mes_text 的兄弟节点里（酒馆流式重写只动 .mes_text 内部，不会波及这里） */
-.stmd-stream-host {
-    display: block;
-    margin-top: 6px;
-}
-.stmd-stream-host > .stmd-render {
-    margin: 4px 0;
-}
+/* ===== 流式增量渲染：接管正文、按块切段，卡保持在原来的位置 ===== */
+.stmd-mes-hidden { display: none !important; }
+.stmd-stream-view { display: block; }
+.stmd-stream-hidden { display: none !important; }
+.stmd-stream-gap { display: block; }
+.stmd-stream-view > .stmd-render { margin: 4px 0; }
+/* 流式期间卡里的按钮还没法安全点（正文每段在变），视觉上给一点点提示即可，不额外加装饰 */
+

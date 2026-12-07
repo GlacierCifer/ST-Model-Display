@@ -384,7 +384,7 @@ function renderPre(pre, settings, chatLength) {
     if (isGenerating && mesIdOf(pre) === chatLength - 1) return;
     // 这条消息已经有流式宿主在管卡，就别再就地渲染一份
     const mes = pre.closest('.mes');
-    if (mes && mes.querySelector(':scope > .stmd-stream-host')) return;
+    if (mes && mes.querySelector('.stmd-stream-view')) return;
 
     const code = (pre.querySelector('code') || pre).textContent || '';
     const hash = hashOf(code);
@@ -679,100 +679,148 @@ function unpatchHljs() {
 // 生成期标志：中途 abort / 报错 / 切聊天时可能收不到结束事件，所以还给一个兜底复位
 let generatingTimer = null;
 
-/* ============ 流式渲染（按「已闭合的代码块」增量渲染）============
- * 为什么不能就地（.mes_text 里）渲染：酒馆流式时每来一段就 `messageTextDom.innerHTML = 格式化(全文)`
- * （public/script.js:3728），.mes_text 里的 iframe 每段都会被连根拔掉重建。
- * 所以流式期间把已闭合的块渲染到 .mes_text 的**兄弟节点**里（酒馆重写只动 .mes_text 内部），
- * 判定「闭合」用原始消息里的 ``` 围栏配对——块一封口就能渲染，且渲染后不再重建。
+/* ============ 流式渲染：接管整条消息 + 按块切段（卡在中间） ============
+ * 为什么要接管正文：酒馆流式时每来一段就 `messageTextDom.innerHTML = 格式化(全文)`（public/script.js:3728），
+ * 写在 .mes_text 里的 iframe 每段都会被连根拔掉重建。酒馆助手之所以能把卡放在中间，
+ * 就是因为它隐藏 .mes_text、自己按「文字段 / 前端块」切段渲染（见其 Streaming.vue / StreamingOne.vue）。
+ * 这里用原生 JS 复刻：只在消息里真的出现前端块之后才接管，生成结束立刻交还，降低风险。
  */
-const streamCards = new Map();      // `${mesid}:${blockIndex}` -> { hash, wrap, record }
+const streamViews = new Map();      // mesid -> { host, mesText, gaps, cards }
 let streamObserver = null;
 let streamScanRaf = 0;
 
-/** 数原始文本里以 ``` 开头的行（围栏）。配成一对 = 一个已闭合的块。 */
+/** 数原始文本里以 ``` 开头的行（围栏），用于判断最后一个块是否还没闭合。 */
 function countFences(raw) {
     const m = String(raw || '').match(/^[ \t]*```/gm);
     return m ? m.length : 0;
 }
 
-function ensureStreamHost(mes, mesid) {
-    let host = mes.querySelector(':scope > .stmd-stream-host');
-    if (!host) {
-        host = document.createElement('div');
-        host.className = 'stmd-stream-host';
-        host.dataset.mesid = String(mesid);
-        mes.appendChild(host);
-    }
-    return host;
-}
-
-/** 清掉某条消息的流式卡（消息被编辑/重渲/删掉时用），之后交回归内渲染 */
-function clearStreamHost(mesid) {
-    for (const key of [...streamCards.keys()]) {
-        if (!key.startsWith(mesid + ':')) continue;
-        const entry = streamCards.get(key);
-        if (entry) {
-            if (entry.record) {
-                if (entry.record.iframe) { try { entry.record.iframe.remove(); } catch (e) { /* ignore */ } }
-                allRecords.delete(entry.record);
-                const idx = mounted.indexOf(entry.record);
-                if (idx >= 0) mounted.splice(idx, 1);
-            }
-            try { entry.wrap.remove(); } catch (e) { /* ignore */ }
+/** 把 .mes_text 当前 DOM 拆成「文字段 / 前端卡」；最后一个未闭合的块继续当文字显示。 */
+function splitMessage(mesText, closedBlockCount) {
+    const segs = [];
+    let buf = [];
+    let preIndex = 0;
+    const flush = () => {
+        if (!buf.length) return;
+        const tmp = document.createElement('div');
+        tmp.append(...buf);
+        segs.push({ type: 'text', html: tmp.innerHTML });
+        buf = [];
+    };
+    for (const node of [...mesText.childNodes]) {
+        const el = node.nodeType === 1 ? node : null;
+        const isPre = !!el && el.tagName === 'PRE';
+        const thisIndex = isPre ? preIndex++ : -1;
+        // 只有「已闭合」的前端块才当卡；还没闭合的那块继续当文字（显示代码）
+        const isCard = isPre && isFrontendPre(el) && thisIndex < closedBlockCount;
+        if (isCard) {
+            flush();
+            segs.push({ type: 'card', code: (el.querySelector('code') || el).textContent || '' });
+        } else {
+            buf.push(node.cloneNode(true));
         }
-        streamCards.delete(key);
     }
-    document.querySelectorAll(`.stmd-stream-host[data-mesid="${mesid}"]`).forEach(host => {
-        if (!host.children.length) host.remove();
-    });
+    flush();
+    return segs;
 }
 
-function clearAllStreamHosts() {
-    for (const key of [...streamCards.keys()]) {
-        const mesid = key.split(':')[0];
-        clearStreamHost(mesid);
-    }
-    document.querySelectorAll('.stmd-stream-host').forEach(h => h.remove());
-}
-
-/** 把一张「已闭合」的卡渲染到流式宿主里（同 hash 不重建） */
-function renderStreamCard(mes, mesid, blockIndex, pre) {
-    const code = (pre.querySelector('code') || pre).textContent || '';
-    const hash = hashOf(code);
-    const key = `${mesid}:${blockIndex}`;
-    const existing = streamCards.get(key);
-    if (existing && existing.hash === hash && existing.wrap.isConnected) return;
-
-    if (existing) {
-        if (existing.record?.iframe) { try { existing.record.iframe.remove(); } catch (e) { /* ignore */ } }
-        if (existing.record) {
-            allRecords.delete(existing.record);
-            const i = mounted.indexOf(existing.record);
-            if (i >= 0) mounted.splice(i, 1);
-        }
-        try { existing.wrap.remove(); } catch (e) { /* ignore */ }
-        streamCards.delete(key);
-    }
-
-    const host = ensureStreamHost(mes, mesid);
+function createStreamCard(index, code) {
     const wrap = document.createElement('div');
     wrap.className = 'stmd-render stmd-stream-card' + (isTouchFirst() ? ' stmd-touch' : '');
-    wrap.style.height = DEFAULTS.placeholderHeight + 'px';
-    host.appendChild(wrap);
-
-    const record = { wrap, pre: null, code, hash, iframe: null, height: 0, visible: true };
+    const record = { wrap, pre: null, code, hash: hashOf(code), iframe: null, height: 0, visible: true };
     states.set(wrap, record);
     allRecords.add(record);
     wrap.style.height = initialHeightFor(record) + 'px';
     doMount(record, readSettings());
-    streamCards.set(key, { hash, wrap, record });
+    return { wrap, record, hash: record.hash, index };
 }
 
-/**
- * 流式增量扫描：只处理最后一条消息，只渲染已闭合的块。
- * force = 生成结束时把所有前端块都当成闭合（模型被截断、没写收官围栏的情况）。
- */
-function streamScan(force = false) {
+function destroyStreamCard(card) {
+    if (!card) return;
+    if (card.record) {
+        if (card.record.iframe) { try { card.record.iframe.remove(); } catch (e) { /* ignore */ } }
+        card.record.iframe = null;
+        allRecords.delete(card.record);
+        const i = mounted.indexOf(card.record);
+        if (i >= 0) mounted.splice(i, 1);
+    }
+    try { card.wrap.remove(); } catch (e) { /* ignore */ }
+}
+
+function updateStreamCard(card, code) {
+    const hash = hashOf(code);
+    if (card.hash === hash) return;
+    card.hash = hash;
+    const record = card.record;
+    record.code = code;
+    record.hash = hash;
+    record.height = 0;
+    if (record.iframe) { try { record.iframe.remove(); } catch (e) { /* ignore */ } record.iframe = null; }
+    const i = mounted.indexOf(record);
+    if (i >= 0) mounted.splice(i, 1);
+    card.wrap.style.height = initialHeightFor(record) + 'px';
+    doMount(record, readSettings());
+}
+
+/** 铺切段结果：已有节点原地复用，不重排 → 已渲染的卡不会重载 */
+function applyStreamSegments(view, segs) {
+    let ti = 0;
+    let ci = 0;
+    for (const seg of segs) {
+        if (seg.type === 'text') {
+            let gap = view.gaps[ti];
+            if (!gap) {
+                gap = document.createElement('div');
+                gap.className = 'stmd-stream-gap';
+                view.host.appendChild(gap);
+                view.gaps[ti] = gap;
+            }
+            if (gap.innerHTML !== seg.html) gap.innerHTML = seg.html;
+            ti++;
+        } else {
+            let card = view.cards[ci];
+            if (!card) {
+                card = createStreamCard(ci, seg.code);
+                view.host.appendChild(card.wrap);
+                view.cards[ci] = card;
+            } else {
+                updateStreamCard(card, seg.code);
+            }
+            ci++;
+        }
+    }
+    while (view.gaps.length > ti) { view.gaps.pop()?.remove(); }
+    while (view.cards.length > ci) { destroyStreamCard(view.cards.pop()); }
+}
+
+function createStreamView(mes, mesid) {
+    const mesText = mes.querySelector('.mes_text');
+    if (!mesText) return null;
+    const host = document.createElement('div');
+    host.className = 'stmd-stream-view';
+    host.dataset.mesid = String(mesid);
+    mesText.after(host);
+    mesText.classList.add('stmd-mes-hidden');
+    const view = { mesid, mes, mesText, host, gaps: [], cards: [] };
+    streamViews.set(mesid, view);
+    return view;
+}
+
+function destroyStreamView(mesid) {
+    const view = streamViews.get(mesid);
+    if (!view) return;
+    view.cards.slice().forEach(destroyStreamCard);
+    try { view.host.remove(); } catch (e) { /* ignore */ }
+    try { view.mesText.classList.remove('stmd-mes-hidden'); } catch (e) { /* ignore */ }
+    streamViews.delete(mesid);
+}
+
+function destroyAllStreamViews() {
+    for (const mesid of [...streamViews.keys()]) destroyStreamView(mesid);
+}
+
+/** 流式增量扫描：只处理最后一条消息。allowOpenLastCard = 收尾时未闭合的最后一块也渲染。 */
+function streamScan(allowOpenLastCard = false) {
     const cfg = readSettings();
     if (!cfg.enabled) return;
     const ctx = window.SillyTavern?.getContext?.();
@@ -781,18 +829,26 @@ function streamScan(force = false) {
     if (mesid < 0) return;
     const mes = document.querySelector(`#chat > .mes[mesid="${mesid}"]`);
     if (!mes) return;
+    const mesText = mes.querySelector('.mes_text');
+    if (!mesText) return;
+
+    // 编辑态：酒馆把 textarea 放进 mes_text，这时显示原生正文、藏起我们的宿主
+    const editing = !!mesText.querySelector('#curEditTextarea');
+    const existing = streamViews.get(mesid);
+    if (editing) {
+        mesText.classList.remove('stmd-mes-hidden');
+        if (existing) existing.host.classList.add('stmd-stream-hidden');
+        return;
+    }
 
     const raw = String(chatArr[mesid]?.mes || '');
-    const complete = force ? Infinity : Math.floor(countFences(raw) / 2);
-    if (!force && complete <= 0) return;
-
-    const pres = [...mes.querySelectorAll('.mes_text pre')];
-    pres.forEach((pre, index) => {
-        if (index >= complete) return;              // 还没封口：继续显示代码
-        if (!isFrontendPre(pre)) return;
-        pre.style.display = 'none';                 // 已封口：藏起代码块
-        try { renderStreamCard(mes, mesid, index, pre); } catch (e) { console.warn('[苹果专研渲染] 流式卡渲染失败:', e); }
-    });
+    const closedBlockCount = allowOpenLastCard ? Infinity : Math.floor(countFences(raw) / 2);
+    const segs = splitMessage(mesText, closedBlockCount);
+    if (!segs.some(s => s.type === 'card')) return;       // 还没卡：不接管，让酒馆原生渲染
+    const view = existing || createStreamView(mes, mesid);
+    if (!view) return;
+    view.host.classList.remove('stmd-stream-hidden');
+    applyStreamSegments(view, segs);
 }
 
 function scheduleStreamScan() {
@@ -809,7 +865,6 @@ function startStreamWatch() {
     if (streamObserver || typeof MutationObserver === 'undefined') return;
     const chat = document.getElementById('chat');
     if (!chat) return;
-    // 酒馆每段都会重写 .mes_text；只观察聊天区，且只在生成期间挂着，生成结束立刻断开
     streamObserver = new MutationObserver(() => scheduleStreamScan());
     streamObserver.observe(chat, { childList: true, subtree: true, characterData: true });
 }
@@ -832,9 +887,10 @@ function setGenerating(value) {
         }, 30000);
         return;
     }
-    // 结束：把最后一条里剩下的前端块也渲染掉（模型可能没写收官围栏），再全量扫一遍其它消息
+    // 结束：最后一块也铺一遍（模型可能没写收官围栏），然后把正文交还酒馆、交回归内渲染
     stopStreamWatch();
     try { streamScan(true); } catch (e) { /* ignore */ }
+    destroyAllStreamViews();
     requestScan({ all: true });
 }
 
@@ -855,13 +911,13 @@ function bindEvents() {
                 try {
                     src.on(name, (arg) => {
                         if (key === 'CHAT_CHANGED') {
-                            clearAllStreamHosts();
+                            destroyAllStreamViews();
                             setGenerating(false);
                             pruneRecords();
                         }
                         if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED') {
                             // 内容被改写：这条消息上的流式卡作废，交回归内渲染重新算
-                            if (Number.isFinite(Number(arg))) clearStreamHost(Number(arg));
+                            if (Number.isFinite(Number(arg))) destroyStreamView(Number(arg));
                         }
                         handleRenderEvent(full ? null : arg);
                     });
@@ -931,7 +987,7 @@ export const RendererModule = {
 
     destroy() {
         stopStreamWatch();
-        clearAllStreamHosts();
+        destroyAllStreamViews();
         mounted.slice().forEach(unmount);
         mounted = [];
         allRecords.clear();
@@ -1187,6 +1243,8 @@ async function askConfirm(text) {
     window.__stmdLastPrompt = text;
     return window.confirm(text);
 }
+
+
 
 
 
