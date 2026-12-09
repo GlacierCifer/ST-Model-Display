@@ -13,7 +13,7 @@ import {
     event_types,
 } from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
-import { escapeHtml } from './util.js';
+import { escapeHtml, debug } from './util.js';
 
 // Turns the home screen's "recent chats" list into character folders:
 // one row per character (newest activity first), expanding into every chat of
@@ -98,6 +98,17 @@ export const RecentFoldersModule = {
         this.run();
     },
 
+    /** 关掉功能时真正解绑：两个观察器 + 待执行的合并定时器 */
+    stop() {
+        clearTimeout(this._timer);
+        this._timer = null;
+        this._observer?.disconnect();
+        this._observer = null;
+        this._listObserver?.disconnect();
+        this._listObserver = null;
+        this._observedList = null;
+        this._homePanel = null;
+    },
     /** Re-runs whenever the home screen is rebuilt by SillyTavern. */
     watch() {
         if (this._observer) return;
@@ -171,7 +182,7 @@ export const RecentFoldersModule = {
         if (!nodes.length) return;
         list.replaceChildren(...nodes);
         delete list.dataset.stmdBuilt;
-        console.log('[模块-主页文件夹] 已还原原生最近聊天列表');
+        debug('[模块-主页文件夹] 已还原原生最近聊天列表');
     },
 
     async run() {
@@ -1008,6 +1019,10 @@ export const RecentFoldersModule = {
     },
 
     bindSettingsEvents() {
+
+        if (this._settingsBound) return;
+
+        this._settingsBound = true;
         $('#stmd_folders_max').off('change.stmdFolders').on('change.stmdFolders', (e) => {
             const value = parseInt(String($(e.currentTarget).val()), 10);
             this.getSettings().maxFolders = Number.isFinite(value) && value > 0 ? value : 3;

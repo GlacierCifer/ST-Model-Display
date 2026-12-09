@@ -528,6 +528,8 @@ export const PrivacyMaskModule = {
     },
 
     bindSettingsEvents() {
+        if (this._settingsBound) return;
+        this._settingsBound = true;
         $(document)
             .off('click.stmdMask')
             .on('click.stmdMask', '#stmd_mask_add_rule', () => {

@@ -1,4 +1,5 @@
 import * as script from '../../../../../script.js';
+import { debug } from './util.js';
 
 export const DetailsFoldModule = {
     name: 'details_fold',
@@ -32,20 +33,20 @@ export const DetailsFoldModule = {
 
     init() {
         if (this.initialized) {
-            console.log('[details_fold] 已经初始化，跳过重复初始化。');
+            debug('[details_fold] 已经初始化，跳过重复初始化。');
             return;
         }
 
         this.initialized = true;
         this.boundClickHandler = this.handleClick.bind(this);
 
-        console.log('[details_fold] 开始初始化。');
+        debug('[details_fold] 开始初始化。');
 
         this.observeDocument(document);
         this.observeIframes();
         this.bindAppEvents();
 
-        console.log('[details_fold] 初始化完成。', {
+        debug('[details_fold] 初始化完成。', {
             details: document.querySelectorAll('details').length,
             body: Boolean(document.body),
         });
@@ -103,7 +104,7 @@ export const DetailsFoldModule = {
         this.eventUnsubscribers = [];
         this.boundClickHandler = null;
 
-        console.log('[details_fold] 已清理。');
+        debug('[details_fold] 已清理。');
     },
 
     installStyles(doc) {
@@ -263,7 +264,7 @@ export const DetailsFoldModule = {
         // 处理初始化时已经存在的折叠框。
         this.scanDetailsIn(doc.body, doc);
 
-        console.log('[details_fold] 已开始观察文档。', {
+        debug('[details_fold] 已开始观察文档。', {
             details: doc.querySelectorAll('details').length,
             url: doc.location?.href || 'unknown',
         });

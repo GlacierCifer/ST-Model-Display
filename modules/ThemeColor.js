@@ -1,5 +1,6 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
+import { debug } from './util.js';
 
 /**
  * 壁纸取色（主题色 / 重点色）
@@ -50,7 +51,7 @@ export const ThemeColorModule = {
         if (settings.auto) {
             this.watch();
         }
-        console.log('[模块-壁纸取色] 初始化完成。');
+        debug('[模块-壁纸取色] 初始化完成。');
     },
 
     getSettings() {
@@ -209,7 +210,7 @@ export const ThemeColorModule = {
             const payload = { ...result, imageUrl: url, updatedAt: settings.updatedAt, reason };
             this.applyColors(payload);
             this.setStatus(`已取到色（${reason === 'manual' ? '手动' : '壁纸变化'}）`);
-            console.log('[模块-壁纸取色] 完成:', payload.accent, payload.dominant);
+            debug('[模块-壁纸取色] 完成:', payload.accent, payload.dominant);
             return payload;
         } catch (error) {
             // 跨域壁纸读不到像素是正常情况，不打断使用
@@ -444,6 +445,10 @@ export const ThemeColorModule = {
     },
 
     bindSettingsEvents() {
+
+        if (this._settingsBound) return;
+
+        this._settingsBound = true;
         $(document).on('change.miscBeautify', '#stmd_tc_enabled', (event) => {
             const settings = this.getSettings();
             settings.enabled = $(event.currentTarget).is(':checked');

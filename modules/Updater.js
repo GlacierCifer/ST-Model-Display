@@ -5,7 +5,7 @@
 // fails (usually because the folder has local edits), "clean reinstall" deletes
 // the folder and clones it again, which also throws away any accumulated junk.
 
-import { escapeHtml } from './util.js';
+import { escapeHtml, debug } from './util.js';
 
 const OWNER = 'GlacierCifer';
 const REPO = 'ST-Model-Display';
@@ -237,7 +237,7 @@ export const UpdaterModule = {
             if (toast && typeof toast.info === 'function') {
                 toast.info(text, '小美化集已更新', { timeOut: 8000, extendedTimeOut: 4000 });
             } else {
-                console.log('[小美化集]', text);
+                debug('', text);
             }
         } catch { /* 拿不到 manifest 就算了，不打扰 */ }
     },

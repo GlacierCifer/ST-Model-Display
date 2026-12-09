@@ -2,7 +2,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { ThemeColorModule } from './ThemeColor.js';
 import { showToast } from './Toast.js';
-import { escapeHtml } from './util.js';
+import { escapeHtml, debug } from './util.js';
 
 /**
  * 滚动条美化
@@ -116,7 +116,7 @@ export const ScrollbarModule = {
         this.refreshUi();
         window.STModelDisplay = window.STModelDisplay || {};
         window.STModelDisplay.scrollbar = this;   // 基准脚本/调试读取 _dbg 与内部状态（只读）
-        console.log('[模块-滚动条] 初始化完成，模式:', settings.mode);
+        debug('[模块-滚动条] 初始化完成，模式:', settings.mode);
     },
 
     /** 快照副本：永远不带 appliedSnapshot 本身，否则每点一次「应用」就套一层，设置文件会越滚越大 */
@@ -465,7 +465,64 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         this.refreshUi();
         const modeName = { fade: '系统', overlay: '自绘' }[settings.mode] || settings.mode;
         if (!silent) showToast(`滚动条已应用（${modeName}）`);
-        console.log('[模块-滚动条] 已注入样式，模式:', settings.mode);
+        debug('[模块-滚动条] 已注入样式，模式:', settings.mode);
+    },
+
+    /* ===== 「用壁纸重点色」：颜色这一项免点「应用」 =====
+       其余设置仍然要你确认；只有跟随主题色是例外——颜色是外部给的（壁纸取色），
+       面板里没有"待确认的新颜色"这回事，等一次点击没有意义。
+       注意只换颜色：不提交面板里其它还没应用的改动，也不动快照里的其它字段。 */
+    syncThemeColor() {
+        const applied = this._applied;
+        if (!applied || applied.colorSource !== 'theme') return false;
+        const settings = this.getSettings();
+        if (!settings.featureEnabled || !settings.enabled) return false;
+        const el = document.getElementById(this.STYLE_ID);
+        if (!el) return false;
+        el.textContent = this.buildCss(applied);
+        // 自绘模式的滑块颜色写在 shadow root 里那份 <style> 上，刷新文档样式带不到
+        const shadowStyle = this._shadowRoot?.querySelector?.('style');
+        if (shadowStyle) shadowStyle.textContent = this._shadowCss();
+        return true;
+    },
+
+    /** 切到「用壁纸重点色」：这一项立刻生效（先把已应用快照的色源改成 theme） */
+    commitThemeColorSource() {
+        const settings = this.getSettings();
+        if (!settings.featureEnabled) return false;
+        this._applied = this._snapshot(this._applied || settings);
+        this._applied.colorSource = 'theme';
+        // 同步持久化快照：否则刷新后色源还是旧值，用户会以为没生效
+        settings.appliedSnapshot = this._snapshot(this._applied);
+        settings.enabled = true;
+        this.saveSettings();
+        if (document.getElementById(this.STYLE_ID)) this.syncThemeColor();
+        else this.apply(true, this._applied);   // 还没注入过样式：按已应用快照补一次
+        return true;
+    },
+
+    /** 主题色模式下，透明度也算这一项的一部分：改了就生效（只搬当前模式那套透明度） */
+    syncThemeAlpha() {
+        const applied = this._applied;
+        if (!applied || applied.colorSource !== 'theme') return false;
+        const settings = this.getSettings();
+        if (!settings.featureEnabled || !settings.enabled) return false;
+        // fade 用 fadeAlpha、overlay 用 alpha，两套互不影响
+        if (applied.mode === 'fade') applied.fadeAlpha = settings.fadeAlpha;
+        else applied.alpha = settings.alpha;
+        settings.appliedSnapshot = this._snapshot(applied);
+        this.saveSettings();
+        this.syncThemeColor();
+        return true;
+    },
+
+    /** 拖动滑杆时每帧重写样式太重：按 80ms 合并一次 */
+    _syncThemeAlphaSoon() {
+        if (this._themeSyncTimer) clearTimeout(this._themeSyncTimer);
+        this._themeSyncTimer = setTimeout(() => {
+            this._themeSyncTimer = null;
+            this.syncThemeAlpha();
+        }, 80);
     },
 
     /** 功能总开关：关掉时立刻撤掉已注入的样式（不发提示） */
@@ -479,7 +536,7 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         }
         this.saveSettings();
         this.refreshUi();
-        console.log('[模块-滚动条] 总开关:', on ? '开' : '关');
+        debug('[模块-滚动条] 总开关:', on ? '开' : '关');
     },
 
     clear() {
@@ -492,7 +549,7 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         this.saveSettings();
         this.refreshUi();
         showToast('已清除，恢复原生滚动条');
-        console.log('[模块-滚动条] 已清除样式（恢复原生）');
+        debug('[模块-滚动条] 已清除样式（恢复原生）');
     },
 
     /* ===== 自绘模式引擎 =====
@@ -631,7 +688,7 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         };
         window.addEventListener('resize', this._resizeHandler, { passive: true });
         window.visualViewport?.addEventListener('resize', this._vvHandler, { passive: true });
-        console.log('[模块-滚动条] 自绘模式已启动');
+        debug('[模块-滚动条] 自绘模式已启动');
     },
 
     /** 预览框 / 输入框自己会滚，不能认领全局滚动条宿主 */
@@ -1865,6 +1922,8 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         `;
     },
     bindSettingsEvents() {
+        if (this._settingsBound) return;
+        this._settingsBound = true;
         // 「调试与自检」折叠：默认收起，普通设置里不出现排查项
         const advToggle = document.getElementById('stmd_sb_adv_toggle');
         if (advToggle && !advToggle.dataset.bound) {
@@ -1906,6 +1965,10 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             const src = document.querySelector('input[name="stmd_sb_color_source"]:checked');
             if (mode) s.mode = mode.value;
             if (src) s.colorSource = src.value;
+            // 色源切到「用壁纸重点色」：这一项免点应用（颜色本来就是外部给的）
+            if (event?.target?.name === 'stmd_sb_color_source' && src?.value === 'theme') {
+                this.commitThemeColorSource();
+            }
             const color = document.getElementById('stmd_sb_color')?.value;
             const alpha = document.getElementById('stmd_sb_alpha')?.value;
             const width = document.getElementById('stmd_sb_width')?.value;
@@ -1918,6 +1981,8 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
             if (alpha && event?.target?.id === 'stmd_sb_alpha') {
                 if (mode && mode.value === 'fade') s.fadeAlpha = Number(alpha);
                 else s.alpha = Number(alpha);
+                // 「用壁纸重点色」模式下透明度也免点应用（合并到下一拍再重写样式）
+                if (this._applied?.colorSource === 'theme') this._syncThemeAlphaSoon();
             }
             if (width) s.width = Number(width);
             if (radius) s.radius = Number(radius);
@@ -2106,8 +2171,12 @@ ${svgHasOwnColors ? '' : ':host(.stmd-shape-svg) .t > svg * { fill: currentColor
         $(document).on('click.miscBeautify', '#stmd_sb_apply', () => fireApply(false));
         $(document).on('click.miscBeautify', '#stmd_sb_clear', () => this.clear());
 
-        // 主题色变化只刷新预览，不动已注入的样式（要换色请重新点「应用」）
-        document.addEventListener('stmd:theme-color', () => this.refreshUi());
+        // 主题色变化：预览照旧刷新；「用壁纸重点色」模式下已注入的样式也一起跟着换，
+        // 不需要再点一次「应用」（自定义颜色仍然要确认后才生效）
+        document.addEventListener('stmd:theme-color', () => {
+            this.refreshUi();
+            this.syncThemeColor();
+        });
 
         this.refreshUi();
     },

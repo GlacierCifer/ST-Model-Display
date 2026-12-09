@@ -1,6 +1,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { loadWorldInfo, saveWorldInfo, createWorldInfoEntry } from '../../../../../scripts/world-info.js';
+import { debug } from './util.js';
 
 export const PlaceholderModule = {
     name: 'worldbook_placeholder',
@@ -51,7 +52,7 @@ export const PlaceholderModule = {
         }
         this.applyLogic();
         this.scheduleReapply(); // 主题自定义 CSS 常常比插件更晚注入，补几次重跑
-        console.log('[模块-输入框] 初始化成功。');
+        debug('[模块-输入框] 初始化成功。');
     },
 
     /**
@@ -484,6 +485,10 @@ export const PlaceholderModule = {
     },
 
     bindSettingsEvents() {
+
+        if (this._settingsBound) return;
+
+        this._settingsBound = true;
         $(document).on('change', 'input[name="placeholder_source_radio"]', e => {
             const selected = $(e.currentTarget).val();
             this.getSettings().placeholderSource = selected;
@@ -603,7 +608,7 @@ export const SloganInjectionModule = {
         script.eventSource.on(ev.MESSAGE_SWIPED, this.onMessageEvent.bind(this));
         script.eventSource.on(ev.MESSAGE_DELETED, this.onMessageEvent.bind(this));
         this.initialized = true;
-        console.log('[Slogan] 模块初始化完成。');
+        debug('[Slogan] 模块初始化完成。');
     },
 
     onPromptReady(eventData = {}) {

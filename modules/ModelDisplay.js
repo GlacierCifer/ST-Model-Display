@@ -1,6 +1,6 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
-import { escapeHtml } from './util.js';
+import { escapeHtml, debug } from './util.js';
 
 export const ModelDisplayModule = {
     name: 'model_display',
@@ -43,7 +43,7 @@ export const ModelDisplayModule = {
             this.bindChatEvents();
         }
         this.checkForUpdates();
-        console.log('[模块-模型显示] 初始化成功。');
+        debug('[模块-模型显示] 初始化成功。');
     },
     getSettings() {
         if (!extension_settings[this.name]) {
@@ -189,6 +189,8 @@ export const ModelDisplayModule = {
         </div>`;
     },
     bindSettingsEvents() {
+        if (this._settingsBound) return;
+        this._settingsBound = true;
         const settings = this.getSettings();
         $(document).on('input', '#model_display_font_size', (e) => {
             settings.fontSize = $(e.currentTarget).val();

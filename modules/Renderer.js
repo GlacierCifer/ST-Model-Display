@@ -1,4 +1,4 @@
-import { escapeHtml } from './util.js';
+import { escapeHtml, debug } from './util.js';
 import { isFrontendText, hashOf, countFences, splitMessage, textSegSig } from './shared/stream.js';
 
 /**
@@ -1130,7 +1130,7 @@ export const RendererModule = {
         // 等酒馆把消息渲染出来再扫一次
         requestAnimationFrame(() => scan(settings));
         setTimeout(() => scan(readSettings()), 1200);
-        console.log(`[模块-苹果专研渲染] 初始化成功（${describePlatform()}）`);
+        debug(`[模块-苹果专研渲染] 初始化成功（${describePlatform()}）`);
     },
 
     destroy() {
@@ -1251,7 +1251,7 @@ export const RendererModule = {
     notify(text) {
         try {
             if (window.toastr) window.toastr.info(text, '', { timeOut: 4000, extendedTimeOut: 2000 });
-            else console.log('[苹果专研渲染]', text);
+            else debug('[苹果专研渲染]', text);
         } catch (e) { /* ignore */ }
     },
 
@@ -1334,6 +1334,10 @@ export const RendererModule = {
     },
 
     bindSettingsEvents() {
+
+        if (this._settingsBound) return;
+
+        this._settingsBound = true;
         $(document)
             .off('change.stmdRender')
             .on('change.stmdRender', '#stmd_render_enabled', async e => {

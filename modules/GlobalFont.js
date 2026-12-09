@@ -1,5 +1,6 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
+import { debug } from './util.js';
 
 // Font payloads live outside settings.json.
 //
@@ -161,7 +162,7 @@ export const GlobalFontModule = {
             this.ready = true;
             this.applyAllStyles();
         }).catch(e => console.warn('[模块-全局字体] 字体库加载失败:', e));
-        console.log('[模块-全局字体] 初始化成功。');
+        debug('[模块-全局字体] 初始化成功。');
     },
 
     /** Loads payloads from IndexedDB, pulling missing ones from the server. */
@@ -207,12 +208,12 @@ export const GlobalFontModule = {
         if (active && !this.rulesCache.get(active.id) && active.fileName) {
             const rules = await this.ensureRules(active);
             if (rules) {
-                console.log(`[模块-全局字体] 已从服务器拉取当前字体：“${active.name}”`);
+                debug(`[模块-全局字体] 已从服务器拉取当前字体：“${active.name}”`);
                 this.applyAllStyles();
             }
         }
         if (migrated > 0) {
-            console.log(`[模块-全局字体] 已迁移 ${migrated} 个字体到本地数据库。`);
+            debug(`[模块-全局字体] 已迁移 ${migrated} 个字体到本地数据库。`);
             this.saveSettings();
         }
     },
@@ -249,7 +250,7 @@ export const GlobalFontModule = {
             }
         }
         if (changed > 0) {
-            console.log(`[模块-全局字体] 已上传 ${changed} 个字体供其他设备同步。`);
+            debug(`[模块-全局字体] 已上传 ${changed} 个字体供其他设备同步。`);
             this.saveSettings();
         }
     },
@@ -353,7 +354,7 @@ export const GlobalFontModule = {
         const fauxBoldStyleEl = this.docContext.getElementById(this.FAUX_BOLD_STYLE_ID);
         if (fauxBoldStyleEl) fauxBoldStyleEl.remove();
 
-        console.log('[模块-全局字体] 已禁用并清理所有样式，恢复主题默认。');
+        debug('[模块-全局字体] 已禁用并清理所有样式，恢复主题默认。');
     },
 
     applyFontStyles(fontName) {
@@ -463,6 +464,10 @@ export const GlobalFontModule = {
     },
 
     bindSettingsEvents() {
+
+        if (this._settingsBound) return;
+
+        this._settingsBound = true;
         $(document).off('change.globalFont click.globalFont input.globalFont');
 
         $(document).on('change.globalFont', '#global_font_select', async e => {

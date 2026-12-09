@@ -11,6 +11,8 @@ import { PrivacyMaskModule } from './modules/PrivacyMask.js';
 import { ThemeColorModule } from './modules/ThemeColor.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
+import { AvatarOptModule } from './modules/AvatarOpt.js'; // 角色卡头像优化（后端插件 tavern-avatar 的前端显示部分）
+import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
 const DEFAULT_DETAILS_FOLD_ENABLED = true;
@@ -99,6 +101,7 @@ function initializeCombinedExtension() {
     combinedExtensionInitialized = true;
 
     try {
+        globalThis.__stmdDebug = !!extension_settings.misc_beautify?.debug;
         window.__stmdGlobalFont = GlobalFontModule;
         window.__stmdRenderer = RendererModule;
         window.__stmdUpdater = UpdaterModule;
@@ -138,6 +141,11 @@ function initializeCombinedExtension() {
                             tabindex="0"
                         ></i>
                     </div>
+
+                    <label class="checkbox_label" title="输出各模块状态日志；排查问题时再打开，平时保持关闭">
+                        <input type="checkbox" id="misc_debug_log" ${extension_settings.misc_beautify?.debug ? 'checked' : ''}>
+                        <span>调试日志</span>
+                    </label>
 
                     <div class="stmd-group" data-group="chat">
                         <div class="stmd-group-head" role="button" tabindex="0">
@@ -213,6 +221,10 @@ function initializeCombinedExtension() {
                         </div>
                     </div>
 
+                    <!-- 角色卡头像优化是自建后端（tavern-avatar）的配套功能，暂不挂到面板；
+                         以后做「后端注入式插件」时，在这里插入
+                         AvatarOptModule.renderSettingsHtml() 的结果即可。 -->
+
 
                         </div>
                     </div>
@@ -286,6 +298,8 @@ function initializeCombinedExtension() {
         runModule('壁纸取色设置', () => ThemeColorModule.bindSettingsEvents());
         runModule('滚动条设置', () => ScrollbarModule.bindSettingsEvents());
         runModule('渲染器设置', () => RendererModule.bindSettingsEvents());
+        runModule('打码设置', () => PrivacyMaskModule.bindSettingsEvents());
+        runModule('主页分组设置', () => RecentFoldersModule.bindSettingsEvents());
 
 
         // 面板已经插好，再跑各模块的 init：这样某个模块炸了，用户仍有入口把它关掉。
@@ -294,6 +308,7 @@ function initializeCombinedExtension() {
         // 等于卡片多裸奔 170ms。
         runModule('苹果渲染器', () => RendererModule.init());
         runModule('打码模式', () => PrivacyMaskModule.init());
+        runModule('头像优化', () => AvatarOptModule.init());
         runModule('模型显示', () => ModelDisplayModule.init());
         runModule('输入框', () => PlaceholderModule.init());
         runModule('全局字体', () => GlobalFontModule.init());
@@ -310,7 +325,7 @@ function initializeCombinedExtension() {
             runModule('折叠框收起', () => DetailsFoldModule.init());
         }
 
-        console.log('[小美化集] 初始化完成。');
+        debug('初始化完成。');
     } catch (error) {
         console.error('[小美化集] 初始化时发生致命错误:', error);
     }
@@ -405,11 +420,10 @@ function bindMainSettingsEvents() {
         RecentFoldersModule.getSettings().enabled = enabled;
         $('#recent_folders_settings_panel').toggle(enabled);
         RecentFoldersModule.save();
-        RecentFoldersModule.refresh();
+        if (enabled) RecentFoldersModule.refresh();
+        else RecentFoldersModule.stop();
     });
 
-    RecentFoldersModule.bindSettingsEvents();
-    PrivacyMaskModule.bindSettingsEvents();
 
     $(document).on('change.miscBeautify', '#misc_privacy_mask_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
@@ -427,6 +441,15 @@ function bindMainSettingsEvents() {
         }
     });
 
+    // 调试日志：只影响 console 输出，不影响功能行为
+    $(document).on('change.miscBeautify', '#misc_debug_log', (event) => {
+        const on = $(event.currentTarget).is(':checked');
+        extension_settings.misc_beautify = extension_settings.misc_beautify || {};
+        extension_settings.misc_beautify.debug = on;
+        globalThis.__stmdDebug = on;
+        script.saveSettingsDebounced();
+        debug('调试日志：' + (on ? '开' : '关'));
+    });
     // 快捷刷新（原来是一个 14 行的小模块，只有一个确认 + reload）
     $(document).on('click.quickRefresh', '#misc_quick_refresh_btn', () => {
         if (confirm('确定要重新载入(刷新)整个页面吗？\n\n注意：如果有未保存的文本或设置可能会丢失。')) {
