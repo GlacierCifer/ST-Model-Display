@@ -13,6 +13,8 @@
 
 ### 维护
 - `console.log` 收敛到统一 `debug()`，主面板新增「调试日志」开关；主页分组关掉时补 `RecentFolders.stop()` 解绑
+- 滚动条模块按职责拆分：`modules/Scrollbar.js`（2208 行）→ 门面 27 行 + `modules/scrollbar/{core,style,overlay,debug,settings}.js`；行为不变（`buildCss` / `_shadowCss` 输出快照 21 组逐字一致）
+
 ## 1.9.23 — 2026-12-08
 
 ### 性能（渲染器 · 高度同步）
