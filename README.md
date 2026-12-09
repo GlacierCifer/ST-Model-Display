@@ -4,7 +4,7 @@
 
 ![设置面板总览](docs/screenshots/panel-overview.png)
 
-> 当前版本 **1.9.23** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本）
+> 当前版本 **1.9.25** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本）
 
 ## 功能一览
 
@@ -114,7 +114,8 @@ docs/screenshots/      # README 用图
 node test/run.mjs              # 16 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
 node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）
 node test/home-harness.mjs     # 9 项主页分组断言（展开/折叠/置顶/开关还原/重绘重建）
-node test/model-harness.mjs    # 6 项模型名称断言（无图标不叠标签、图标晚到、重复补扫）
+node test/model-harness.mjs    # 9 项模型名称断言（无图标不叠标签、图标晚到、换模型重画）
+node test/scrollbar-harness.mjs # 3 项滚动条断言（overlay 注入、清除、无脚本错误）
 
 # 或者一次跑完（需要浏览器与本地酒馆）
 npm run test:all               # = test（纯逻辑）+ test:dom（三个 DOM 夹具）

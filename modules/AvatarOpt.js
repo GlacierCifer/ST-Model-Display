@@ -55,6 +55,9 @@ export const AvatarOptModule = {
     _eventHandlers: null,
     _started: false,
     _backendOk: null,   // null=还没试过 / true=后端在 / false=后端不存在（本会话停手）
+    _queue: [],         // 待转换的头像：第一次先串行探测，成功后才放开
+    _probing: false,
+    _failStreak: 0,     // 连续失败数：单张缺图不该判定「后端不存在」
 
     getSettings() {
         if (!extension_settings[this.name]) {
@@ -86,7 +89,7 @@ export const AvatarOptModule = {
                 <span>启用头像优化</span>
             </label>
             <div class="stmd-hint">
-                角色卡列表 / 聊天头像改指后端生成的展示图（长边 ≤768），点开的大图用 big/*.webp。
+                聊天里的角色头像改指后端生成的展示图（长边 ≤768），点开的大图用 big/*.webp。
                 后端没装时接口 404，会自动回退成原图，不会破图。
             </div>`;
     },
@@ -105,32 +108,65 @@ export const AvatarOptModule = {
 
     /* ---------- 显示逻辑（保持原行为） ---------- */
 
-    /** 1) 角色卡原图 → 展示图 */
+    /** 1) 角色卡原图 → 展示图（只入队；后端未确认前一张一张试） */
     convert(img) {
         if (!img || img.tagName !== 'IMG') return;
         if (this._backendOk === false) return;   // 后端不在：一张都不改
-        if (img.dataset.stmdAvatar === 'done' || img.dataset.stmdAvatar === 'failed') return;
+        if (img.dataset.stmdAvatar) return;
         if (img.closest('.mes_text') || img.closest('.zoomed_avatar')) return;   // 正文图 / 大图层不动
         if (img.closest('a[download]')) return;                                  // 下载卡片的链接不动
         const src = img.getAttribute('src') || '';
         const name = cardName(src);
         if (!name) return;
 
+        img.dataset.stmdAvatar = 'queued';
+        this._queue.push({ img, src, name });
+        this._pump();
+    },
+
+    /**
+     * 后端状态未知时，一次只试一张：成功即确认后端口存在，放开整批；
+     * 连续 3 张失败才判定后端不存在。这样既不会一上来发一串 404，
+     * 也不会因为某一张派生图缺失就把整个功能停掉。
+     */
+    _pump() {
+        if (this._backendOk === false) { this._queue.length = 0; return; }
+        if (this._backendOk === true) {
+            while (this._queue.length) this._convertOne(this._queue.shift());
+            return;
+        }
+        if (this._probing || !this._queue.length) return;
+        const entry = this._queue.shift();
+        this._probing = true;
+        this._convertOne(entry, () => {
+            this._probing = false;
+            if (this._backendOk !== false) this._pump();
+        });
+    },
+
+    _convertOne({ img, src, name }, done = null) {
+        if (!img || !img.isConnected) { done?.(); return; }
         img.dataset.stmdAvatar = 'done';
-        // 加载成功且确实是展示图 = 后端存在，之后正常改写
         img.addEventListener('load', () => {
-            if ((img.getAttribute('src') || '').startsWith(DISPLAY)) this._backendOk = true;
+            if ((img.getAttribute('src') || '').startsWith(DISPLAY)) {
+                this._backendOk = true;
+                this._failStreak = 0;
+            }
+            done?.();
         }, { once: true });
         img.addEventListener('error', () => {
             // 先回原图：坏图无论后端在不在都要还原
             img.dataset.stmdAvatar = 'failed';
             img.setAttribute('src', src);
-            // 第一张就 404：判定后端不存在 → 本会话不再改写（否则每张头像都白跑一次失败请求 + 闪一下）
             if (this._backendOk === null) {
-                this._backendOk = false;
-                this.cleanup();
-                debug('未检测到 /avatar-display/（后端未安装），本次会话停用头像优化');
+                this._failStreak += 1;
+                if (this._failStreak >= 3) {
+                    this._backendOk = false;
+                    this.cleanup();
+                    debug('连续 3 张 /avatar-display/ 失败，判定后端未安装，本次会话停用头像优化');
+                }
             }
+            done?.();
         }, { once: true });
         img.setAttribute('src', DISPLAY + name.replace(/\.png$/i, '.jpg'));
     },
@@ -163,6 +199,8 @@ export const AvatarOptModule = {
 
     scan(root) {
         if (!root || root.nodeType !== 1) return;
+        // 流式正文每段都会重写：这里直接跳过整棵 .mes_text 子树，省掉逐张 img 的检查
+        if (root.closest?.('.mes_text')) return;
         if (root.tagName === 'IMG') { this.convert(root); this.fixZoom(root); return; }
         if (!root.querySelectorAll) return;
         const imgs = root.querySelectorAll('img');
@@ -186,6 +224,7 @@ export const AvatarOptModule = {
         if (this._backendOk === false) return false;   // 本会话已判定后端不存在，别再装观察器
         if (this._started) return true;
         this._started = true;
+        this._failStreak = 0;
 
         const chat = document.getElementById('chat');
 
@@ -210,9 +249,17 @@ export const AvatarOptModule = {
         });
         this._bodyObserver.observe(document.body, { childList: true });
 
-        // 酒馆自己的渲染事件：消息渲染完补一次，捕获 observer 可能漏掉的顺序
+        // 酒馆自己的渲染事件：只扫刚渲染的那一层，不再每条新消息都把整个聊天扫一遍
         if (script.eventSource && script.event_types) {
-            const onRendered = () => this._scanChat();
+            const onRendered = (messageId) => {
+                const id = Number(messageId);
+                if (Number.isFinite(id)) {
+                    const mes = document.querySelector(`#chat .mes[mesid="${id}"]`);
+                    if (mes) this.scan(mes);
+                    return;
+                }
+                this._scanChat();
+            };
             this._eventHandlers = {
                 rendered: onRendered,
                 types: [script.event_types.MESSAGE_RENDERED, script.event_types.CHARACTER_MESSAGE_RENDERED,
@@ -239,6 +286,8 @@ export const AvatarOptModule = {
         this._bodyObserver?.disconnect();
         this._chatObserver = null;
         this._bodyObserver = null;
+        this._queue.length = 0;
+        this._probing = false;
 
         if (this._eventHandlers && script.eventSource) {
             for (const type of this._eventHandlers.types) {

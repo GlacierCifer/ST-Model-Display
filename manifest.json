@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.24",
+  "version": "1.9.25",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "头像优化不再拖慢加载（后端不见了就自动停手）；设置项重复绑定已修；日志收进「调试日志」开关。"
+    "message": "版本 1.9.25（修复）：头像优化在后端不存在时不再一上来发一串失败请求（先串行探测，连续 3 张失败才停手）；单张派生图缺失也不会把整个功能停掉；消息渲染只扫刚更新的楼层，流式正文直接跳过。"
   }
 }

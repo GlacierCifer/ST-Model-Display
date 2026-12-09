@@ -7,7 +7,7 @@ import { settingsMethods } from './scrollbar/settings.js';
 /**
  * 滚动条美化（门面）
  *
- * 原先是 2200 行的单文件，三块职责混在一起。1.9.25 起按职责拆到 ./scrollbar/：
+ * 原先是 2200 行的单文件，三块职责混在一起。1.9.24 起按职责拆到 ./scrollbar/：
  *   core.js      状态、设置读写、apply/clear、主题色同步
  *   style.js     注入用的 CSS 生成（系统条上色 / 自绘浮层样式）
  *   overlay.js   自绘引擎：几何、帧循环、时间线探测、拖拽与淡出
