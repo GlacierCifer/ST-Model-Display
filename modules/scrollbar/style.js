@@ -13,10 +13,7 @@ export const styleMethods = {
 
         if (s.mode === 'fade') {
             return `/* 小美化集 · 滚动条（原生淡出模式） */
-html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
-    scrollbar-width: thin !important;
-    scrollbar-color: ${rgba} transparent !important;
-}
+${this._nativeBarCss(rgba)}
 `;
         }
 
@@ -27,24 +24,8 @@ html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
             const wl = this._whitelistSelectors();
             const wlCss = wl.map((sel) => `html body ${sel}`).join(', ');
             const nativeRules = onlyChat
-                ? `html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
-    scrollbar-width: thin !important;
-    scrollbar-color: ${rgba} transparent !important;
-}
-/* 老内核（不支持 scrollbar-color 的 Safari）：退回用 ::-webkit-scrollbar 上色 */
-@supports not (scrollbar-color: red blue) {
-    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar {
-        width: 8px;
-        height: 8px;
-    }
-    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar-thumb {
-        background-color: ${rgba};
-        border-radius: 8px;
-    }
-    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar-track {
-        background: transparent;
-    }
-}
+                ? `${this._nativeBarCss(rgba)}
+${this._legacyBarCss(rgba)}
 ${wlCss} {
     scrollbar-width: none !important;
     scrollbar-color: auto !important;
@@ -91,20 +72,38 @@ ${clipTargets} {
         // 只剩两种模式：fade（系统原生条，只上色）与 overlay（自绘）。
         // 旧版保存的 'persist' 在 getSettings() 里已迁移成 'fade'，走不到这里。
         return `/* 小美化集 · 滚动条（兜底：系统原生条） */
-html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
-    scrollbar-width: thin !important;
-    scrollbar-color: ${rgba} transparent !important;
-}
+${this._nativeBarCss(rgba)}
 `;
     },
 
-    /**
-     * 滑块自身的样式。必须放在 shadow root 里：
-     * 主文档里每帧写内联样式 → 主题的大选择器（含 58 处 :has()）把整页标脏 →
-     * 实测每帧 30ms 样式重算、滚动从 16.7ms 掉到 66ms。shadow 里的样式失效不出来。
-     */
-    /** 素材的原生宽高比（宽/高）；拿不到返回 null（按 1:1 处理） */
-    _materialAspect(settings) {
+
+    /** 系统原生条上色（fade / overlay 的两个分支共用，避免同一组规则抄三遍） */
+    _nativeBarCss(rgba) {
+        return `html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
+    scrollbar-width: thin !important;
+    scrollbar-color: ${rgba} transparent !important;
+}`;
+    },
+
+    /** 老内核（不支持 scrollbar-color 的 Safari）：退回 ::-webkit-scrollbar 上色 */
+    _legacyBarCss(rgba) {
+        return `/* 老内核（不支持 scrollbar-color 的 Safari）：退回用 ::-webkit-scrollbar 上色 */
+@supports not (scrollbar-color: red blue) {
+    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar-thumb {
+        background-color: ${rgba};
+        border-radius: 8px;
+    }
+    html body :not(.no-scrollbar):not(.stmd-preview-text)::-webkit-scrollbar-track {
+        background: transparent;
+    }
+}`;
+    },
+
+    /** 素材的原生宽高比（宽/高）；拿不到返回 null（按 1:1 处理） */    _materialAspect(settings) {
         const shape = settings.shape;
         if (shape === 'svg') {
             const code = settings.svgCode || '';
@@ -137,7 +136,11 @@ html, html body, html body :not(.no-scrollbar):not(.stmd-preview-text) {
         return null;
     },
 
-    _shadowCss() {
+    /**
+     * 滑块自身的样式。必须放在 shadow root 里：
+     * 主文档里每帧写内联样式 → 主题的大选择器（含 58 处 :has()）把整页标脏 →
+     * 实测每帧 30ms 样式重算、滚动从 16.7ms 掉到 66ms。shadow 里的样式失效不出来。
+     */    _shadowCss() {
         const s = this._appliedSettings();
         const { r, g, b } = this.getColorRgb(s);
         const a = Math.min(Math.max(Number(s.alpha) || 0, 0.02), 1);
