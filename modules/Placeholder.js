@@ -3,6 +3,65 @@ import { extension_settings } from '../../../../extensions.js';
 import { loadWorldInfo, saveWorldInfo, createWorldInfoEntry } from '../../../../../scripts/world-info.js';
 import { debug } from './util.js';
 
+// ── 主题把占位文案画成背景 SVG 时的工具 ─────────────────────────────────────
+// 这类主题的写法：`#send_textarea::placeholder { color: transparent; font-size: 0 }`
+// 把原生文案藏掉，再用 `#send_textarea:placeholder-shown { background-image: var(--x) }`
+// 给输入框铺一张 data:image/svg+xml 的图当文案。要换字只能改这张图里的 <text>。
+
+/** 选择器里「输入框现在是空的」那部分；判断规则打不打得到输入框前先去掉 */
+const PLACEHOLDER_SHOWN_RE = /:not\(\s*:placeholder-shown\s*\)|:placeholder-shown/gi;
+
+/** 我们自己插的两个 <style>，扫样式表时要跳过，避免命中自身 */
+const OWN_STYLE_IDS = ['worldbook-slogan-native-style', 'worldbook-slogan-svg-style'];
+
+const SVG_DATA_URL_RE = /^data:image\/svg\+xml/i;
+
+/**
+ * 从 background-image 的值里挖出 SVG 的 data URL。
+ * 主题可能写 url("data:…") / url('data:…') / url(data:…)，也可能塞在 background 简写里；
+ * 不是 SVG 图就返回空串。
+ */
+function extractSvgDataUrl(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const pattern = /url\(\s*(?:'([^']*)'|"([^"]*)"|([^)]*))\s*\)/gi;
+    let match;
+    while ((match = pattern.exec(raw))) {
+        const inner = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+        if (SVG_DATA_URL_RE.test(inner)) return inner;
+    }
+    return SVG_DATA_URL_RE.test(raw) ? raw : '';
+}
+
+/** data:image/svg+xml;utf8,<svg…> / …;base64,… → 源码。
+ *  utf8 那串里有裸 % 时整串解不开，就先把孤立的 % 转义再试 */
+function decodeSvgDataUrl(url) {
+    const text = String(url || '');
+    const comma = text.indexOf(',');
+    if (comma < 0) return '';
+    const meta = text.slice(5, comma);
+    const body = text.slice(comma + 1);
+    if (/;base64/i.test(meta)) {
+        try {
+            const bytes = Uint8Array.from(atob(body), (ch) => ch.charCodeAt(0));
+            return new TextDecoder().decode(bytes);
+        } catch (e) {
+            return '';
+        }
+    }
+    try {
+        return decodeURIComponent(body);
+    } catch (e) {
+        try { return decodeURIComponent(body.replace(/%(?![0-9a-f]{2})/gi, '%25')); }
+        catch (e2) { return body; }
+    }
+}
+
+/** 源码 → 能直接塞进 CSS url() 的 data URL（整串百分号编码，引号和中文都不会把 CSS 拆坏） */
+function encodeSvgDataUrl(source) {
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source);
+}
+
 export const PlaceholderModule = {
     name: 'worldbook_placeholder',
     TEXTAREA_ID: 'send_textarea',
@@ -74,7 +133,7 @@ export const PlaceholderModule = {
                 for (const m of mutations) {
                     for (const n of m.addedNodes) {
                         if (n.nodeType !== 1) continue;
-                        if (n.id === 'worldbook-slogan-native-style') continue; // 自己插的样式，别自激
+                        if (OWN_STYLE_IDS.includes(n.id)) continue; // 自己插的样式，别自激
                         if (n.tagName === 'STYLE' || n.tagName === 'LINK') {
                             clearTimeout(debounce);
                             debounce = setTimeout(run, 400);
@@ -104,8 +163,10 @@ export const PlaceholderModule = {
         }
         this._modifiedRuleState = { rule: null, originalContent: '', varTarget: null };
 
-        const nativeStyleTag = document.getElementById('worldbook-slogan-native-style');
-        if (nativeStyleTag) nativeStyleTag.remove();
+        for (const id of OWN_STYLE_IDS) {
+            const tag = document.getElementById(id);
+            if (tag) tag.remove();
+        }
 
         const textarea = document.getElementById(this.TEXTAREA_ID);
         if (textarea) {
@@ -205,8 +266,10 @@ export const PlaceholderModule = {
         }
 
         if (!effectivePlaceholderText) {
-            // 没有可注入的文案时，不写兜底句，把输入框交给主题 / 酒馆自己显示
-            textarea.placeholder = '';
+            // 没有可注入的文案时，不写兜底句，把输入框交给主题 / 酒馆自己显示。
+            // 但背景 SVG 主题靠 :placeholder-shown 才铺图：属性完全留空时部分内核（WebKit）
+            // 会认为没有占位文案，连主题自己的图一起藏掉，所以留一个空格占位。
+            textarea.placeholder = this.findSvgPlaceholder() ? ' ' : '';
             return;
         }
 
@@ -244,11 +307,19 @@ export const PlaceholderModule = {
             return;
         }
 
+        // 主题把文案画成背景 SVG：直接改图里的字，主题的字体 / 颜色 / 字距 / 位置全保留
+        const svgInfo = this.findSvgPlaceholder();
+        if (svgInfo && this.applySvgPlaceholder(svgInfo, placeholderText)) {
+            textarea.placeholder = ' ';
+            return;
+        }
+
         textarea.placeholder = placeholderText;
 
+        // svgInfo 还在，说明这张图的结构我们不认识：退回去用原生占位文字，
+        // 同时把主题的背景图关掉，否则会和原生文字叠成两层。
         const maskInfo = this.isPlaceholderMasked();
-
-        if (maskInfo) {
+        if (maskInfo || svgInfo) {
             let styleTag = document.getElementById('worldbook-slogan-native-style');
             if (!styleTag) {
                 styleTag = document.createElement('style');
@@ -257,15 +328,21 @@ export const PlaceholderModule = {
             }
 
             let cssFixes = '';
+            if (svgInfo) cssFixes += 'background-image: none !important;\n';
+            if (maskInfo?.overrideOpacity) cssFixes += 'opacity: revert !important;\n';
+            if (maskInfo?.overrideColor) cssFixes += 'color: revert !important;\n';
+            if (maskInfo?.overrideFill) cssFixes += '-webkit-text-fill-color: revert !important;\n';
+            if (maskInfo?.overrideFontSize) cssFixes += 'font-size: revert !important;\n';
 
-            if (maskInfo.overrideOpacity) cssFixes += 'opacity: revert !important;\n';
-            if (maskInfo.overrideColor) cssFixes += 'color: revert !important;\n';
-
+            // :focus 那一条也要写：主题常把 ::placeholder 和 :focus::placeholder 一起设成透明，
+            // 只压前一条的话，点进输入框文案又不见了。
             styleTag.innerHTML = `
-                textarea#send_textarea::placeholder {
+                textarea#send_textarea::placeholder,
+                textarea#send_textarea:focus::placeholder {
                     ${cssFixes}
                 }
-                textarea#send_textarea::-webkit-input-placeholder {
+                textarea#send_textarea::-webkit-input-placeholder,
+                textarea#send_textarea:focus::-webkit-input-placeholder {
                     ${cssFixes}
                 }
             `;
@@ -282,7 +359,10 @@ export const PlaceholderModule = {
             for (const sheet of document.styleSheets) {
                 try { rules += sheet.cssRules?.length || 0; } catch (e) { rules += 1; }
             }
-            return `${document.styleSheets.length}:${rules}`;
+            // 主题整份重写时规则条数常常不变，再带上 #custom-style 的文本长度（读 Text.data.length 是 O(1)）
+            const themeNode = document.getElementById('custom-style')?.firstChild;
+            const themeLength = themeNode && themeNode.nodeType === 3 ? themeNode.data.length : 0;
+            return `${document.styleSheets.length}:${rules}:${themeLength}`;
         } catch (e) {
             return String(Date.now());
         }
@@ -304,7 +384,7 @@ export const PlaceholderModule = {
     },
 
     scanPlaceholderMasked() {
-        let maskInfo = { overrideOpacity: false, overrideColor: false };
+        let maskInfo = { overrideOpacity: false, overrideColor: false, overrideFill: false, overrideFontSize: false };
 
         for (const sheet of document.styleSheets) {
             try {
@@ -313,15 +393,26 @@ export const PlaceholderModule = {
                     if (rule.selectorText && rule.selectorText.toLowerCase().includes('send_textarea::placeholder')) {
                         const rawColor = rule.style.getPropertyValue('color');
                         const rawOpacity = rule.style.getPropertyValue('opacity');
+                        const rawFill = rule.style.getPropertyValue('-webkit-text-fill-color');
+                        const rawFontSize = rule.style.getPropertyValue('font-size');
 
                         const color = rawColor ? rawColor.replace(/\s/g, '') : '';
                         const opacity = rawOpacity ? rawOpacity.trim() : '';
+                        const fill = rawFill ? rawFill.replace(/\s/g, '') : '';
+                        const fontSize = rawFontSize ? rawFontSize.trim() : '';
 
                         if (opacity === '0' || opacity === '0.0') {
                             maskInfo.overrideOpacity = true;
                         }
                         if (color === 'transparent' || color === 'rgba(0,0,0,0)') {
                             maskInfo.overrideColor = true;
+                        }
+                        // 背景 SVG 主题常用这两条把原生文字彻底藏掉
+                        if (fill === 'transparent' || fill === 'rgba(0,0,0,0)') {
+                            maskInfo.overrideFill = true;
+                        }
+                        if (fontSize === '0' || fontSize === '0px') {
+                            maskInfo.overrideFontSize = true;
                         }
                     }
                 }
@@ -351,7 +442,28 @@ export const PlaceholderModule = {
      * 跳过插件自己注入的样式表，避免命中自身。
      */
     findPlaceholderBeforeRule() {
-        return this.cachedScan('before', () => this.scanPlaceholderBeforeRule());
+        const scan = () => this.cachedScan('before', () => this.scanPlaceholderBeforeRule());
+        const cached = scan();
+        if (this.isRuleLive(cached)) return cached;
+        this.clearScanCache();   // 主题整份换掉，缓存里的规则已脱钩
+        return scan();
+    },
+
+    /**
+     * 缓存的规则对象还挂在「当前生效」的样式表上吗？
+     * 主题切换时酒馆会整份重写 #custom-style：旧规则对象仍然 parentStyleSheet 非空，
+     * 但那张表已经不是元素的当前表了，往它上面写样式不会生效。
+     */
+    isRuleLive(rule) {
+        if (!rule) return true;   // 没有缓存（null）不用重扫
+        const sheet = rule.parentStyleSheet;
+        if (!sheet) return false;
+        const owner = sheet.ownerNode;
+        return owner ? owner.sheet === sheet : true;
+    },
+
+    clearScanCache() {
+        this._styleCache = { sig: '', values: new Map() };
     },
 
     scanPlaceholderBeforeRule() {
@@ -379,7 +491,7 @@ export const PlaceholderModule = {
         };
 
         for (const sheet of document.styleSheets) {
-            if (sheet.ownerNode && sheet.ownerNode.id === 'worldbook-slogan-native-style') continue;
+            if (OWN_STYLE_IDS.includes(sheet.ownerNode?.id)) continue;
             let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
             if (!rules) continue;
             const found = scan(rules);
@@ -393,12 +505,204 @@ export const PlaceholderModule = {
      * 找不到时返回 null（调用方会退回 <html>）。
      */
     resolveRuleHost(rule) {
+        return this.resolveSelectorHost((rule.selectorText || '').replace(/::?(before|after)\b/gi, ''));
+    },
+
+    /** 取逗号分隔选择器的第一段 → 元素；选择器非法或没匹配到返回 null */
+    resolveSelectorHost(selector) {
         try {
-            const selector = (rule.selectorText || '').replace(/::?(before|after)\b/gi, '');
-            const first = selector.split(',')[0].trim();
+            const first = String(selector || '').split(',')[0].trim();
             return first ? document.querySelector(first) : null;
         } catch (e) {
             return null;
+        }
+    },
+
+    /**
+     * 有些主题把占位文案画成背景 SVG：
+     *   `#send_textarea:placeholder-shown { background-image: var(--input-placeholder-svg) }`
+     * 这里找出承载它的规则（和变量名）；主题不这么干就返回 null。
+     * 只缓存规则本身、不缓存 URL：主题切白天/夜间常常只换变量值、规则条数不变，
+     * 缓存值就会停在上一套图上。
+     */
+    findSvgPlaceholder() {
+        const scan = () => this.cachedScan('svgph', () => this.scanSvgPlaceholder());
+        const cached = scan();
+        if (!cached || this.isRuleLive(cached.rule)) return cached;
+        this.clearScanCache();
+        return scan();
+    },
+
+    scanSvgPlaceholder() {
+        const textarea = document.getElementById(this.TEXTAREA_ID);
+        if (!textarea) return null;
+
+        const scan = (rules) => {
+            for (const rule of rules) {
+                if (rule.selectorText === undefined && rule.cssRules?.length) {
+                    // @media 里当前不生效的那份先跳过（主题常给手机/横屏各写一套）
+                    if (rule.media && !window.matchMedia(rule.media.mediaText).matches) continue;
+                    const found = scan(rule.cssRules);   // @media / @supports 里的也要看
+                    if (found) return found;
+                    continue;
+                }
+                if (!(rule.selectorText && rule.style)) continue;
+                if (!/send_textarea|nonqrformitems/i.test(rule.selectorText)) continue;
+
+                const value = (rule.style.getPropertyValue('background-image')
+                    || rule.style.getPropertyValue('background') || '').trim();
+                if (!value) continue;
+
+                // 选择器基本都带 :placeholder-shown，去掉再判断会不会打到输入框
+                // （带着它判断，用户正在打字时就不匹配，等于抓不到主题）
+                let hits = false;
+                try { hits = textarea.matches(rule.selectorText.replace(PLACEHOLDER_SHOWN_RE, '')); }
+                catch (e) { hits = /send_textarea/i.test(rule.selectorText); }
+                if (!hits) continue;
+
+                const varMatch = /var\(\s*(--[A-Za-z0-9_-]+)/i.exec(value);
+                if (varMatch) return { rule, selector: rule.selectorText, varName: varMatch[1] };
+                if (extractSvgDataUrl(value)) return { rule, selector: rule.selectorText, varName: '' };
+            }
+            return null;
+        };
+
+        for (const sheet of document.styleSheets) {
+            if (OWN_STYLE_IDS.includes(sheet.ownerNode?.id)) continue;
+            let rules;
+            try { rules = sheet.cssRules; } catch (e) { continue; }
+            if (!rules) continue;
+            const found = scan(rules);
+            if (found) return found;
+        }
+        return null;
+    },
+
+    /**
+     * 把文案写进主题那张 SVG，成功返回 true。
+     * 主题用 var(--x) 时只改输入框上的变量（主题规则、背景位置、缩放全部保留）；
+     * 主题直接写 data URL 时补一条同选择器的规则压过它。
+     */
+    applySvgPlaceholder(info, text) {
+        const textarea = document.getElementById(this.TEXTAREA_ID);
+        const url = this.resolveSvgDataUrl(info, textarea);
+        const rewritten = this.rewriteSvgSource(decodeSvgDataUrl(url), text);
+        if (!rewritten) return false;
+
+        const cssValue = `url("${encodeSvgDataUrl(rewritten)}")`;
+        const host = this.resolveSelectorHost(info.selector.replace(PLACEHOLDER_SHOWN_RE, '')) || textarea;
+
+        if (info.varName && host) {
+            const prev = host.style.getPropertyValue(info.varName);
+            host.style.setProperty(info.varName, cssValue);
+            this._modifiedRuleState.varTarget = { el: host, name: info.varName, prev, hadPrev: prev !== '' };
+            return true;
+        }
+
+        // 直写 data URL 的主题：用同选择器的规则覆盖。
+        // 不能改内联 !important——那会连「有输入时隐藏」的规则一起压掉，打字时文案还在。
+        let styleTag = document.getElementById('worldbook-slogan-svg-style');
+        if (!styleTag) {
+            styleTag = document.createElement('style');
+            styleTag.id = 'worldbook-slogan-svg-style';
+            document.head.appendChild(styleTag);
+        }
+        styleTag.textContent = `${info.selector} { background-image: ${cssValue} !important; }`;
+        return true;
+    },
+
+    /** 现取主题那张图的 data URL：变量写在规则里或 :root 上都能取，两处都是实时值 */
+    resolveSvgDataUrl(info, textarea) {
+        const candidates = [];
+        if (info.varName) {
+            candidates.push(info.rule?.style.getPropertyValue(info.varName));
+            if (textarea) candidates.push(getComputedStyle(textarea).getPropertyValue(info.varName));
+        }
+        candidates.push(info.rule?.style.getPropertyValue('background-image'));
+        if (textarea) candidates.push(getComputedStyle(textarea).backgroundImage);
+        for (const value of candidates) {
+            const url = extractSvgDataUrl(value);
+            if (url) return url;
+        }
+        return '';
+    },
+
+    /**
+     * 改写 SVG 源码里的占位文案。只认结构清楚的单行 <text>：
+     * 字体 / 颜色 / 字距 / 字号 / 基线沿用主题，放不下时按比例加宽画布
+     * （背景是 background-size: auto 22px，宽高比自己会跟上，字不会变形）。
+     * 结构不认识返回空串，交给调用方走原生文字兜底。
+     */
+    rewriteSvgSource(source, text) {
+        const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+        if (!value || !source) return '';
+
+        let doc;
+        try { doc = new DOMParser().parseFromString(source, 'image/svg+xml'); } catch (e) { return ''; }
+        if (!doc || doc.querySelector('parsererror') || doc.querySelector('foreignObject')) return '';
+
+        const texts = doc.querySelectorAll('text');
+        if (texts.length !== 1) return '';   // 多段文字多半是主题排好的两行，硬改会缺一半
+        const node = texts[0];
+        const svg = doc.documentElement;
+        const inline = node.style || {};
+
+        const fontSize = parseFloat(node.getAttribute('font-size') || inline.fontSize || '') || 13;
+        const letterSpacing = parseFloat(node.getAttribute('letter-spacing') || inline.letterSpacing || '') || 0;
+        const fontFamily = node.getAttribute('font-family') || inline.fontFamily || '';
+        const anchor = (node.getAttribute('text-anchor') || 'start').trim().toLowerCase();
+        const x = parseFloat(node.getAttribute('x') || '0') || 0;
+        const textWidth = this.measureSvgTextWidth(value, fontSize, letterSpacing, fontFamily);
+
+        node.textContent = value;
+
+        const box = this.svgViewport(svg);
+        if (box.width > 0) {
+            const pad = 6;
+            const tail = anchor === 'middle' ? x + textWidth / 2 : anchor === 'end' ? x : x + textWidth;
+            const delta = tail + pad - box.width;
+            if (delta > 0.5) {
+                const newWidth = box.width + delta;
+                if (box.viewBox) {
+                    svg.setAttribute('viewBox', `${box.minX} ${box.minY} ${newWidth} ${box.height}`);
+                    // 有显式 width 时一起放大，保持「每单位多少像素」不变，字才不会缩
+                    if (box.widthAttr > 0) svg.setAttribute('width', String(box.widthAttr * (newWidth / box.width)));
+                } else {
+                    svg.setAttribute('width', String(newWidth));
+                }
+                if (anchor === 'middle') node.setAttribute('x', String(x + delta / 2));
+                else if (anchor === 'end') node.setAttribute('x', String(x + delta));
+            }
+        }
+
+        try { return new XMLSerializer().serializeToString(svg); } catch (e) { return ''; }
+    },
+
+    /** SVG 画布尺寸：有 viewBox 按 viewBox 算（单位是 viewBox 单位），否则按 width 属性（单位=像素） */
+    svgViewport(svg) {
+        const widthAttr = parseFloat(svg.getAttribute('width'));
+        const usableWidth = Number.isFinite(widthAttr) && widthAttr > 0 ? widthAttr : 0;
+        const viewBox = svg.getAttribute('viewBox');
+        if (viewBox) {
+            const [minX, minY, width, height] = viewBox.trim().split(/[\s,]+/).map(Number);
+            if ([minX, minY, width, height].every(Number.isFinite) && width > 0) {
+                return { viewBox: true, minX, minY, width, height, widthAttr: usableWidth };
+            }
+        }
+        return { viewBox: false, width: usableWidth, widthAttr: usableWidth };
+    },
+
+    /** 量文案在 SVG 用户单位下的宽度：字号就是单位，额外补字距（canvas 不认 letter-spacing） */
+    measureSvgTextWidth(text, fontSize, letterSpacing, fontFamily) {
+        const value = String(text);
+        try {
+            const canvas = this._measureCanvas || (this._measureCanvas = document.createElement('canvas'));
+            const ctx = canvas.getContext('2d');
+            if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+            ctx.font = `${fontSize}px ${fontFamily || 'sans-serif'}`;
+            return ctx.measureText(value).width + letterSpacing * Math.max(0, [...value].length - 1);
+        } catch (e) {
+            return [...value].length * (fontSize + letterSpacing);
         }
     },
 

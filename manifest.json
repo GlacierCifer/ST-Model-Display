@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.25",
+  "version": "1.9.26",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.9.25（修复）：头像优化在后端不存在时不再一上来发一串失败请求（先串行探测，连续 3 张失败才停手）；单张派生图缺失也不会把整个功能停掉；消息渲染只扫刚更新的楼层，流式正文直接跳过。"
+    "message": "版本 1.9.26：输入框文字替换支持「把占位文案画成背景 SVG」的主题——直接改写图里的字，字体、颜色、位置沿用主题，长文案自动加宽不裁字；顺带修好切主题后插件失灵、点进输入框占位文案消失两个问题。"
   }
 }
