@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.26",
+  "version": "1.9.27",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.9.26：输入框文字替换支持「把占位文案画成背景 SVG」的主题——直接改写图里的字，字体、颜色、位置沿用主题，长文案自动加宽不裁字；顺带修好切主题后插件失灵、点进输入框占位文案消失两个问题。"
+    "message": "版本 1.9.27（修复）：更新检查同时问三个镜像、取最高版本——刚发版时不会再因为 CDN 缓存还停在旧版本而误报「已是最新」。"
   }
 }

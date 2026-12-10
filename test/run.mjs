@@ -8,6 +8,7 @@ import {
 import {
     buildRegex, blockFor, applyRules, markdownSafeToken, escapeRegExp,
 } from '../modules/shared/privacy-rules.js';
+import { pickHighestVersion } from '../modules/Updater.js';
 
 let passed = 0;
 const test = (name, fn) => {
@@ -129,6 +130,28 @@ test('替换：多条规则依次生效', () => {
 test('替换词：Markdown 元字符要转义', () => {
     assert.equal(markdownSafeToken('***'), '\\*\\*\\*');
     assert.equal(markdownSafeToken('', ), '\\*\\*\\*');
+});
+
+console.log('Updater.js');
+
+test('镜像取最高：旧的镜像不覆盖新的', () => {
+    assert.equal(pickHighestVersion(['1.9.26', '1.9.25']), '1.9.26');
+    assert.equal(pickHighestVersion(['1.9.25', '1.9.26']), '1.9.26');
+});
+
+test('镜像取最高：按数字比较，不是按字符串', () => {
+    assert.equal(pickHighestVersion(['1.9.9', '1.9.10']), '1.9.10');
+    assert.equal(pickHighestVersion(['1.10.0', '1.9.99']), '1.10.0');
+});
+
+test('镜像取最高：拿不到的镜像跳过', () => {
+    assert.equal(pickHighestVersion([null, '1.9.26', undefined, '']), '1.9.26');
+    assert.equal(pickHighestVersion([]), null);
+    assert.equal(pickHighestVersion([null]), null);
+});
+
+test('镜像取最高：全一样时原样返回', () => {
+    assert.equal(pickHighestVersion(['1.9.26', '1.9.26']), '1.9.26');
 });
 
 console.log(`\n${passed} 项通过`);

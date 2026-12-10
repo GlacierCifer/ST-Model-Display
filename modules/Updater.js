@@ -26,6 +26,20 @@ const isNewer = (candidate, current) => {
     return false;
 };
 
+/**
+ * 多个镜像报的版本号里取最高的。
+ * 镜像都有 CDN 缓存，刚发版时常见的状态是「一个已经是新版、另一个还停在上一版」；
+ * 按「第一个拿到响应的就用」会在旧的那个上误判成已是最新。
+ */
+export const pickHighestVersion = (versions) => {
+    let best = null;
+    for (const version of versions || []) {
+        if (!version) continue;
+        if (!best || isNewer(version, best)) best = version;
+    }
+    return best;
+};
+
 function directoryName() {
     try {
         const parts = new URL(import.meta.url).pathname.split('/').filter(Boolean);
@@ -89,18 +103,23 @@ export const UpdaterModule = {
         }
     },
 
+    /**
+     * 三个镜像并行问一遍，取最高的版本号。
+     * 以前是「第一个有响应的就用」：gcore 缓存还停在上一版时，更新提示会晚几个小时，
+     * 甚至直接误报「已是最新」。谁先回来、谁快谁慢都不该影响结论。
+     */
     async remoteVersion() {
-        for (const url of this.manifestSources) {
+        const versions = await Promise.all(this.manifestSources.map(async (url) => {
             try {
                 const response = await fetch(url, { cache: 'no-store' });
-                if (!response.ok) continue;
+                if (!response.ok) return null;
                 const manifest = await response.json();
-                if (manifest.version) return manifest.version;
+                return manifest.version || null;
             } catch {
-                // try the next mirror
+                return null;   // 这个镜像不通，不影响其它两个
             }
-        }
-        return null;
+        }));
+        return pickHighestVersion(versions);
     },
 
     async check() {
