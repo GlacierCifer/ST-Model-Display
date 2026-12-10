@@ -8,7 +8,7 @@ import {
 import {
     buildRegex, blockFor, applyRules, markdownSafeToken, escapeRegExp,
 } from '../modules/shared/privacy-rules.js';
-import { pickHighestVersion } from '../modules/Updater.js';
+import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 
 let passed = 0;
 const test = (name, fn) => {
@@ -152,6 +152,17 @@ test('镜像取最高：拿不到的镜像跳过', () => {
 
 test('镜像取最高：全一样时原样返回', () => {
     assert.equal(pickHighestVersion(['1.9.26', '1.9.26']), '1.9.26');
+});
+
+test('更新检查的镜像列表：都是 https、都指向 manifest.json、至少三个', () => {
+    const urls = UpdaterModule.manifestSources;
+    assert.ok(urls.length >= 3, `只有 ${urls.length} 个镜像`);
+    for (const url of urls) {
+        assert.match(url, /^https:\/\/[^/]+\//);
+        assert.ok(url.endsWith('/manifest.json'), url);
+    }
+    // raw 没有 CDN 缓存，必须留在列表里
+    assert.ok(urls.some((url) => url.includes('raw.githubusercontent.com')));
 });
 
 console.log(`\n${passed} 项通过`);

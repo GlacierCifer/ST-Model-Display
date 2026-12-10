@@ -74,12 +74,18 @@ export const UpdaterModule = {
         return new URL('../manifest.json', import.meta.url).href;
     },
 
-    /** Mirrors used for the version check (read-only, no account needed). */
+    /**
+     * Mirrors used for the version check (read-only, no account needed).
+     * jsDelivr 的各个域名是各自独立的缓存，刷新时间能差出好几个版本（实测同一时刻
+     * gcore 1.9.25 / cdn 1.9.26 / fastly 1.9.27、raw 1.9.27），所以多问几个域名；
+     * raw 没有 CDN 缓存，放在最后当兜底。
+     */
     get manifestSources() {
         const { owner, repo, branch } = this;
         return [
             `https://gcore.jsdelivr.net/gh/${owner}/${repo}@${branch}/manifest.json`,
             `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/manifest.json`,
+            `https://fastly.jsdelivr.net/gh/${owner}/${repo}@${branch}/manifest.json`,
             `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/manifest.json`,
         ];
     },

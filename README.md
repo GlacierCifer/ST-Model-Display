@@ -85,6 +85,7 @@ git clone https://github.com/GlacierCifer/ST-Model-Display.git
 - 需要酒馆 1.12+（1.19.x 为当前测试版本）。打码的渲染前替换依赖 `messageFormatter` 钩子，老版本会自动退回 DOM 扫描（功能一致，成本略高）。
 - 与「酒馆助手（JS-Slash-Runner）」的渲染器共用时会提示接管；两边同时开会对同一条消息重复包装。
 - 渲染器只处理「完整文档型」前端卡（含 `<body>` 或成对的 `<html>…</html>`），教程里出现 `<html>` 字样的代码块不会被当成卡执行。
+- 头像优化不随本扩展发布：它需要自建的 `tavern-avatar` 服务端插件（把派生的展示图/大图生成到 `/avatar-display/`），前端显示脚本由后端自己注入。装了本扩展但没有该后端的酒馆不会发任何 `/avatar-display/` 请求。
 
 ## 目录结构
 

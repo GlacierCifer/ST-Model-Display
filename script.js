@@ -11,7 +11,6 @@ import { PrivacyMaskModule } from './modules/PrivacyMask.js';
 import { ThemeColorModule } from './modules/ThemeColor.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
-import { AvatarOptModule } from './modules/AvatarOpt.js'; // 角色卡头像优化（后端插件 tavern-avatar 的前端显示部分）
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -221,9 +220,8 @@ function initializeCombinedExtension() {
                         </div>
                     </div>
 
-                    <!-- 角色卡头像优化是自建后端（tavern-avatar）的配套功能，暂不挂到面板；
-                         以后做「后端注入式插件」时，在这里插入
-                         AvatarOptModule.renderSettingsHtml() 的结果即可。 -->
+                    <!-- 角色卡头像优化已移走：它依赖自建后端 tavern-avatar，普通用户没有那套后端会偶发失败请求；
+                         现在由云酒馆的服务端插件 tavern-avatar 自己往前端注入脚本，不再随本扩展发布。 -->
 
 
                         </div>
@@ -308,7 +306,6 @@ function initializeCombinedExtension() {
         // 等于卡片多裸奔 170ms。
         runModule('苹果渲染器', () => RendererModule.init());
         runModule('打码模式', () => PrivacyMaskModule.init());
-        runModule('头像优化', () => AvatarOptModule.init());
         runModule('模型显示', () => ModelDisplayModule.init());
         runModule('输入框', () => PlaceholderModule.init());
         runModule('全局字体', () => GlobalFontModule.init());
