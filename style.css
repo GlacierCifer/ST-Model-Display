@@ -347,8 +347,66 @@
     font-weight: 600;
 }
 
-/* 停用功能抽屉：装未启用的分组 */
-.stmd-group-disabled {
+/* ── 昼夜模式 ─────────────────────────────────────────── */
+/* 三态按钮复用 .stmd-seg / .stmd-seg-btn（和滚动条、打码那边同一套观感） */
+.stmd-dn-pair {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 6px 0 12px;
+}
+
+.stmd-dn-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.stmd-dn-field > span {
+    flex: 0 0 auto;
+    min-width: 4.2em;
+    color: var(--text_color_secondary, var(--text_color_acc));
+    font-size: 0.9em;
+}
+
+.stmd-dn-field > select {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* 状态行：告诉用户这次到底做了什么（切主题/换壁纸/跳过） */
+.stmd-dn-status {
+    margin-top: 4px;
+    color: var(--text_color_secondary, var(--text_color_acc));
+    font-size: 0.85em;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.stmd-dn-status.stmd-dn-warn {
+    color: #d08b3a;
+}
+
+.stmd-dn-actions {
+    margin-top: 6px;
+}
+
+/* 主题里 button 常被设成 width:min-content / 或父级是 flex，中文会被压成一列单字；
+   这里明确给宽度与不换行，保持一个正常的小按钮。 */
+.stmd-dn-actions .menu_button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    white-space: nowrap;
+    font-size: 0.85em;
+    padding: 2px 10px;
+}
+
+/* 停用功能抽屉：装未启用的分组 */.stmd-group-disabled {
     margin-top: 10px;
     opacity: 0.85;
 }

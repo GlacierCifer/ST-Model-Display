@@ -397,7 +397,7 @@ export const ThemeColorModule = {
         if (sd) sd.style.background = dominant || 'transparent';
         if (ha) ha.textContent = accent || '—';
         if (hd) hd.textContent = dominant || '—';
-        const en = document.getElementById('stmd_tc_enabled');
+        const en = document.getElementById('misc_theme_color_toggle');
         if (en) en.checked = settings.enabled !== false;
         const au = document.getElementById('stmd_tc_auto');
         if (au) au.checked = settings.auto !== false;
@@ -408,10 +408,6 @@ export const ThemeColorModule = {
         const settings = this.getSettings();
         return `
             <div class="stmd-tc">
-                <label class="checkbox_label" title="关掉后不再自动取色，已算出的色值仍可用">
-                    <input type="checkbox" id="stmd_tc_enabled" ${settings.enabled !== false ? 'checked' : ''}>
-                    <span>启用壁纸取色</span>
-                </label>
                 <label class="checkbox_label" title="换壁纸后自动重新计算">
                     <input type="checkbox" id="stmd_tc_auto" ${settings.auto !== false ? 'checked' : ''}>
                     <span>换壁纸自动重算</span>
@@ -449,9 +445,10 @@ export const ThemeColorModule = {
         if (this._settingsBound) return;
 
         this._settingsBound = true;
-        $(document).on('change.miscBeautify', '#stmd_tc_enabled', (event) => {
+        $(document).on('change.miscBeautify', '#misc_theme_color_toggle', (event) => {
             const settings = this.getSettings();
             settings.enabled = $(event.currentTarget).is(':checked');
+            $('#theme_color_settings_panel').toggle(settings.enabled);
             this.saveSettings();
             if (settings.enabled) {
                 this.extract('manual');

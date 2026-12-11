@@ -9,6 +9,7 @@ import { RecentFoldersModule } from './modules/RecentFolders.js';
 import { UpdaterModule } from './modules/Updater.js';
 import { PrivacyMaskModule } from './modules/PrivacyMask.js';
 import { ThemeColorModule } from './modules/ThemeColor.js';
+import { DayNightModule } from './modules/DayNight.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
 import { debug } from './modules/util.js';
@@ -106,6 +107,7 @@ function initializeCombinedExtension() {
         window.__stmdUpdater = UpdaterModule;
         window.__stmdPrivacy = PrivacyMaskModule;
         window.__stmdModelDisplay = ModelDisplayModule;   // 调试/自测出口
+        window.__stmdDayNight = DayNightModule;           // 调试/自测出口
 
         const detailsFoldEnabled = getDetailsFoldEnabled();
 
@@ -210,15 +212,23 @@ function initializeCombinedExtension() {
                         panelHtml: GlobalFontModule.renderSettingsHtml(),
                     })}
 
-                    <div class="sub-setting-container">
-                        <div class="sub-setting-toggle">
-                            <b>壁纸取色</b>
-                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
-                        </div>
-                        <div class="sub-setting-content" style="display: none;">
-                            ${ThemeColorModule.renderSettingsHtml()}
-                        </div>
-                    </div>
+                    <!-- 壁纸取色 -->
+                    ${renderToggleRow({
+                        id: 'misc_theme_color_toggle',
+                        label: '壁纸取色',
+                        checked: ThemeColorModule.getSettings().enabled !== false,
+                        panelId: 'theme_color_settings_panel',
+                        panelHtml: ThemeColorModule.renderSettingsHtml(),
+                    })}
+
+                    <!-- 昼夜模式 -->
+                    ${renderToggleRow({
+                        id: 'misc_day_night_toggle',
+                        label: '昼夜模式',
+                        checked: DayNightModule.getSettings().enabled,
+                        panelId: 'day_night_settings_panel',
+                        panelHtml: DayNightModule.renderSettingsHtml(),
+                    })}
 
                     <!-- 角色卡头像优化已移走：它依赖自建后端 tavern-avatar，普通用户没有那套后端会偶发失败请求；
                          现在由云酒馆的服务端插件 tavern-avatar 自己往前端注入脚本，不再随本扩展发布。 -->
@@ -294,6 +304,7 @@ function initializeCombinedExtension() {
         runModule('输入框设置', () => PlaceholderModule.bindSettingsEvents());
         runModule('全局字体设置', () => GlobalFontModule.bindSettingsEvents());
         runModule('壁纸取色设置', () => ThemeColorModule.bindSettingsEvents());
+        runModule('昼夜模式设置', () => DayNightModule.bindSettingsEvents());
         runModule('滚动条设置', () => ScrollbarModule.bindSettingsEvents());
         runModule('渲染器设置', () => RendererModule.bindSettingsEvents());
         runModule('打码设置', () => PrivacyMaskModule.bindSettingsEvents());
@@ -315,6 +326,9 @@ function initializeCombinedExtension() {
         // 壁纸取色要尽早跑：滚动条想用「壁纸重点色」时依赖它
         runModule('壁纸取色', () => ThemeColorModule.init());
         runModule('滚动条', () => ScrollbarModule.init());
+        // 昼夜模式要能换壁纸/换主题：等酒馆把主题下拉和壁纸列表准备好之后再跑，
+        // 同时排在上面几个之后——换壁纸会让壁纸取色重算，先让它们都就位。
+        runModule('昼夜模式', () => DayNightModule.init());
         // 版本变了就轻提示一次：扩展管理器更新时酒馆不读 manifest.postUpdate
         runModule('更新提示', () => UpdaterModule.notifyIfUpdated());
 
@@ -503,7 +517,7 @@ function bindMainSettingsEvents() {
     // two idle groups collapse into a single "停用功能" drawer at the bottom.
     const groupToggles = {
         chat: ['#misc_model_display_toggle', '#misc_placeholder_toggle', '#misc_details_fold_toggle'],
-        appearance: ['#misc_global_font_toggle'],
+        appearance: ['#misc_global_font_toggle', '#misc_theme_color_toggle', '#misc_day_night_toggle'],
         privacy: ['#misc_privacy_mask_toggle'],
         home: ['#misc_recent_folders_toggle'],
     };

@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.9.28",
+  "version": "1.10.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
   "js": "script.js",
@@ -10,6 +10,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.9.28：更新检查改为同时问四个镜像、取最高版本（不再被 CDN 缓存的旧版本骗）；移除依赖自建后端的「头像优化」（已由云酒馆服务端插件接管），普通用户不会再出现偶发失败请求。"
+    "message": "版本 1.10.0：外观里新增「昼夜模式」——跟随设备 / 固定日间 / 固定夜间，切换时按预设自动换壁纸、自动换主题。它只做这两个动作，不改酒馆自身的配色和主题样式。"
   }
 }

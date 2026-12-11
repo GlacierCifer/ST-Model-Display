@@ -1,0 +1,584 @@
+import * as script from '../../../../../script.js';
+import { extension_settings } from '../../../../extensions.js';
+import { debug } from './util.js';
+import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from './shared/day-night.js';
+
+/** 「本机上次切到哪一档」的记录键（localStorage，每台设备各一份） */
+const RECORD_KEY = 'stmd.daynight.last';
+
+/** 这些原因属于自动路径：与上次记录一致时不再重复执行（避免刷新就把主题拉回去） */
+const AUTO_REASONS = new Set(['init', 'system', 'visible']);
+
+/**
+ * 昼夜模式（外观组里的二级菜单）
+ *
+ * 三个功能：
+ *   1. 模式：跟随设备 / 固定日间 / 固定夜间。
+ *      跟随 = 读设备的 prefers-color-scheme；设备日夜变化时再按预设切一次。
+ *   2. 昼夜壁纸：日间/夜间各记一张酒馆壁纸，切模式时换。
+ *   3. 按昼夜换主题：日间/夜间各记一个酒馆主题（UI Theme），切模式时换。
+ *
+ * 边界（很重要）：
+ *   - 这里**不改变酒馆自身的配色认知**：不写主题 CSS、不碰 color-scheme、
+ *     不假装设备是亮/暗。CSS 的 prefers-color-scheme 由浏览器按系统求值，
+ *     页面脚本改不了（CSSWG #10249 的结论），所以「让页面以为」这条走不通；
+ *     真要换外观，只能换壁纸/换主题——也就是本模块的两个动作。
+ *   - 换主题走酒馆自己的 /theme 命令，换壁纸走 /bg 命令：
+ *     两者都会走酒馆原本的保存流程，不另造一套状态。
+ *   - 状态存在 extension_settings（账号级，跟插件其它设置一致）。
+ *     所以「固定日间/夜间」是全账号一份；只有「跟随设备」才是每台设备按自己的系统走。
+ */
+export const DayNightModule = {
+    name: 'stmd_day_night',
+
+    defaultSettings: () => ({
+        enabled: false,     // 总开关：跟「全局字体替换」「壁纸取色」同一种交互
+        mode: 'follow',
+        wallpaper: { enabled: false, day: '', night: '' },
+        theme: { enabled: false, day: '', night: '' },
+    }),
+
+    _bound: false,
+    _mq: null,
+    _onSystemChange: null,
+    _onVisibility: null,
+    _lastEffective: '',
+
+    _listObserver: null,        // 盯酒馆的壁纸墙 / 主题下拉
+    _visibilityObserver: null,  // 盯本面板从隐藏变可见
+    _listRefreshTimer: null,
+    _listsDirty: true,
+    _refreshing: null,
+
+    // ── 设置 ────────────────────────────────────────────────
+
+    getSettings() {
+        if (!extension_settings[this.name]) {
+            extension_settings[this.name] = this.defaultSettings();
+        }
+        const settings = extension_settings[this.name];
+        const defaults = this.defaultSettings();
+
+        settings.mode = normalizeMode(settings.mode);
+        settings.enabled = Boolean(settings.enabled);
+        for (const key of ['wallpaper', 'theme']) {
+            if (!settings[key] || typeof settings[key] !== 'object') settings[key] = { ...defaults[key] };
+            for (const field of Object.keys(defaults[key])) {
+                if (settings[key][field] === undefined) settings[key][field] = defaults[key][field];
+            }
+            settings[key].enabled = Boolean(settings[key].enabled);
+            settings[key].day = String(settings[key].day || '');
+            settings[key].night = String(settings[key].night || '');
+        }
+        return settings;
+    },
+
+    saveSettings() {
+        script.saveSettingsDebounced();
+    },
+
+    // ── 面板 HTML ───────────────────────────────────────────
+
+    renderSettingsHtml() {
+        const s = this.getSettings();
+        const seg = (field, options, current) => `<div class="stmd-seg" data-field="${field}">` + options
+            .map(([value, label]) => `<button type="button" class="stmd-seg-btn ${value === current ? 'active' : ''}" data-dn-field="${field}" data-value="${value}">${label}</button>`)
+            .join('') + '</div>';
+
+        const feature = (key, title, note, dayLabel, nightLabel, dayField, nightField) => `
+            <label class="checkbox_label" title="${note}">
+                <input type="checkbox" id="stmd_dn_${key}_enabled" ${s[key].enabled ? 'checked' : ''}>
+                <span>${title}</span>
+            </label>
+            <div class="stmd-dn-pair" id="stmd_dn_${key}_panel" style="${s[key].enabled ? '' : 'display: none;'}">
+                <label class="stmd-dn-field"><span>${dayLabel}</span>
+                    <select id="${dayField}" class="text_pole" data-dn-key="${key}" data-dn-slot="day"></select>
+                </label>
+                <label class="stmd-dn-field"><span>${nightLabel}</span>
+                    <select id="${nightField}" class="text_pole" data-dn-key="${key}" data-dn-slot="night"></select>
+                </label>
+            </div>`;
+
+        return `
+            <div class="sub-setting-description" style="margin-bottom: 8px;">
+                昼夜在这里只是一个状态：切换到日间/夜间时，按下面的预设换壁纸、换主题。<b>不会改动酒馆自己的配色和主题样式</b>。
+            </div>
+
+            ${seg('mode', [['follow', '跟随设备'], ['day', '日间'], ['night', '夜间']], s.mode)}
+            <div class="sub-setting-description" style="margin-bottom: 10px;">
+                跟随设备：读取设备当前的昼夜；设备日夜变化时，按预设再切一次。两项动作都没配时不装任何监听。
+            </div>
+
+            ${feature('wallpaper', '昼夜壁纸',
+                '切到日间/夜间时，自动把酒馆壁纸换成下面选的那张',
+                '日间', '夜间', 'stmd_dn_wallpaper_day', 'stmd_dn_wallpaper_night')}
+
+            ${feature('theme', '按昼夜换主题',
+                '切到日间/夜间时，自动切到下面选的酒馆主题（UI Theme）',
+                '日间', '夜间', 'stmd_dn_theme_day', 'stmd_dn_theme_night')}
+
+            <div class="stmd-dn-status" id="stmd_dn_status"></div>
+            <div class="stmd-dn-actions">
+                <button type="button" class="menu_button" id="stmd_dn_reapply" title="无视「上次已经切过」的记录，按当前模式再执行一次">按当前模式重新应用</button>
+            </div>`;
+    },
+
+    bindSettingsEvents() {
+        if (this._bound) return;
+        this._bound = true;
+
+        const $doc = $(document);
+
+        // 总开关：跟「全局字体替换」「壁纸取色」一样，关掉就整块停手
+        $doc.on('change.stmdDayNight', '#misc_day_night_toggle', (event) => {
+            const enabled = $(event.currentTarget).is(':checked');
+            const settings = this.getSettings();
+            settings.enabled = enabled;
+            $('#day_night_settings_panel').toggle(enabled);
+            this.saveSettings();
+            if (enabled) {
+                this.clearRecord();       // 重新开启时允许按当前模式再执行一次
+                this.watchLists();
+                void this.refreshLists();
+                void this.apply('enable');
+            } else {
+                this.unwatch();
+                this.unwatchLists();
+                this.setStatus('昼夜模式已关闭');
+            }
+        });
+
+        // 三态按钮
+        $doc.on('click.stmdDayNight', '.stmd-seg-btn[data-dn-field="mode"]', (event) => {
+            const button = event.currentTarget;
+            const mode = normalizeMode(button.dataset.value);
+            this.getSettings().mode = mode;
+            button.closest('.stmd-seg')?.querySelectorAll('.stmd-seg-btn')
+                .forEach((item) => item.classList.toggle('active', item === button));
+            this.saveSettings();
+            void this.apply('mode');
+        });
+
+        // 壁纸 / 主题两个开关
+        for (const key of ['wallpaper', 'theme']) {
+            $doc.on(`change.stmdDayNight`, `#stmd_dn_${key}_enabled`, (event) => {
+                const enabled = $(event.currentTarget).is(':checked');
+                this.getSettings()[key].enabled = enabled;
+                $(`#stmd_dn_${key}_panel`).toggle(enabled);
+                this.saveSettings();
+                void this.apply(`${key}-toggle`);
+            });
+        }
+
+        // 四个下拉（壁纸 日/夜、主题 日/夜）
+        $doc.on('change.stmdDayNight', '#stmd_dn_wallpaper_day, #stmd_dn_wallpaper_night, #stmd_dn_theme_day, #stmd_dn_theme_night', (event) => {
+            const select = event.currentTarget;
+            const key = select.dataset.dnKey;
+            const slot = select.dataset.dnSlot;
+            if (!key || !slot || !this.getSettings()[key]) return;
+            this.getSettings()[key][slot] = String(select.value || '');
+            this.saveSettings();
+            // 改的就是当前这一档 → 立刻生效，给个即时反馈
+            void this.apply(`${key}-${slot}`);
+        });
+
+        // 展开「详细设置」时刷新列表：用户可能刚导入过主题/壁纸
+        $doc.on('click.stmdDayNight', '#day_night_settings_panel .sub-setting-toggle', () => {
+            void this.refreshLists();
+        });
+
+        // 手动重新应用：无视「上次已经切过」的记录（比如你手动换过主题，想让它按预设再钉一次）
+        $doc.on('click.stmdDayNight', '#stmd_dn_reapply', () => {
+            this.clearRecord();
+            void this.apply('manual-force', { force: true });
+        });
+    },
+
+    // ── 初始化 ─────────────────────────────────────────────
+
+    init() {
+        this.bindSettingsEvents();
+        this.refreshUi();
+        this.watchLists();
+        void this.refreshLists();
+        if (!this.getSettings().enabled) {
+            this.unwatch();
+            debug('[模块-昼夜模式] 总开关关着，不执行。');
+            return;
+        }
+        void this.apply('init');
+        debug('[模块-昼夜模式] 初始化完成。');
+    },
+
+    // ── 列表同步（壁纸 / 主题）──────────────────────────────
+    //
+    // 问题：酒馆里新加一张壁纸、新导入一个主题之后，面板里的下拉不会自己更新。
+    //
+    // 做法（不轮询、不加定时器、不常驻请求）：
+    //   1. 盯酒馆自己的两个 DOM 容器——#bg_menu_content（壁纸墙）和 #themes（主题下拉）。
+    //      它每次增删壁纸/主题都会重建这两个节点，MutationObserver 收到变化只置一个「脏」标记；
+    //   2. 真正拉列表要等面板真的显示出来：面板从隐藏变可见时（IntersectionObserver）拉一次，
+    //      展开「详细设置」时也拉一次；面板没开就只记脏，不花任何请求。
+    //   这样一次「加壁纸」的代价只是一次 mute 回调 + 面板可见时的一次小 POST。
+
+    watchLists() {
+        if (this._listObserver) return;
+        const targets = [document.getElementById('bg_menu_content'), document.getElementById('themes')].filter(Boolean);
+        if (!targets.length) return;
+
+        this._listsDirty = true;
+        this._listObserver = new MutationObserver(() => {
+            this._listsDirty = true;
+            clearTimeout(this._listRefreshTimer);
+            // 合并连续变动（一次删除会重画很多节点），半秒后再决定要不要拉
+            this._listRefreshTimer = setTimeout(() => this.refreshIfVisible(), 500);
+        });
+        for (const el of targets) this._listObserver.observe(el, { childList: true });
+
+        // 手机上开关抽屉不会触发点击：面板从隐藏变可见时补一次
+        const panel = document.getElementById('day_night_settings_panel');
+        if (panel && 'IntersectionObserver' in window) {
+            this._visibilityObserver = new IntersectionObserver((entries) => {
+                if (entries.some((entry) => entry.isIntersecting) && this._listsDirty) void this.refreshLists();
+            });
+            this._visibilityObserver.observe(panel);
+        }
+    },
+
+    unwatchLists() {
+        this._listObserver?.disconnect();
+        this._visibilityObserver?.disconnect();
+        clearTimeout(this._listRefreshTimer);
+        this._listObserver = null;
+        this._visibilityObserver = null;
+        this._listRefreshTimer = null;
+    },
+
+    /** 面板可见才拉列表（隐藏时只留脏标记，等下次可见） */
+    refreshIfVisible() {
+        const panel = document.getElementById('day_night_settings_panel');
+        if (!panel || panel.offsetParent === null) return;
+        if (!this._listsDirty) return;
+        void this.refreshLists();
+    },
+
+    /** 把设置写回面板（面板重建后要靠它恢复 UI 状态） */
+    refreshUi() {
+        const s = this.getSettings();
+        const master = document.getElementById('misc_day_night_toggle');
+        if (master) master.checked = s.enabled;
+        document.querySelectorAll('.stmd-seg-btn[data-dn-field="mode"]').forEach((button) => {
+            button.classList.toggle('active', button.dataset.value === s.mode);
+        });
+        for (const key of ['wallpaper', 'theme']) {
+            const checkbox = document.getElementById(`stmd_dn_${key}_enabled`);
+            if (checkbox) checkbox.checked = s[key].enabled;
+            $(`#stmd_dn_${key}_panel`).toggle(s[key].enabled);
+            for (const slot of ['day', 'night']) {
+                const select = document.getElementById(`stmd_dn_${key}_${slot}`);
+                if (select) select.value = s[key][slot] || '';
+            }
+        }
+    },
+
+    /** 填四个下拉：壁纸来自酒馆背景列表，主题来自 #themes（酒馆主题下拉本来就有全部名字）。
+     *  同名并发只跑一次；跑完清掉「脏」标记。 */
+    async refreshLists() {
+        if (this._refreshing) return this._refreshing;
+        this._refreshing = this._fillLists().finally(() => {
+            this._refreshing = null;
+        });
+        return this._refreshing;
+    },
+
+    async _fillLists() {
+        const settings = this.getSettings();
+
+        const themes = this.listThemes();
+        for (const select of document.querySelectorAll('#stmd_dn_theme_day, #stmd_dn_theme_night')) {
+            const current = settings.theme[select.dataset.dnSlot] || '';
+            select.innerHTML = `<option value="">（不切换）</option>` + themes
+                .map((name) => `<option value="${this.escapeHtml(name)}">${this.escapeHtml(name)}</option>`)
+                .join('');
+            // 预设的名字可能已经被删掉：仍然留在列表里并标记，避免静默失效
+            if (current && !themes.includes(current)) {
+                select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${this.escapeHtml(current)}（不存在）</option>`);
+            }
+            select.value = current;
+        }
+
+        const backgrounds = await this.listBackgrounds();
+        for (const select of document.querySelectorAll('#stmd_dn_wallpaper_day, #stmd_dn_wallpaper_night')) {
+            const current = settings.wallpaper[select.dataset.dnSlot] || '';
+            select.innerHTML = `<option value="">（不换壁纸）</option>` + backgrounds
+                .map((name) => `<option value="${this.escapeHtml(name)}">${this.escapeHtml(name)}</option>`)
+                .join('');
+            if (current && !backgrounds.includes(current)) {
+                select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${this.escapeHtml(current)}（找不到）</option>`);
+            }
+            select.value = current;
+        }
+
+        this._listsDirty = false;
+        if (!themes.length || !backgrounds.length) {
+            this.setStatus('没读到主题或壁纸列表（酒馆主题下拉/背景接口暂时没回应）', true);
+        }
+    },
+
+    listThemes() {
+        const names = [];
+        document.querySelectorAll('#themes option').forEach((option) => {
+            const value = option.value;
+            if (value && !names.includes(value)) names.push(value);
+        });
+        return names;
+    },
+
+    async listBackgrounds() {
+        const ctx = this.context();
+        if (!ctx?.getRequestHeaders) return [];
+        try {
+            const response = await fetch('/api/backgrounds/all', {
+                method: 'POST',
+                headers: ctx.getRequestHeaders(),
+                body: JSON.stringify({}),
+            });
+            if (!response.ok) return [];
+            const data = await response.json();
+            return (data?.images || []).map((image) => image.filename).filter(Boolean);
+        } catch (error) {
+            debug('[模块-昼夜模式] 背景列表读取失败:', error);
+            return [];
+        }
+    },
+
+    // ── 执行 ───────────────────────────────────────────────
+
+    context() {
+        return window.SillyTavern?.getContext?.() ?? null;
+    },
+
+    systemIsDark() {
+        return Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    },
+
+    async apply(reason = 'manual', options = {}) {
+        const settings = this.getSettings();
+        if (!settings.enabled) {
+            this.unwatch();
+            return { reason, disabled: true, skipped: true };
+        }
+        const plan = resolveActions({
+            mode: settings.mode,
+            systemIsDark: this.systemIsDark(),
+            wallpaper: settings.wallpaper,
+            theme: settings.theme,
+        });
+        this._lastEffective = plan.effective;
+
+        const wanted = {
+            effective: plan.effective,
+            theme: plan.theme || '',
+            wallpaper: plan.wallpaper || '',
+        };
+        const detail = { ...plan, reason, skipped: false };
+
+        // 「上次已经切到这一档、并且生效过」就不再跑一遍。
+        // 只对自动路径生效（页面载入 / 设备昼夜变化 / 回到前台），
+        // 用户点模式按钮或改预设时不走这条，免得点了没反应。
+        // 记录存 localStorage：每台设备各记各的（主题是账号级的，但"这台设备上次做过什么"是本机的）。
+        const record = this.readRecord();
+        const sameAsLast = sameAsRecord(record, wanted);
+        if (AUTO_REASONS.has(reason) && !options.force && sameAsLast) {
+            detail.skipped = true;
+            this.watch();
+            this.setStatus(`${detail.mode === 'follow' ? '当前设备是' : '已固定为'}${plan.effective === 'day' ? '日间' : '夜间'} · 本机上次已经是这一档并且生效过，这次不重复切换`);
+            debug('[模块-昼夜模式] 跳过（与上次记录一致）:', detail);
+            return detail;
+        }
+
+        // 先换主题：换主题会让酒馆重写整套 custom_css，壁纸不受影响；
+        // 反过来的话，换主题时不会碰壁纸，但顺序上放前面更稳。
+        detail.themeResult = plan.theme ? await this.applyTheme(plan.theme) : 'skip';
+        detail.wallpaperResult = plan.wallpaper ? await this.applyWallpaper(plan.wallpaper) : 'skip';
+        // 酒馆允许给单个聊天锁背景（chat_metadata.custom_background），锁住时全局壁纸不落到画面上：
+        // 我们照常换全局那张（别的聊天能用），但要告诉用户这个聊天看不到变化。
+        detail.lockedBackground = Boolean(detail.wallpaper && this.context()?.chatMetadata?.custom_background);
+
+        // 只有真的落地了才记：名字找不到这类失败不记，下次还会再试
+        if (this.isDone(detail.themeResult) && this.isDone(detail.wallpaperResult)) {
+            this.writeRecord({ ...wanted, at: Date.now() });
+        }
+
+        this.watch();
+        this.setStatus(this.describe(detail), this.isProblem(detail));
+        debug('[模块-昼夜模式] apply:', detail);
+        try {
+            document.dispatchEvent(new CustomEvent('stmd:day-night', { detail }));
+        } catch { /* ignore */ }
+        return detail;
+    },
+
+    /** 这一步算不算「不用再做」：切换成功、本来就已经是它、或者根本没配 */
+    isDone(result) {
+        return result === 'ok' || result === 'unchanged' || result === 'skip';
+    },
+
+    // ── 「本机上次做过什么」记录（localStorage，每台设备各一份） ──
+
+    readRecord() {
+        try {
+            const raw = localStorage.getItem(RECORD_KEY);
+            const value = raw ? JSON.parse(raw) : null;
+            return value && typeof value === 'object' ? value : null;
+        } catch {
+            return null;
+        }
+    },
+
+    writeRecord(record) {
+        try {
+            localStorage.setItem(RECORD_KEY, JSON.stringify(record));
+        } catch { /* 隐私模式写不进去：退化成每次都执行，不影响功能 */ }
+    },
+
+    clearRecord() {
+        try {
+            localStorage.removeItem(RECORD_KEY);
+        } catch { /* ignore */ }
+    },
+
+    describe(detail) {
+        const modeLabel = { follow: '跟随设备', day: '固定日间', night: '固定夜间' }[detail.mode] || detail.mode;
+        const whenLabel = detail.effective === 'day' ? '日间' : '夜间';
+        const parts = [];
+
+        if (detail.mode === 'follow') {
+            parts.push(`当前设备是${whenLabel}`);
+        } else {
+            parts.push(`已固定为${whenLabel}`);
+        }
+
+        if (detail.theme) {
+            parts.push(detail.themeResult === 'unchanged' ? `主题已是「${detail.theme}」`
+                : detail.themeResult === 'missing' ? `主题「${detail.theme}」找不到`
+                    : `主题 →「${detail.theme}」`);
+        } else if (this.getSettings().theme.enabled) {
+            parts.push(`主题：${whenLabel}这一档还没选`);
+        }
+
+        if (detail.wallpaper) {
+            parts.push(detail.wallpaperResult === 'unchanged' ? `壁纸已是「${detail.wallpaper}」`
+                : detail.wallpaperResult === 'missing' ? `壁纸「${detail.wallpaper}」找不到`
+                    : `壁纸 →「${detail.wallpaper}」`);
+            if (detail.lockedBackground && detail.wallpaperResult !== 'unchanged') {
+                parts.push('这个聊天锁了背景，画面上不会换');
+            }
+        } else if (this.getSettings().wallpaper.enabled) {
+            parts.push(`壁纸：${whenLabel}这一档还没选`);
+        }
+
+        if (!this.getSettings().theme.enabled && !this.getSettings().wallpaper.enabled) {
+            parts.push('两项动作都没开，现在切昼夜不会改动界面');
+        }
+
+        return `${modeLabel} · ${parts.join(' · ')}`;
+    },
+
+    isProblem(detail) {
+        return detail.themeResult === 'missing' || detail.wallpaperResult === 'missing';
+    },
+
+    setStatus(text, warn = false) {
+        const el = document.getElementById('stmd_dn_status');
+        if (!el) return;
+        el.textContent = text || '';
+        el.classList.toggle('stmd-dn-warn', Boolean(warn));
+    },
+
+    async applyTheme(name) {
+        const ctx = this.context();
+        if (!ctx?.executeSlashCommandsWithOptions) return 'missing';
+        if (ctx.powerUserSettings?.theme === name) return 'unchanged';
+        if (!this.listThemes().includes(name)) return 'missing';
+
+        await ctx.executeSlashCommandsWithOptions(`/theme ${this.quote(name)}`);
+        return ctx.powerUserSettings?.theme === name ? 'ok' : 'missing';
+    },
+
+    async applyWallpaper(file) {
+        const ctx = this.context();
+        if (!ctx?.executeSlashCommandsWithOptions) return 'missing';
+        if ((await this.currentWallpaper()) === file) return 'unchanged';
+
+        await ctx.executeSlashCommandsWithOptions(`/bg ${this.quote(file)}`);
+        return (await this.currentWallpaper()) === file ? 'ok' : 'missing';
+    },
+
+    /** /bg 不带参数会返回当前壁纸名（在 pipe 里） */
+    async currentWallpaper() {
+        const ctx = this.context();
+        if (!ctx?.executeSlashCommandsWithOptions) return '';
+        try {
+            const result = await ctx.executeSlashCommandsWithOptions('/bg');
+            return typeof result?.pipe === 'string' ? result.pipe : '';
+        } catch {
+            return '';
+        }
+    },
+
+    // ── 设备昼夜监听 ───────────────────────────────────────
+
+    watch() {
+        const shouldWatch = this.getSettings().enabled && needsSystemWatch(this.getSettings());
+        if (shouldWatch) {
+            if (this._mq) return;
+            this._mq = window.matchMedia('(prefers-color-scheme: dark)');
+            this._onSystemChange = () => {
+                debug('[模块-昼夜模式] 设备昼夜变化 →', this.systemIsDark() ? 'night' : 'day');
+                void this.apply('system');
+            };
+            this._mq.addEventListener?.('change', this._onSystemChange);
+            // iOS 切后台时事件可能丢：回到前台比一次「当前设备昼夜」和上次执行的是否一致，
+            // 只有真的变了才动（避免覆盖用户手动换的主题/壁纸）
+            this._onVisibility = () => {
+                if (document.visibilityState !== 'visible') return;
+                const planned = resolveActions({
+                    mode: this.getSettings().mode,
+                    systemIsDark: this.systemIsDark(),
+                    wallpaper: this.getSettings().wallpaper,
+                    theme: this.getSettings().theme,
+                }).effective;
+                if (planned !== this._lastEffective) void this.apply('visible');
+            };
+            document.addEventListener('visibilitychange', this._onVisibility);
+            debug('[模块-昼夜模式] 已监听设备昼夜。');
+            return;
+        }
+        this.unwatch();
+    },
+
+    unwatch() {
+        if (this._mq && this._onSystemChange) this._mq.removeEventListener?.('change', this._onSystemChange);
+        if (this._onVisibility) document.removeEventListener('visibilitychange', this._onVisibility);
+        this._mq = null;
+        this._onSystemChange = null;
+        this._onVisibility = null;
+    },
+
+    // ── 小工具 ─────────────────────────────────────────────
+
+    /** 斜杠命令参数：带空格/中文的名字要整体加引号 */
+    quote(value) {
+        return `"${String(value).replace(/(["\\])/g, '\\$1')}"`;
+    },
+
+    escapeHtml(value) {
+        return String(value ?? '')
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;')
+            .replaceAll("'", '&#39;');
+    },
+};

@@ -9,6 +9,7 @@ import {
     buildRegex, blockFor, applyRules, markdownSafeToken, escapeRegExp,
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
+import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '../modules/shared/day-night.js';
 
 let passed = 0;
 const test = (name, fn) => {
@@ -163,6 +164,77 @@ test('更新检查的镜像列表：都是 https、都指向 manifest.json、至
     }
     // raw 没有 CDN 缓存，必须留在列表里
     assert.ok(urls.some((url) => url.includes('raw.githubusercontent.com')));
+});
+
+console.log('shared/day-night.js');
+
+test('昼夜模式：非法值退回「跟随设备」', () => {
+    assert.equal(normalizeMode('day'), 'day');
+    assert.equal(normalizeMode('night'), 'night');
+    assert.equal(normalizeMode('follow'), 'follow');
+    assert.equal(normalizeMode('dark'), 'follow');
+    assert.equal(normalizeMode(undefined), 'follow');
+});
+
+test('昼夜模式：跟随设备时按设备昼夜取预设', () => {
+    const preset = {
+        wallpaper: { enabled: true, day: 'white.png', night: 'black.png' },
+        theme: { enabled: true, day: '日主题', night: '夜主题' },
+    };
+    const dark = resolveActions({ mode: 'follow', systemIsDark: true, ...preset });
+    assert.equal(dark.effective, 'night');
+    assert.equal(dark.wallpaper, 'black.png');
+    assert.equal(dark.theme, '夜主题');
+
+    const light = resolveActions({ mode: 'follow', systemIsDark: false, ...preset });
+    assert.equal(light.effective, 'day');
+    assert.equal(light.wallpaper, 'white.png');
+    assert.equal(light.theme, '日主题');
+});
+
+test('昼夜模式：固定日间/夜间时忽略设备状态', () => {
+    const preset = {
+        wallpaper: { enabled: true, day: 'white.png', night: 'black.png' },
+        theme: { enabled: false, day: '日主题', night: '夜主题' },
+    };
+    assert.equal(resolveActions({ mode: 'day', systemIsDark: true, ...preset }).effective, 'day');
+    assert.equal(resolveActions({ mode: 'night', systemIsDark: false, ...preset }).effective, 'night');
+    // 主题没开 → 不产生动作
+    assert.equal(resolveActions({ mode: 'day', systemIsDark: true, ...preset }).theme, null);
+});
+
+test('昼夜模式：没选这一档 / 没开开关 → 不动', () => {
+    assert.equal(resolveActions({ mode: 'day', wallpaper: { enabled: false, day: 'x.png' } }).wallpaper, null);
+    assert.equal(resolveActions({ mode: 'day', wallpaper: { enabled: true, day: '' } }).wallpaper, null);
+    assert.equal(resolveActions({ mode: 'day', wallpaper: { enabled: true, day: '   ' } }).wallpaper, null);
+    assert.equal(resolveActions({ mode: 'day', theme: {} }).theme, null);
+    assert.equal(resolveActions({}).effective, 'day');   // 跟随 + 系统亮色
+});
+
+test('昼夜模式：名字两边的空格会被清掉', () => {
+    assert.equal(resolveActions({ mode: 'night', wallpaper: { enabled: true, night: '  a b.png  ' } }).wallpaper, 'a b.png');
+});
+
+test('昼夜模式：只有「跟随 + 至少配了一个动作」才装设备监听', () => {
+    assert.equal(needsSystemWatch({ mode: 'follow' }), false);
+    assert.equal(needsSystemWatch({ mode: 'follow', wallpaper: { enabled: true } }), true);
+    assert.equal(needsSystemWatch({ mode: 'follow', theme: { enabled: true } }), true);
+    assert.equal(needsSystemWatch({ mode: 'day', wallpaper: { enabled: true } }), false);
+    assert.equal(needsSystemWatch({ mode: 'night', theme: { enabled: true } }), false);
+});
+
+test('上次记录：同一档 + 同一主题/壁纸 → 算「已经做过」', () => {
+    const record = { effective: 'day', theme: '日主题', wallpaper: 'white.png', at: 1 };
+    assert.equal(sameAsRecord(record, { effective: 'day', theme: '日主题', wallpaper: 'white.png' }), true);
+    // 差了任何一项都要重做
+    assert.equal(sameAsRecord(record, { effective: 'night', theme: '日主题', wallpaper: 'white.png' }), false);
+    assert.equal(sameAsRecord(record, { effective: 'day', theme: '别的', wallpaper: 'white.png' }), false);
+    assert.equal(sameAsRecord(record, { effective: 'day', theme: '日主题', wallpaper: 'black.png' }), false);
+    // 空值/未配置也要能比
+    assert.equal(sameAsRecord({ effective: 'day', theme: '', wallpaper: '' }, { effective: 'day' }), true);
+    assert.equal(sameAsRecord(null, { effective: 'day' }), false);
+    assert.equal(sameAsRecord(undefined, { effective: 'day' }), false);
+    assert.equal(sameAsRecord('oops', { effective: 'day' }), false);
 });
 
 console.log(`\n${passed} 项通过`);
