@@ -207,6 +207,10 @@ export const ResumeGen = {
             const headers = await getHeaders();
             const ctx = SillyTavern.getContext();
             const chatId = String(ctx.chatId || '');
+            // 还没打开任何聊天（欢迎页 / 角色列表）时什么都不做。
+            // 酒馆在「没有当前角色」时执行 reloadCurrentChat() 会走 resetChatState()，
+            // 聊天区被换成「你删除了一个角色或聊天，出于安全原因返回了这里」的安全提示。
+            if (!chatId || !ctx.chat?.length) return;
             let data = null;
 
             const pending = readPending();
