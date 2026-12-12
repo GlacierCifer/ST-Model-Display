@@ -2,22 +2,41 @@
 import { classifyHttp } from './classify.js';
 
 export const PATCH_STATUS = {
-    applied: { text: '已修复', tone: 'ok' },
-    pending: { text: '未应用', tone: 'off' },
+    applied: { text: '已启用', tone: 'ok' },
+    pending: { text: '已关闭', tone: 'off' },
     partial: { text: '部分应用', tone: 'warn' },
     conflict: { text: '冲突（酒馆版本变了）', tone: 'warn' },
     missing: { text: '目标文件不存在', tone: 'off' },
 };
 
-/** iOS 修复面板：一条 bug 一行，带状态与「应用 / 还原」。 */
+/**
+ * 启动加速补丁面板。
+ *
+ * 运行时补丁（后端用 --import 挂引擎）显示为开关：只改内存、不落盘，
+ * 前端补丁刷新页面生效，服务端补丁标「需重启」。
+ * 旧的文件模式后端退回「应用 / 还原」按钮，保证兼容。
+ */
 export function renderPatchesPanel(feature, module) {
     const body = module.stateOf(feature.id).body || {};
     const patches = body.patches || [];
+    const runtime = body.runtime === true;
     if (!patches.length) return '<div class="stmd-beta-line">后端没有找到补丁</div>';
     const rows = patches.map((item) => {
         const status = PATCH_STATUS[item.status] || { text: item.status, tone: 'idle' };
-        const canApply = item.status === 'pending' || item.status === 'partial';
-        const canRevert = item.status === 'applied' || item.status === 'partial';
+        const enabled = item.status === 'applied';
+        const actions = runtime
+            ? `
+                                <div class="stmd-beta-actions">
+                                    <label class="checkbox_label stmd-patch-toggle">
+                                        <input type="checkbox" data-patch-toggle="${item.id}"${enabled ? ' checked' : ''}>
+                                        <span>${enabled ? '已启用' : '已关闭'}${item.restart ? '（需重启）' : ''}</span>
+                                    </label>
+                                </div>`
+            : `
+                                <div class="stmd-beta-actions">
+                                    <button type="button" data-patch-apply="${item.id}"${enabled || item.status === 'partial' ? ' disabled' : ''}>应用</button>
+                                    <button type="button" data-patch-revert="${item.id}"${enabled || item.status === 'partial' ? '' : ' disabled'}>还原</button>
+                                </div>`;
         return `
                             <div class="stmd-patch" data-patch="${item.id}">
                                 <div class="stmd-patch-head">
@@ -31,17 +50,19 @@ export function renderPatchesPanel(feature, module) {
                                     <div>修复：${item.fix}</div>
                                     <div class="stmd-patch-meta">${item.target}${item.upstream ? ' · 上游 ' + item.upstream : ''}</div>
                                 </div>
-                                <div class="stmd-beta-actions">
-                                    <button type="button" data-patch-apply="${item.id}"${canApply ? '' : ' disabled'}>应用</button>
-                                    <button type="button" data-patch-revert="${item.id}"${canRevert ? '' : ' disabled'}>还原</button>
-                                </div>
+${actions}
                             </div>`;
     }).join('');
-    return `<div class="stmd-beta-line" id="stmd_patch_line">改的是酒馆前端文件：应用后刷新页面生效。</div>${rows}`;
+    const hint = runtime
+        ? '运行时补丁：开关只改内存、不落盘。前端补丁刷新页面生效；服务端补丁要重启酒馆。全部关闭 = 酒馆原版。'
+        : '改的是酒馆前端文件：应用后刷新页面生效。';
+    return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>${rows}`;
 }
 
 export function bindPatchesPanel(feature, module, panel) {
     const line = panel.querySelector('#stmd_patch_line');
+    const body = module.stateOf(feature.id).body || {};
+    const runtime = body.runtime === true;
     const action = async (id, direction) => {
         if (direction === 'apply') {
             const ok = confirm('应用这个补丁？\n\n会修改酒馆自己的前端文件（改动前自动备份）。应用后刷新页面生效。');
@@ -77,6 +98,41 @@ export function bindPatchesPanel(feature, module, panel) {
             button.dataset.open = open ? '' : '1';
         });
     });
+
+    if (runtime) {
+        panel.querySelectorAll('[data-patch-toggle]').forEach((input) => {
+            input.addEventListener('change', async () => {
+                const id = input.dataset.patchToggle;
+                const enabled = input.checked;
+                const wrap = input.closest('.stmd-patch-toggle');
+                if (line) line.textContent = enabled ? '启用中…' : '关闭中…';
+                const result = await module.fetchJson('/api/plugins/tavern-tools/runtime-patches/toggle', {
+                    method: 'POST',
+                    body: JSON.stringify({ id, enabled }),
+                });
+                if (result.status !== 200) {
+                    input.checked = !enabled;
+                    if (line) line.textContent = `失败：${result.body?.reason || `HTTP ${result.status}`}`;
+                    return;
+                }
+                const needsRestart = result.body?.needsRestart === true;
+                if (line) {
+                    line.textContent = enabled
+                        ? (needsRestart ? '已启用（服务端补丁，需重启酒馆）' : '已启用，刷新页面生效')
+                        : (needsRestart ? '已关闭（服务端补丁，需重启酒馆）' : '已关闭，刷新页面生效');
+                }
+                const chip = panel.querySelector(`.stmd-patch[data-patch="${id}"] .stmd-beta-chip`);
+                if (chip) {
+                    chip.textContent = enabled ? '已启用' : '已关闭';
+                    chip.dataset.tone = enabled ? 'ok' : 'off';
+                }
+                const span = wrap?.querySelector('span');
+                if (span) span.textContent = (enabled ? '已启用' : '已关闭') + (needsRestart ? '（需重启）' : '');
+                await module.probe(feature);
+            });
+        });
+        return;
+    }
 
     panel.querySelectorAll('[data-patch-apply]').forEach((button) => {
         button.addEventListener('click', () => action(button.dataset.patchApply, 'apply'));
