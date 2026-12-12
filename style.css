@@ -1292,6 +1292,9 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 }
 
 .stmd-beta-chip {
+    flex: 0 0 auto;
+    /* 徽章永远靠右：问号紧跟在标题后面 */
+    margin-left: auto;
     font-size: 0.76em;
     padding: 1px 8px;
     border-radius: 999px;
@@ -1628,11 +1631,23 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     display: flex;
     align-items: center;
     gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
 }
 
 .stmd-beta-head .checkbox_label {
     flex: 0 1 auto;
     min-width: 0;
+    overflow: hidden;
+}
+
+/* 标题必须单行：挤成两行时问号和「可用」会被对齐到第二行，看起来像换行了。
+   太长的标题省略号截断，完整内容在「?」的说明里。 */
+.stmd-beta-head .checkbox_label span {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .stmd-beta-helpbtn {
