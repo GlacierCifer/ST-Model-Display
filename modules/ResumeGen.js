@@ -137,6 +137,13 @@ export const ResumeGen = {
 
             const last = document.querySelector('#chat .mes.last_mes .mes_text');
             const shown = last?.textContent || '';
+            if (data.status === 'running') {
+                // 回来时服务端可能还在生成：每 3 秒再看一次，最多 2 分钟
+                this._retry = (this._retry || 0) + 1;
+                if (this._retry <= 40) setTimeout(() => void this.recover(), 3000);
+                return;
+            }
+            this._retry = 0;
             if (data.status !== 'ok' && data.status !== 'running') { writePending(null); return; }
             if (data.status === 'ok' && data.text.length <= shown.length + 20) {
                 writePending(null);
