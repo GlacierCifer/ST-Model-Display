@@ -182,8 +182,13 @@ ${rows}
     /** 有任意一条能力可用 = 这台机器已经装过后端 → 才显示安装指引。 */
     updateGuide() {
         const guide = document.getElementById('stmd_beta_guide');
-        if (!guide) return;
+        const group = document.querySelector('.stmd-group[data-group="beta"]');
         const anyReady = BETA_FEATURES.some((f) => this.stateOf(f.id).state === 'ready');
+        // 只按「后端到底在不在」决定整块要不要压暗：探测还没回来时不压暗；
+        // 全部探测完、一个可用的都没有，才说明没有后端 → 灰显。
+        const settled = BETA_FEATURES.every((f) => this.stateOf(f.id).state !== 'checking');
+        if (group) group.classList.toggle('stmd-group-offline', settled && !anyReady);
+        if (!guide) return;
         guide.style.display = anyReady ? '' : 'none';
         // 已经装好后端：默认收起教程，别占着功能列表的位置；想看再点开。
         if (anyReady && guide.dataset.autoCollapsed !== '1') {
