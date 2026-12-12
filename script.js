@@ -112,6 +112,13 @@ function initializeCombinedExtension() {
 
         const detailsFoldEnabled = getDetailsFoldEnabled();
 
+        // 「测试中」要读写设置：酒馆只把 extension_settings / saveSettingsDebounced
+        // 当模块导出、不是全局，所以在这里注入（裸用会在真实页面里抛 ReferenceError）。
+        BetaModule.deps = {
+            extensionSettings: extension_settings,
+            saveSettings: () => script.saveSettingsDebounced(),
+        };
+
         const combinedSettingsHtml = `
             <div id="misc_beautify_settings" class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">

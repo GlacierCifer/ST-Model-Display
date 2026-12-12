@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.10.2",
+  "version": "1.11.0",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.10.2：设置页那个「检查更新」按钮不再必失败——之前请求没带酒馆要求的 CSRF 令牌，被拦下后把一整页 HTML 弹给了你。现在更新和彻底重装都能走通；真出错时也只给一句人话，不再倒源码。"
+    "message": "版本 1.11.0：设置面板新增「测试中」分组，专门放依赖自建后端的功能。没装后端的同学看到的是一块灰的说明，不会发请求、不会报错；有后端才会亮起来。"
   }
 }

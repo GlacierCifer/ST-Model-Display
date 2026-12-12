@@ -140,22 +140,31 @@ export const BETA_FEATURES = [
 export const BetaModule = {
     name: 'stmd_beta',
 
+    /**
+     * 由 script.js 注入。酒馆把 `extension_settings` / `saveSettingsDebounced`
+     * 当模块导出，**不是全局**（1.10.2 之前 Updater 就栽在这上面），
+     * 所以这里不能裸用；注入后才能在真实页面里读写设置。
+     */
+    deps: { extensionSettings: null, saveSettings: null },
+
     /** 运行时状态：不落盘（每次会话重新探测），避免把「上次能连」当成现在能连。 */
     _state: {},
     _bodies: {},
     _probed: false,
 
     getSettings() {
-        const settings = (extension_settings.misc_beautify ||= {});
-        settings.beta ||= {};
+        const ext = this.deps.extensionSettings;
+        if (!ext) return {};
+        ext.misc_beautify ||= {};
+        ext.misc_beautify.beta ||= {};
         for (const feature of BETA_FEATURES) {
-            settings.beta[feature.id] ||= { enabled: false };
+            ext.misc_beautify.beta[feature.id] ||= { enabled: false };
         }
-        return settings.beta;
+        return ext.misc_beautify.beta;
     },
 
     saveSettings() {
-        try { saveSettingsDebounced(); } catch (e) { debug('保存测试中设置失败', e); }
+        try { this.deps.saveSettings?.(); } catch (e) { debug('保存测试中设置失败', e); }
     },
 
     stateOf(id) {
@@ -215,7 +224,9 @@ ${rows}
             document.getElementById(`stmd_beta_${feature.id}_toggle`)
                 ?.addEventListener('change', (event) => {
                     const enabled = Boolean(event.target.checked);
-                    this.getSettings()[feature.id].enabled = enabled;
+                    const store = this.getSettings();
+                    if (!store[feature.id]) return;
+                    store[feature.id].enabled = enabled;
                     this.saveSettings();
                     if (enabled) this.mount(feature);
                     else this.unmount(feature);
@@ -288,12 +299,13 @@ ${rows}
 
         const toggle = document.getElementById(`stmd_beta_${feature.id}_toggle`);
         const settings = this.getSettings()[feature.id];
+        const enabled = Boolean(settings?.enabled);
         const ready = state.state === 'ready';
 
         if (toggle) {
             // 只有「可用」才允许勾选；其余一律置灰，界面上不给操作入口。
             toggle.disabled = !ready;
-            toggle.checked = ready && Boolean(settings.enabled);
+            toggle.checked = ready && enabled;
         }
 
         if (!ready) {
@@ -303,7 +315,7 @@ ${rows}
             return;
         }
 
-        if (settings.enabled) this.mount(feature);
+        if (enabled) this.mount(feature);
     },
 
     // ── 功能面板（只在探测通过且用户开启后渲染）────────────
