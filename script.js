@@ -685,14 +685,20 @@ $(document).ready(() => {
         if (waitForExtensionSettings()) return;
         frames += 1;
         if (frames < 120) requestAnimationFrame(tick);
-        else console.warn('[小美化集] 找不到 #extensions_settings，设置面板未插入');
+        else {
+            // 以前这里只有一条 console.warn：手机上根本没有控制台，用户看到的就是
+            // 「装好了但没有面板」，也没有任何提示。改成日志 + 一条可见的 toast。
+            const message = '[小美化集] 找不到 #extensions_settings，设置面板未插入';
+            console.error(message);
+            try {
+                if (window.toastr?.error) {
+                    window.toastr.error(
+                        '设置面板没能插入页面。通常是酒馆前端版本变了，或设置区被别的扩展卡住；刷新页面重试一次，仍然不行就到「扩展」页确认本扩展已启用。',
+                        '小美化集',
+                    );
+                }
+            } catch (e) { /* toastr 不可用就算了，控制台那条还在 */ }
+        }
     };
     requestAnimationFrame(tick);
 });
-
-
-
-
-
-
-

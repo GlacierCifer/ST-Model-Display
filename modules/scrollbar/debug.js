@@ -1,5 +1,3 @@
-import {  } from './deps.js';
-
 /** 从 Scrollbar.js 拆出：debug。成员在门面里合并成同一个对象，this 指向不变。 */
 export const debugMethods = {
     /** 设备自检：在屏幕上跑一组断言（真机没有 JS 控制台，靠截图读结果） */
