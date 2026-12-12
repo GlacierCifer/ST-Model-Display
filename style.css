@@ -1602,3 +1602,23 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     line-height: 1.65;
     opacity: 0.72;
 }
+
+/* 「查看说明」折叠：默认收起，只留状态/数据/效果/按钮 */
+.stmd-beta-help {
+    margin: 4px 0 6px;
+    font-size: 0.8em;
+    opacity: 0.72;
+}
+
+.stmd-beta-help summary {
+    cursor: pointer;
+    opacity: 0.75;
+    font-size: 0.95em;
+    padding: 2px 0;
+}
+
+.stmd-beta-help-body {
+    padding: 4px 0 2px 12px;
+    line-height: 1.7;
+    border-left: 2px solid color-mix(in srgb, currentColor 12%, transparent);
+}

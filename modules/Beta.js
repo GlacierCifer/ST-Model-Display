@@ -293,9 +293,14 @@ function renderPatchesPanel(feature, module) {
                                     <span class="stmd-patch-title">${item.title}</span>
                                     <span class="stmd-beta-chip" data-tone="${status.tone}">${status.text}</span>
                                 </div>
-                                <div class="stmd-patch-why">${item.why}</div>
-                                <div class="stmd-patch-fix">修复：${item.fix}</div>
-                                <div class="stmd-patch-meta">${item.target}${item.upstream ? ' · 上游 ' + item.upstream : ''}</div>
+                                <details class="stmd-beta-help">
+                                    <summary>查看说明</summary>
+                                    <div class="stmd-beta-help-body">
+                                        <div>${item.why}</div>
+                                        <div>修复：${item.fix}</div>
+                                        <div class="stmd-patch-meta">${item.target}${item.upstream ? ' · 上游 ' + item.upstream : ''}</div>
+                                    </div>
+                                </details>
                                 <div class="stmd-beta-actions">
                                     <button type="button" data-patch-apply="${item.id}"${canApply ? '' : ' disabled'}>应用</button>
                                     <button type="button" data-patch-revert="${item.id}"${canRevert ? '' : ' disabled'}>还原</button>
@@ -608,7 +613,6 @@ export const BetaModule = {
                                 <span>${feature.title}</span>
                             </label>
                             <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
-                            <div class="stmd-beta-note">${feature.note}</div>
                             <div class="stmd-beta-panel" id="stmd_beta_${feature.id}_panel" style="display: none;"></div>
                         </div>`).join('');
 
@@ -832,6 +836,10 @@ ${rows}
         // 以前只有一行，动作执行完把回执画上去，状态数字就被覆盖成 0 了。
         return `<div class="stmd-beta-line" id="stmd_beta_${feature.id}_detail"></div>
                             <div class="stmd-beta-line stmd-beta-effect" id="stmd_beta_${feature.id}_effect"></div>
+                            <details class="stmd-beta-help">
+                                <summary>查看说明</summary>
+                                <div class="stmd-beta-help-body">${feature.note || ""}</div>
+                            </details>
                             <div class="stmd-beta-line stmd-beta-action-line" id="stmd_beta_${feature.id}_line"></div>
                             <div class="stmd-beta-actions">
                                 <button type="button" id="stmd_beta_${feature.id}_reload" style="display: none;">刷新页面</button>

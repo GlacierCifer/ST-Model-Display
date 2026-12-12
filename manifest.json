@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.16.3",
+  "version": "1.16.4",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.16.3：「头像优化」新增效果说明——打开角色列表/进入角色/群聊头像时，头像从卡内原图换成派生图，首屏少加载多少 MB；「背景压缩」也说明换背景快在哪。"
+    "message": "版本 1.16.4：测试中面板收起说明——默认只显示状态、关键数据、效果和按钮，详细解释收进「查看说明」。"
   }
 }
