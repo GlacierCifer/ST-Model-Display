@@ -10,7 +10,7 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '../modules/shared/day-night.js';
-import { classifyProbe, versionAtLeast, BETA_FEATURES } from '../modules/Beta.js';
+import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES } from '../modules/Beta.js';
 
 let passed = 0;
 const test = (name, fn) => {
@@ -362,12 +362,41 @@ test('探测分类：合格后端才算 ready', () => {
 });
 
 test('测试中的功能：探测路径必须同源（免证书、免跨域）', () => {
-    assert.ok(BETA_FEATURES.length > 0);
+    assert.ok(BETA_FEATURES.length >= 3, '至少要有去重 / 头像 / 背景压缩三条');
     for (const feature of BETA_FEATURES) {
         assert.ok(feature.id && feature.title, `${feature.id} 缺少 id/title`);
-        assert.match(feature.probePath, /^\/api\//, `${feature.id} 的探测路径必须是以 / 开头的同源路径`);
+        assert.match(feature.probePath, /^\/api\/|^\/tt-/, `${feature.id} 的探测路径必须是同源路径`);
         assert.doesNotMatch(feature.probePath, /^https?:/);
+        for (const action of feature.actions || []) {
+            assert.match(action.path, /^\/api\/|^\/tt-/, `${feature.id}/${action.label} 必须同源`);
+            assert.ok(['GET', 'POST'].includes(action.method), `${feature.id}/${action.label} 方法不规范`);
+        }
     }
+});
+
+test('HTTP 层分类：没有后端不等于后端坏了', () => {
+    assert.equal(classifyHttp(404).state, 'missing');
+    assert.equal(classifyHttp(0).state, 'offline');
+    assert.equal(classifyHttp(401).state, 'auth');
+    assert.equal(classifyHttp(502).state, 'error');
+    assert.equal(classifyHttp(200).state, 'ok');
+});
+
+test('头像：符号链接没建好要说出来，不能当成可用', () => {
+    const avatar = BETA_FEATURES.find((f) => f.id === 'avatar');
+    assert.equal(avatar.interpret({ ok: true, cards: 107, display: 107, linked: false }).state, 'bad');
+    assert.equal(avatar.interpret({ ok: true, cards: 107, display: 107, linked: true }).state, 'ready');
+    // 有卡但一张派生图都没有：可用，但提示先重建
+    const empty = avatar.interpret({ ok: true, cards: 107, display: 0, linked: true });
+    assert.equal(empty.state, 'ready');
+    assert.match(empty.detail, /重建/);
+});
+
+test('背景压缩：接口没建时走「不认识」，不会误开', () => {
+    const shrink = BETA_FEATURES.find((f) => f.id === 'bgShrink');
+    assert.equal(shrink.interpret(null).state, 'bad');
+    assert.equal(shrink.interpret({ ok: false }).state, 'bad');
+    assert.equal(shrink.interpret({ ok: true, overLimit: 3, total: 42 }).state, 'ready');
 });
 
 console.log(`\n${passed} 项通过`);

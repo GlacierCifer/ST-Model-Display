@@ -19,9 +19,6 @@ import { requestHeaders } from './shared/request-headers.js';
 /** 探测请求的超时：后端在内网/本机时毫秒级，3 秒够用又不至于卡住面板。 */
 const PROBE_TIMEOUT_MS = 3000;
 
-/** 每个功能的最低后端版本。后端 /status 要返回 { ok:true, version:"x.y.z" }。 */
-const MIN_BACKEND_VERSION = '1.0.0';
-
 /** 把 "1.2.3" 拆成数字数组，非数字段按 0。 */
 const parseVersion = (value) => String(value ?? '')
     .split('.')
@@ -40,23 +37,32 @@ export function versionAtLeast(candidate, required) {
 }
 
 /**
- * 纯函数：把一次探测的「HTTP 状态 + JSON」翻译成一个状态。
- * 单独抽出来是为了能在 node 里断言，不必真起一个后端。
- *
- * @returns {{state:'ready'|'missing'|'auth'|'offline'|'error'|'old'|'bad', version?:string, status?:number}}
+ * 纯函数：只看 HTTP 层。把「后端根本不在」和「后端坏了」分开——
+ * 前者是绝大多数用户的情况，界面上不该出现任何红色/报错感。
  */
-export function classifyProbe(status, body) {
+export function classifyHttp(status) {
     if (status === 0) return { state: 'offline' };
     if (status === 404) return { state: 'missing' };
     if (status === 401 || status === 403) return { state: 'auth', status };
     if (status >= 500) return { state: 'error', status };
     if (status !== 200) return { state: 'error', status };
+    return { state: 'ok', status };
+}
+
+/**
+ * 兼容旧自测：酒馆插件约定 200 + { ok:true, version } 的探测体。
+ * 只对声明了 minVersion 的功能生效；没有 version 的功能由各自的 interpret 判断。
+ */
+export function classifyProbe(status, body, minVersion = '1.0.0') {
+    const http = classifyHttp(status);
+    if (http.state !== 'ok') return http;
     if (!body || body.ok !== true) return { state: 'bad', status };
-    const version = String(body.version || '');
-    if (!versionAtLeast(version, MIN_BACKEND_VERSION)) {
-        return { state: 'old', version };
+    if (minVersion) {
+        const version = String(body.version || '');
+        if (!versionAtLeast(version, minVersion)) return { state: 'old', version };
+        return { state: 'ready', version };
     }
-    return { state: 'ready', version };
+    return { state: 'ready' };
 }
 
 /** 状态 → 界面上的文字与颜色档位。 */
@@ -74,18 +80,60 @@ const STATE_TEXT = {
 
 /**
  * 测试中的功能清单。新增一个后端功能就加一条：
- * probePath 只读（GET），返回 { ok, version, ... }；调用路径同源，免证书免依赖。
+ *   probePath  同源只读接口（GET），返回 JSON 就行
+ *   interpret  把 200 的响应体翻译成 { state, detail }；只关心「能不能用」和「说一句人话」
+ *   actions    面板上的按钮（path/method/label），全部同源、用酒馆的 CSRF 头
  */
 export const BETA_FEATURES = [
     {
         id: 'dedupe',
         title: '角色卡去重',
-        note: '角色卡里的同一份数据会被酒馆存两遍（chara 与 ccv3）。去重保留 V2，体积约减一半。需要服务器上装 stmd-dedupe 后端插件。',
-        probePath: '/api/plugins/stmd-dedupe/status',
-        endpoints: {
-            dedupe: '/api/plugins/stmd-dedupe/dedupe',
-            auto: '/api/plugins/stmd-dedupe/auto',
+        note: '角色卡里的同一份数据会被酒馆存两遍（chara 与 ccv3）。去重保留 V2，体积约减一半。需要服务器上的维护 API（/tt-maintenance/）。',
+        probePath: '/tt-maintenance/status',
+        minVersion: '',
+        interpret: (body) => (body && typeof body.cards === 'number'
+            ? { state: 'ready', detail: `${body.cards} 张 · ${Number(body.totalMB ?? 0).toFixed(1)} MB · 含 V3 ${body.withCcv3 ?? '?'} 张` }
+            : { state: 'bad' }),
+        actions: [
+            { label: '刷新状态', path: '/tt-maintenance/status', method: 'GET', refresh: true },
+            { label: '预览可省空间', path: '/tt-maintenance/dedupe', method: 'POST', body: { keep: 'chara', scope: 'all', dry: true }, refresh: true },
+            { label: '立即去重', path: '/tt-maintenance/dedupe', method: 'POST', body: { keep: 'chara', scope: 'all' }, refresh: true },
+        ],
+    },
+    {
+        id: 'avatar',
+        title: '角色卡头像优化',
+        note: '把角色卡里的展示图剥离成派生小图，页面只加载派生图。需要服务器上的 tavern-avatar 插件（它会自己往页面注入显示逻辑，这里只管状态与重建）。',
+        probePath: '/api/plugins/tavern-avatar/status',
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            if (body.linked !== true) return { state: 'bad', detail: '符号链接没建好，页面取不到派生图' };
+            const cards = body.cards ?? 0;
+            const display = body.display ?? 0;
+            if (cards >= 0 && display === 0) return { state: 'ready', detail: `${cards} 张卡，但还没有派生图，点「重建」生成一次` };
+            return { state: 'ready', detail: `${display} 张派生图 · 卡 ${cards} 张 · 大图 ${body.big ?? 0} 张` };
         },
+        actions: [
+            { label: '刷新状态', path: '/api/plugins/tavern-avatar/status', method: 'GET', refresh: true },
+            { label: '检查', path: '/api/plugins/tavern-avatar/check', method: 'GET', refresh: true },
+            { label: '重建派生图', path: '/api/plugins/tavern-avatar/rebuild', method: 'POST', body: {}, refresh: true },
+        ],
+    },
+    {
+        id: 'bgShrink',
+        title: '背景图自动压缩',
+        note: '背景目录里超过 1MB 的图自动压到长边 2400 / JPEG q85，原件备份。需要服务器上的 tavern-tools 插件提供状态接口。',
+        // 这个接口还没建：没有它就走「未检测到后端」，不会误开。
+        probePath: '/api/plugins/tavern-tools/bg-shrink/status',
+        interpret: (body) => (body && body.ok === true
+            ? { state: 'ready', detail: `${body.overLimit ?? '?'} 张超过 1MB · 共 ${body.total ?? '?'} 张` }
+            : { state: 'bad' }),
+        actions: [
+            { label: '刷新状态', path: '/api/plugins/tavern-tools/bg-shrink/status', method: 'GET', refresh: true },
+            { label: '预览会压哪些', path: '/api/plugins/tavern-tools/bg-shrink/run', method: 'POST', body: { dryRun: true }, refresh: true },
+            { label: '立即压缩一轮', path: '/api/plugins/tavern-tools/bg-shrink/run', method: 'POST', body: { dryRun: false }, refresh: true },
+        ],
+        needsBackend: 'tavern-tools',
     },
 ];
 
@@ -94,6 +142,7 @@ export const BetaModule = {
 
     /** 运行时状态：不落盘（每次会话重新探测），避免把「上次能连」当成现在能连。 */
     _state: {},
+    _bodies: {},
     _probed: false,
 
     getSettings() {
@@ -159,9 +208,7 @@ ${rows}
         if (group) {
             const head = group.querySelector('.stmd-group-head');
             head?.addEventListener('click', () => this.ensureProbed());
-            if (group.classList.contains('is-open') || group.querySelector('.stmd-group-body')?.style.display === 'block') {
-                this.ensureProbed();
-            }
+            if (group.classList.contains('open')) this.ensureProbed();
         }
 
         for (const feature of BETA_FEATURES) {
@@ -184,16 +231,18 @@ ${rows}
     },
 
     async probeAll() {
-        for (const feature of BETA_FEATURES) {
-            this.setState(feature, { state: 'checking' });
-        }
+        for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
         await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
     },
 
     async probe(feature) {
         const result = await this.fetchJson(feature.probePath, { method: 'GET' });
-        const classified = classifyProbe(result.status, result.body);
-        debug(`探测 ${feature.id}:`, classified);
+        const http = classifyHttp(result.status);
+        let classified = http;
+        if (http.state === 'ok') {
+            classified = { ...(feature.interpret?.(result.body) || { state: 'bad' }), body: result.body };
+        }
+        debug(`探测 ${feature.id}:`, classified.state);
         this.setState(feature, classified);
     },
 
@@ -227,13 +276,14 @@ ${rows}
     setState(feature, state) {
         const previous = this.stateOf(feature.id);
         this._state[feature.id] = state;
+        if (state.body) this._bodies[feature.id] = state.body;
 
         const chip = document.getElementById(`stmd_beta_${feature.id}_state`);
         if (chip) {
             const info = STATE_TEXT[state.state] || STATE_TEXT.error;
             chip.textContent = info.text;
             chip.dataset.tone = info.tone;
-            chip.title = state.version ? `后端版本 ${state.version}` : '';
+            chip.title = state.detail || '';
         }
 
         const toggle = document.getElementById(`stmd_beta_${feature.id}_toggle`);
@@ -249,11 +299,7 @@ ${rows}
         if (!ready) {
             // 后端不在了：如果原来开着，就地收起来，别让面板停在一个不工作的状态。
             if (previous.state === 'ready') this.unmount(feature);
-            const panel = document.getElementById(`stmd_beta_${feature.id}_panel`);
-            if (panel) {
-                panel.style.display = 'none';
-                panel.innerHTML = '';
-            }
+            this.unmount(feature);
             return;
         }
 
@@ -269,7 +315,7 @@ ${rows}
         panel.style.display = '';
         panel.innerHTML = this.panelHtml(feature);
         this.bindPanel(feature);
-        this.refreshStatus(feature);
+        this.renderLine(feature, this.stateOf(feature.id).detail || '');
     },
 
     unmount(feature) {
@@ -281,69 +327,43 @@ ${rows}
     },
 
     panelHtml(feature) {
-        if (feature.id === 'dedupe') {
-            return `
-                            <div class="stmd-beta-line" id="stmd_beta_dedupe_line">读取中…</div>
-                            <div class="stmd-beta-actions">
-                                <button type="button" id="stmd_beta_dedupe_refresh">刷新状态</button>
-                                <button type="button" id="stmd_beta_dedupe_dry">预览可省空间</button>
-                                <button type="button" id="stmd_beta_dedupe_run">立即去重</button>
-                            </div>`;
-        }
-        return '';
+        const buttons = (feature.actions || []).map((action, index) => (
+            `<button type="button" data-beta-action="${index}">${action.label}</button>`
+        )).join('');
+        return `<div class="stmd-beta-line" id="stmd_beta_${feature.id}_line"></div>
+                            <div class="stmd-beta-actions">${buttons}</div>`;
+    },
+
+    renderLine(feature, text) {
+        const line = document.getElementById(`stmd_beta_${feature.id}_line`);
+        if (line) line.textContent = text;
     },
 
     bindPanel(feature) {
-        if (feature.id !== 'dedupe') return;
-        document.getElementById('stmd_beta_dedupe_refresh')
-            ?.addEventListener('click', () => this.refreshStatus(feature));
-        document.getElementById('stmd_beta_dedupe_dry')
-            ?.addEventListener('click', () => this.runDedupe(feature, { dryRun: true }));
-        document.getElementById('stmd_beta_dedupe_run')
-            ?.addEventListener('click', () => this.runDedupe(feature, { dryRun: false }));
-    },
-
-    async refreshStatus(feature) {
-        const line = document.getElementById('stmd_beta_dedupe_line');
-        if (!line) return;
-        const result = await this.fetchJson(feature.probePath, { method: 'GET' });
-        const classified = classifyProbe(result.status, result.body);
-        if (classified.state !== 'ready') {
-            // 运行中后端消失：退回未检测状态，面板自己会收起。
-            this.setState(feature, classified);
-            return;
-        }
-        const status = result.body || {};
-        line.textContent = `${status.cards ?? '?'} 张角色卡 · ${Number(status.totalMB ?? 0).toFixed(1)} MB`
-            + ` · 含 V3 ${status.withCcv3 ?? '?'} 张`
-            + (status.auto ? ' · 自动去重已开' : '');
-    },
-
-    async runDedupe(feature, { dryRun }) {
-        const line = document.getElementById('stmd_beta_dedupe_line');
-        if (line) line.textContent = dryRun ? '正在统计…' : '正在去重…（大卡库需要一会）';
-        const result = await this.fetchJson(feature.endpoints.dedupe, {
-            method: 'POST',
-            body: JSON.stringify({ keep: 'chara', scope: 'all', dry: Boolean(dryRun) }),
+        const panel = document.getElementById(`stmd_beta_${feature.id}_panel`);
+        if (!panel) return;
+        panel.querySelectorAll('[data-beta-action]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const action = feature.actions[Number(button.dataset.betaAction)];
+                if (action) this.runAction(feature, action);
+            });
         });
-        const classified = classifyProbe(result.status, result.body);
-        if (classified.state !== 'ready') {
-            this.setState(feature, classified);
-            if (line) line.textContent = '后端不可用了，已收起这一项。';
+    },
+
+    async runAction(feature, action) {
+        this.renderLine(feature, `${action.label}…`);
+        const result = await this.fetchJson(action.path, {
+            method: action.method,
+            body: action.method === 'GET' ? undefined : JSON.stringify(action.body || {}),
+        });
+        const http = classifyHttp(result.status);
+        if (http.state !== 'ok') {
+            // 运行中后端消失：退回不可用，面板自己会收起。
+            this.setState(feature, http);
             return;
         }
-        const body = result.body || {};
-        if (line) {
-            if (body.ok === false) {
-                line.textContent = `失败：${body.error || '后端没说明原因'}`;
-            } else if (dryRun) {
-                const stats = body.stats || {};
-                line.textContent = `可省 ${Number(body.savedMB ?? 0).toFixed(1)} MB`
-                    + (stats.cards ? ` · ${stats.cards} 张卡` : '');
-            } else {
-                const stats = body.stats || {};
-                line.textContent = `完成 · ${stats.cards ?? '?'} 张 · ${Number(stats.totalMB ?? 0).toFixed(1)} MB`;
-            }
-        }
+        const interpreted = feature.interpret?.(result.body) || { state: 'bad' };
+        this.setState(feature, { ...interpreted, body: result.body });
+        this.renderLine(feature, interpreted.detail || (result.body?.output ? String(result.body.output).trim() : '完成'));
     },
 };
