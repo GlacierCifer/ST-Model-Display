@@ -270,7 +270,13 @@ ${rows}
         const result = await this.fetchJson(feature.probePath, { method: 'GET' });
         const http = classifyHttp(result.status);
         let classified = http;
-        if (http.state === 'ok') {
+        if (http.state !== 'ok') {
+            // 5xx 但后端说明了原因（脚本跑不起来 / 目录不存在）：这是「不可用」，
+            // 不是「报错」。原因塞进 title，鼠标停留能看到，界面上不制造红色警报感。
+            if (result.body && result.body.reason) {
+                classified = { state: 'unavailable', detail: String(result.body.reason) };
+            }
+        } else {
             classified = { ...(feature.interpret?.(result.body) || { state: 'bad' }), body: result.body };
         }
         debug(`探测 ${feature.id}:`, classified.state);
