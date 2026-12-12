@@ -95,6 +95,7 @@ export const ResumeGen = {
     init() {
         if (installed) return;
         installed = true;
+        try { window.__stmdResumeGen = true; window.__stmdGenProxyEnabled = enabled(); } catch { /* ignore */ }
 
         // 开关被关掉时明确提示一次：否则切后台会静默丢内容
         if (!enabled()) {
