@@ -4,7 +4,7 @@
 
 ![设置面板总览](docs/screenshots/panel-overview.png)
 
-> 当前版本 **1.11.0** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
+> 当前版本 **1.17.6** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
 
 ## 功能一览
 
@@ -125,7 +125,9 @@ git clone https://github.com/GlacierCifer/ST-Model-Display.git
 
 ```
 manifest.json          # 扩展清单（版本、加载入口、更新说明）
-script.js              # 入口：设置面板 + 各模块装配
+bundle.js              # 酒馆实际加载的入口：由 script.js + modules/ 打包而成（生成物，勿手改）
+build.mjs              # 打包脚本（esbuild），见「构建」
+script.js              # 源码入口：设置面板 + 各模块装配
 style.css              # 面板与卡片的样式
 modules/
   ModelDisplay.js      # 模型名称
@@ -146,10 +148,25 @@ modules/
     stream.js          # 流式切段/签名/前端卡判定（纯逻辑，可单测）
     privacy-rules.js   # 打码规则：正则、黑框字符、替换（纯逻辑，可单测）
     day-night.js       # 昼夜预设解析：模式 + 设备昼夜 → 这次执行什么（纯逻辑，可单测）
+    extension-root.js  # 扩展根目录 / 版本号（打包与源码两种模式都正确）
 test/
   run.mjs              # 纯逻辑自测：node test/run.mjs
 docs/screenshots/      # README 用图
 ```
+
+## 构建
+
+酒馆加载的是 `bundle.js`（`manifest.json` 的 `js` 字段）。**32 个模块合成一个文件**，
+冷启动时扩展只剩 `bundle.js` + `style.css` 两个请求；不打包时每个模块都是独立请求，
+直连酒馆（HTTP/1.1，同源 6 连接）要排队好几轮。
+
+```bash
+npm install        # 只装开发依赖（esbuild）
+npm run build      # 生成 bundle.js；版本号取自 manifest.json
+```
+
+改完 `script.js` / `modules/` 后必须重新 `npm run build` 并**把 bundle.js 一起提交**，
+否则线上跑的还是旧代码。CI 会校验 bundle.js 与源码是否同步。
 
 ## 自测
 

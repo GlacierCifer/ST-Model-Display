@@ -13,6 +13,7 @@ import { DayNightModule } from './modules/DayNight.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
 import { BetaModule } from './modules/Beta.js';
+import { BootModule } from './modules/Boot.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -20,6 +21,7 @@ const DEFAULT_DETAILS_FOLD_ENABLED = true;
 
 let combinedExtensionInitialized = false;
 let settingsEventsBound = false;
+let panelBuilt = false;
 
 function getDetailsFoldEnabled() {
     const settings = extension_settings.misc_beautify || {};
@@ -118,8 +120,6 @@ function initializeCombinedExtension() {
         window.__stmdModelDisplay = ModelDisplayModule;   // 调试/自测出口
         window.__stmdDayNight = DayNightModule;           // 调试/自测出口
 
-        const detailsFoldEnabled = getDetailsFoldEnabled();
-
         // 「测试中」要读写设置：酒馆只把 extension_settings / saveSettingsDebounced
         // 当模块导出、不是全局，所以在这里注入（裸用会在真实页面里抛 ReferenceError）。
         BetaModule.deps = {
@@ -127,15 +127,48 @@ function initializeCombinedExtension() {
             saveSettings: () => script.saveSettingsDebounced(),
         };
 
-        const combinedSettingsHtml = `
-            <div id="misc_beautify_settings" class="inline-drawer">
-                <div class="inline-drawer-toggle inline-drawer-header">
-                    <b>小美化集</b>
-                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-                </div>
+        // 面板内容很贵（10 个模块的 HTML），但它要等用户打开设置才用得上：
+        // 这里只插抽屉外壳，内容交给 buildPanel() 在「首次可见 / 用户点开 / 空闲」时建。
+        mountPanelShell();
+        runIncidentInits();
+        schedulePanelBuild();
 
-                <div class="inline-drawer-content" style="display: none;">
+        debug('初始化完成。');
+    } catch (error) {
+        console.error('[小美化集] 初始化时发生致命错误:', error);
+    }
+}
 
+/**
+ * 各模块的 init：不依赖设置面板，必须在激活时就跑（皮肤、打码、模型名都在这里）。
+ * 顺序按「谁影响第一屏」排：渲染器接管卡片 → 打码（渲染前钩子）→ 其余。
+ * 以前渲染器排在壁纸取色/滚动条之后，而壁纸采样要 ~94ms、滚动条 ~79ms，
+ * 等于卡片多裸奔 170ms。
+ */
+function runIncidentInits() {
+    runModule('启动测速', () => BootModule.init());
+    runModule('苹果渲染器', () => RendererModule.init());
+    runModule('打码模式', () => PrivacyMaskModule.init());
+    runModule('模型显示', () => ModelDisplayModule.init());
+    runModule('输入框', () => PlaceholderModule.init());
+    runModule('全局字体', () => GlobalFontModule.init());
+    runModule('标语注入', () => SloganInjectionModule.init());
+    runModule('主页分组', () => RecentFoldersModule.init());
+    // 壁纸取色要尽早跑：滚动条想用「壁纸重点色」时依赖它
+    runModule('壁纸取色', () => ThemeColorModule.init());
+    runModule('滚动条', () => ScrollbarModule.init());
+    // 昼夜模式要能换壁纸/换主题：等酒馆把主题下拉和壁纸列表准备好之后再跑，
+    // 同时排在上面几个之后——换壁纸会让壁纸取色重算，先让它们都就位。
+    runModule('昼夜模式', () => DayNightModule.init());
+    if (getDetailsFoldEnabled()) {
+        runModule('折叠框收起', () => DetailsFoldModule.init());
+    }
+}
+
+/** 设置面板的内容（除抽屉外壳以外的全部 HTML）。只在 buildPanel() 里调用一次。 */
+function renderPanelContent() {
+    const detailsFoldEnabled = getDetailsFoldEnabled();
+    return `
                     <div class="version-row">
                         <i
                             id="misc_quick_refresh_btn"
@@ -305,15 +338,32 @@ function initializeCombinedExtension() {
                     <!-- 测试中：依赖自建后端。没有后端的用户看到的是一整块灰的说明，
                          不发请求、不报错；展开这一组才会探测一次。 -->
                     ${BetaModule.renderSettingsHtml()}
+    `;
+}
 
-
+/** 抽屉外壳：先让「小美化集」出现在设置区里，内容稍后再填。 */
+function mountPanelShell() {
+    // 防止热重载或重复初始化时重复插入设置面板。
+    $('#misc_beautify_settings').remove();
+    $('#extensions_settings').append(`
+            <div id="misc_beautify_settings" class="inline-drawer">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <b>小美化集</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                 </div>
-            </div>
-        `;
 
-        // 防止热重载或重复初始化时重复插入设置面板。
-        $('#misc_beautify_settings').remove();
-        $('#extensions_settings').append(combinedSettingsHtml);
+                <div class="inline-drawer-content" style="display: none;"></div>
+            </div>`);
+}
+
+/** 构建面板内容并绑定事件；重复调用安全（失败会允许下次重试）。 */
+function buildPanel() {
+    if (panelBuilt) return;
+    const content = document.querySelector('#misc_beautify_settings .inline-drawer-content');
+    if (!content) return;
+    panelBuilt = true;
+    try {
+        content.innerHTML = renderPanelContent();
 
         if (!settingsEventsBound) {
             bindMainSettingsEvents();
@@ -331,36 +381,58 @@ function initializeCombinedExtension() {
         runModule('打码设置', () => PrivacyMaskModule.bindSettingsEvents());
         runModule('主页分组设置', () => RecentFoldersModule.bindSettingsEvents());
 
-
-        // 面板已经插好，再跑各模块的 init：这样某个模块炸了，用户仍有入口把它关掉。
-        // 顺序按「谁影响第一屏」排：渲染器接管卡片 → 打码（渲染前钩子）→ 其余。
-        // 以前渲染器排在壁纸取色/滚动条之后，而壁纸采样要 ~94ms、滚动条 ~79ms，
-        // 等于卡片多裸奔 170ms。
-        runModule('苹果渲染器', () => RendererModule.init());
-        runModule('打码模式', () => PrivacyMaskModule.init());
-        runModule('模型显示', () => ModelDisplayModule.init());
-        runModule('输入框', () => PlaceholderModule.init());
-        runModule('全局字体', () => GlobalFontModule.init());
-        runModule('标语注入', () => SloganInjectionModule.init());
-        runModule('主页分组', () => RecentFoldersModule.init());
-
-        // 壁纸取色要尽早跑：滚动条想用「壁纸重点色」时依赖它
-        runModule('壁纸取色', () => ThemeColorModule.init());
-        runModule('滚动条', () => ScrollbarModule.init());
-        // 昼夜模式要能换壁纸/换主题：等酒馆把主题下拉和壁纸列表准备好之后再跑，
-        // 同时排在上面几个之后——换壁纸会让壁纸取色重算，先让它们都就位。
-        runModule('昼夜模式', () => DayNightModule.init());
-        // 更新说明改在「更新前的弹窗」里展示（抄酒馆助手的做法），
-        // 更新完不再补一条提示，免得同一条内容说两次。
-
-        if (getDetailsFoldEnabled()) {
-            runModule('折叠框收起', () => DetailsFoldModule.init());
-        }
-
-        debug('初始化完成。');
+        afterPanelBuild();
+        debug('设置面板已构建。');
     } catch (error) {
-        console.error('[小美化集] 初始化时发生致命错误:', error);
+        // 构建失败要允许下次重试，否则用户就永远没有设置入口了
+        panelBuilt = false;
+        console.error('[小美化集] 设置面板构建失败:', error);
     }
+}
+
+/** 面板建好之后，把 init 阶段填不进去的「从设置读出来的界面状态」补一遍。 */
+function afterPanelBuild() {
+    runModule('模型版本号', () => ModelDisplayModule.checkForUpdates());
+    runModule('昼夜模式面板', () => {
+        DayNightModule.refreshUi();
+        DayNightModule.watchPanel();
+        // 面板上的两个下拉要选项：列表只在面板建好时拉一次（以前是启动时就拉，白等）
+        void DayNightModule.refreshLists();
+    });
+    runModule('滚动条面板', () => ScrollbarModule.refreshUi());
+    runModule('渲染器面板', () => RendererModule.refreshStatusUi());
+}
+
+/**
+ * 什么时候建面板：
+ *   ① 设置区第一次可见（打开任意设置抽屉）；
+ *   ② 用户直接点「小美化集」标题（capture 阶段先建，避免展开时空白）；
+ *   ③ 空闲兜底（设置搜索 / 程序化展开也要能看到内容）。
+ * 三个入口都调 buildPanel()，它自己是幂等的。
+ */
+function schedulePanelBuild() {
+    const build = () => buildPanel();
+
+    const settings = document.getElementById('extensions_settings');
+    if (settings && 'IntersectionObserver' in window) {
+        const io = new IntersectionObserver((entries) => {
+            if (!entries.some((entry) => entry.isIntersecting)) return;
+            io.disconnect();
+            build();
+        });
+        io.observe(settings);
+    }
+
+    document.addEventListener('pointerdown', (event) => {
+        if (event.target?.closest?.('#misc_beautify_settings .inline-drawer-toggle')) build();
+    }, { capture: true, passive: true });
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.target?.closest?.('#misc_beautify_settings .inline-drawer-toggle')) build();
+    }, true);
+
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(build, { timeout: 3000 });
+    else setTimeout(build, 3000);
 }
 
 function bindMainSettingsEvents() {

@@ -7,6 +7,7 @@
 
 import { debug } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
+import { extensionRoot } from './shared/extension-root.js';
 
 const OWNER = 'GlacierCifer';
 const REPO = 'ST-Model-Display';
@@ -76,7 +77,7 @@ export const UpdaterModule = {
     },
 
     get localManifestUrl() {
-        return new URL('../manifest.json', import.meta.url).href;
+        return new URL('manifest.json', extensionRoot()).href;
     },
 
     /**

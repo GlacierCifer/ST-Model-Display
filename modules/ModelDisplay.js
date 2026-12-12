@@ -1,6 +1,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
+import { extensionRoot, extensionVersion } from './shared/extension-root.js';
 
 export const ModelDisplayModule = {
     name: 'model_display',
@@ -348,7 +349,8 @@ export const ModelDisplayModule = {
         if (!filename) return '';
         if (this.iconCache.has(filename)) return this.iconCache.get(filename);
         try {
-            const url = new URL(`./model_icons/${filename}`, import.meta.url).href;
+            // 打包后 import.meta.url 指向 bundle.js（扩展根目录），不能再按模块文件的位置算
+            const url = new URL(`modules/model_icons/${filename}`, extensionRoot()).href;
             const response = await fetch(url);
             if (response.ok) {
                 const text = await response.text();
@@ -687,8 +689,15 @@ export const ModelDisplayModule = {
     },
     async getVersion() {
         if (this._manifestVersion) return this._manifestVersion;
+        // 打包后版本号由 build.mjs 写死，启动时不再多发一次 manifest.json 请求；
+        // 源码模式（没有注入）才回退到读文件。
+        const injected = extensionVersion();
+        if (injected) {
+            this._manifestVersion = injected;
+            return injected;
+        }
         try {
-            const response = await fetch(new URL('../manifest.json', import.meta.url), { cache: 'no-store' });
+            const response = await fetch(new URL('manifest.json', extensionRoot()), { cache: 'no-store' });
             const manifest = await response.json();
             if (manifest.version) this._manifestVersion = manifest.version;
         } catch {

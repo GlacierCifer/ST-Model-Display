@@ -16,6 +16,12 @@ jobs:
         run: |
           set -e
           node --check script.js
+          node --check bundle.js
           for f in modules/*.js modules/*/*.js; do node --check "$f"; done
       - name: 单元测试
         run: npm test
+      - name: 检查 bundle.js 与源码同步
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          git diff --exit-code -- bundle.js

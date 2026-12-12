@@ -200,7 +200,6 @@ export const DayNightModule = {
         this.bindSettingsEvents();
         this.refreshUi();
         this.watchLists();
-        void this.refreshLists();
         if (!this.getSettings().enabled) {
             this.unwatch();
             debug('[模块-昼夜模式] 总开关关着，不执行。');
@@ -222,27 +221,32 @@ export const DayNightModule = {
     //   这样一次「加壁纸」的代价只是一次 mute 回调 + 面板可见时的一次小 POST。
 
     watchLists() {
-        if (this._listObserver) return;
-        const targets = [document.getElementById('bg_menu_content'), document.getElementById('themes')].filter(Boolean);
-        if (!targets.length) return;
-
-        this._listsDirty = true;
-        this._listObserver = new MutationObserver(() => {
-            this._listsDirty = true;
-            clearTimeout(this._listRefreshTimer);
-            // 合并连续变动（一次删除会重画很多节点），半秒后再决定要不要拉
-            this._listRefreshTimer = setTimeout(() => this.refreshIfVisible(), 500);
-        });
-        for (const el of targets) this._listObserver.observe(el, { childList: true });
-
-        // 手机上开关抽屉不会触发点击：面板从隐藏变可见时补一次
-        const panel = document.getElementById('day_night_settings_panel');
-        if (panel && 'IntersectionObserver' in window) {
-            this._visibilityObserver = new IntersectionObserver((entries) => {
-                if (entries.some((entry) => entry.isIntersecting) && this._listsDirty) void this.refreshLists();
-            });
-            this._visibilityObserver.observe(panel);
+        if (!this._listObserver) {
+            const targets = [document.getElementById('bg_menu_content'), document.getElementById('themes')].filter(Boolean);
+            if (targets.length) {
+                this._listsDirty = true;
+                this._listObserver = new MutationObserver(() => {
+                    this._listsDirty = true;
+                    clearTimeout(this._listRefreshTimer);
+                    // 合并连续变动（一次删除会重画很多节点），半秒后再决定要不要拉
+                    this._listRefreshTimer = setTimeout(() => this.refreshIfVisible(), 500);
+                });
+                for (const el of targets) this._listObserver.observe(el, { childList: true });
+            }
         }
+        // 面板可能在 init 之后才被构建（懒建），所以每次调用都尝试挂一次可见性观察
+        this.watchPanel();
+    },
+
+    /** 手机上开关抽屉不会触发点击：面板从隐藏变可见时补一次列表（面板不存在就等下次） */
+    watchPanel() {
+        if (this._visibilityObserver) return;
+        const panel = document.getElementById('day_night_settings_panel');
+        if (!panel || !('IntersectionObserver' in window)) return;
+        this._visibilityObserver = new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting) && this._listsDirty) void this.refreshLists();
+        });
+        this._visibilityObserver.observe(panel);
     },
 
     unwatchLists() {
@@ -279,6 +283,7 @@ export const DayNightModule = {
                 if (select) select.value = s[key][slot] || '';
             }
         }
+        this.renderStatus();
     },
 
     /** 填四个下拉：壁纸来自酒馆背景列表，主题来自 #themes（酒馆主题下拉本来就有全部名字）。
@@ -490,10 +495,17 @@ export const DayNightModule = {
     },
 
     setStatus(text, warn = false) {
+        // 面板是懒建的：状态先记下来，等面板建好/刷新界面时再画
+        this._status = { text: String(text || ''), warn: Boolean(warn) };
+        this.renderStatus();
+    },
+
+    renderStatus() {
         const el = document.getElementById('stmd_dn_status');
         if (!el) return;
-        el.textContent = text || '';
-        el.classList.toggle('stmd-dn-warn', Boolean(warn));
+        const { text, warn } = this._status || { text: '', warn: false };
+        el.textContent = text;
+        el.classList.toggle('stmd-dn-warn', warn);
     },
 
     async applyTheme(name) {
