@@ -10,18 +10,18 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '../modules/shared/day-night.js';
-import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES } from '../modules/Beta.js';
+import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule } from '../modules/Beta.js';
 
 let passed = 0;
+const queue = [];
+
+/**
+ * 用例先入队，最后按声明顺序逐个 await。
+ * 早期的用例都是同步的，但异步用例（fetchJson 这类）如果和同步用例混跑，
+ * 后者的桩会污染前者——所以统一串行执行。
+ */
 const test = (name, fn) => {
-    try {
-        fn();
-        passed += 1;
-        console.log(`  ok   ${name}`);
-    } catch (error) {
-        console.error(`  FAIL ${name}\n       ${error.message}`);
-        process.exitCode = 1;
-    }
+    queue.push({ name, fn });
 };
 
 // ── 假节点：只提供 splitMessage / textSegSig 读到的字段
@@ -413,6 +413,32 @@ test('测试中的功能：探测路径必须同源（免证书、免跨域）',
     }
 });
 
+test('fetchJson：网络失败折成 status 0，且不依赖未定义的常量', async () => {
+    // 这条专门挡「拆分文件后漏导入」：fetchJson 用到了探测超时常量与 requestHeaders，
+    // 若某个符号没导入，node --check 查不出来，只有真跑一次才会 ReferenceError。
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => { throw new Error('network down'); };
+    try {
+        const result = await BetaModule.fetchJson('/api/example', { method: 'GET' });
+        assert.equal(result.status, 0);
+        assert.equal(result.body, null);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('fetchJson：HTTP 非 2xx 保留状态码，body 还会尝试解析', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({ reason: 'nope' }) });
+    try {
+        const result = await BetaModule.fetchJson('/api/missing', { method: 'GET' });
+        assert.equal(result.status, 404);
+        assert.equal(result.body.reason, 'nope');
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
 test('HTTP 层分类：没有后端不等于后端坏了', () => {
     assert.equal(classifyHttp(404).state, 'missing');
     assert.equal(classifyHttp(0).state, 'offline');
@@ -463,5 +489,16 @@ test('背景压缩：接口没建时走「不认识」，不会误开', () => {
     assert.equal(shrink.interpret({ ok: false }).state, 'bad');
     assert.equal(shrink.interpret({ ok: true, overLimit: 3, total: 42 }).state, 'ready');
 });
+
+for (const item of queue) {
+    try {
+        await item.fn();
+        passed += 1;
+        console.log(`  ok   ${item.name}`);
+    } catch (error) {
+        console.error(`  FAIL ${item.name}\n       ${error.message}`);
+        process.exitCode = 1;
+    }
+}
 
 console.log(`\n${passed} 项通过`);

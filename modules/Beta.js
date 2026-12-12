@@ -20,7 +20,7 @@ import {
     INSTALL_COMMAND, INSTALL_COMMAND_MASKED, INSTALL_GUIDE, STATE_TEXT,
     RESTART_GRACE_MS, RESTART_MAX_POLLS, RESTART_POLL_MS,
 } from './beta/constants.js';
-import { classifyHttp, classifyProbe } from './beta/classify.js';
+import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
 import { BETA_FEATURES } from './beta/features.js';
 
 export { versionAtLeast, classifyHttp, classifyProbe, PROBE_TIMEOUT_MS, parseVersion } from './beta/classify.js';
