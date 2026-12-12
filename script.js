@@ -574,13 +574,14 @@ function bindMainSettingsEvents() {
             (isGroupActive(name) ? active : idle).push(group);
         }
         const renderGroup = groups.get('render');
-        // 「测试中」固定在渲染器后面：它永远算活跃，不参与启用/停用排序，也不进停用抽屉
+        // 「测试中」永远算活跃，不参与启用/停用排序，也不进停用抽屉；
+        // 但它目前多数条目还用不了，所以固定排到最后，不挡在常用功能前面。
         const betaGroup = groups.get('beta');
         // 渲染器固定第一组，不参与启用/停用排序，也不进停用抽屉
         const desired = [
             ...(renderGroup ? [renderGroup] : []),
-            ...(betaGroup ? [betaGroup] : []),
             ...active, ...idle,
+            ...(betaGroup ? [betaGroup] : []),
         ];
         const current = [...content.children].filter(el => el.classList.contains('stmd-group') && el.dataset.group !== 'disabled');
         const sameOrder = desired.length === current.length && desired.every((el, i) => el === current[i]);

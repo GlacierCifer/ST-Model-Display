@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.11.1",
+  "version": "1.11.2",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.11.1：「测试中」多了「聊天备份清理」——每个聊天只保留最新 5 个不同长度的备份，同长度的重复份会被清掉。需要自建后端，没装的话这一条是灰的。"
+    "message": "版本 1.11.2：把「测试中」挪到分组最后并压暗——它是给自建后端的人用的，对普通用户没有意义，不该挡在前面。顺带修了动作执行后状态行数字被覆盖成 0 的问题。"
   }
 }

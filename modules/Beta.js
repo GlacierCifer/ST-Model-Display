@@ -74,6 +74,7 @@ const STATE_TEXT = {
     offline: { text: '连不上后端', tone: 'off' },
     auth: { text: '后端无权限', tone: 'off' },
     error: { text: '后端报错', tone: 'warn' },
+    unavailable: { text: '后端不可用', tone: 'off' },
     old: { text: '后端版本过旧', tone: 'warn' },
     bad: { text: '后端响应不认识', tone: 'warn' },
 };
@@ -213,7 +214,7 @@ export const BetaModule = {
                         </div>
                         <div class="stmd-group-body">
                             <div class="stmd-beta-intro">
-                                这一组依赖你自建的后端服务（不是酒馆自带）。检测不到时整块置灰，不发请求、不报错；
+                                依赖你自建的后端，没有就整块置灰、不发请求；
                                 <a href="#" id="stmd_beta_recheck">重新检测</a>
                             </div>
 ${rows}
@@ -334,7 +335,10 @@ ${rows}
             return;
         }
 
-        if (enabled) this.mount(feature);
+        if (enabled) {
+            this.mount(feature);
+            this.renderDetail(feature, state.detail || '');
+        }
     },
 
     // ── 功能面板（只在探测通过且用户开启后渲染）────────────
@@ -346,7 +350,7 @@ ${rows}
         panel.style.display = '';
         panel.innerHTML = this.panelHtml(feature);
         this.bindPanel(feature);
-        this.renderLine(feature, this.stateOf(feature.id).detail || '');
+        this.renderDetail(feature, this.stateOf(feature.id).detail || '');
     },
 
     unmount(feature) {
@@ -361,13 +365,21 @@ ${rows}
         const buttons = (feature.actions || []).map((action, index) => (
             `<button type="button" data-beta-action="${index}">${action.label}</button>`
         )).join('');
-        return `<div class="stmd-beta-line" id="stmd_beta_${feature.id}_line"></div>
+        // 两行：上面是「现在什么情况」，下面是「上一次操作的结果」。
+        // 以前只有一行，动作执行完把回执画上去，状态数字就被覆盖成 0 了。
+        return `<div class="stmd-beta-line" id="stmd_beta_${feature.id}_detail"></div>
+                            <div class="stmd-beta-line stmd-beta-action-line" id="stmd_beta_${feature.id}_line"></div>
                             <div class="stmd-beta-actions">${buttons}</div>`;
+    },
+
+    renderDetail(feature, text) {
+        const el = document.getElementById(`stmd_beta_${feature.id}_detail`);
+        if (el) el.textContent = text || '';
     },
 
     renderLine(feature, text) {
         const line = document.getElementById(`stmd_beta_${feature.id}_line`);
-        if (line) line.textContent = text;
+        if (line) line.textContent = text || '';
     },
 
     bindPanel(feature) {
@@ -389,12 +401,21 @@ ${rows}
         });
         const http = classifyHttp(result.status);
         if (http.state !== 'ok') {
-            // 运行中后端消失：退回不可用，面板自己会收起。
+            // 5xx 且后端说明了原因（比如脚本跑不起来）：当成「不可用」，把原因显示出来。
+            if (result.body && result.body.reason) {
+                this.setState(feature, { state: 'unavailable', detail: String(result.body.reason) });
+                return;
+            }
             this.setState(feature, http);
             return;
         }
-        const interpreted = feature.interpret?.(result.body) || { state: 'bad' };
-        this.setState(feature, { ...interpreted, body: result.body });
-        this.renderLine(feature, interpreted.detail || (result.body?.output ? String(result.body.output).trim() : '完成'));
+        // 先显示这次动作的回执，再重新拉一次状态，避免「可清几份」停在旧数字。
+        const message = action.method === 'GET'
+            ? '状态已刷新'
+            : (result.body?.dryRun === true
+                ? `预览：会删 ${result.body?.wouldDelete ?? 0} 份，省 ${result.body?.savedMB ?? 0} MB`
+                : `已删 ${result.body?.deleted?.length ?? 0} 份，省 ${result.body?.savedMB ?? 0} MB`);
+        if (action.refresh) await this.probe(feature);
+        this.renderLine(feature, message);
     },
 };

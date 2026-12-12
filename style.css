@@ -1357,3 +1357,24 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 .stmd-beta-row input[type="checkbox"]:disabled + span {
     opacity: 0.55;
 }
+
+/* ── 测试中：对多数人没用（依赖自建后端），所以整体压暗、不抢眼 ──
+   这是给自建服务器的人看的，不是主推功能。 */
+.stmd-group[data-group="beta"] > .stmd-group-head {
+    opacity: 0.55;
+    font-size: 0.92em;
+}
+
+.stmd-group[data-group="beta"].open > .stmd-group-head {
+    opacity: 0.75;
+}
+
+.stmd-group[data-group="beta"] > .stmd-group-body {
+    padding-top: 2px;
+}
+
+/* 没有后端时连标签都不显示：不制造「这里有东西坏了」的错觉 */
+.stmd-beta-chip[data-tone="off"],
+.stmd-beta-chip[data-tone="idle"] {
+    display: none;
+}
