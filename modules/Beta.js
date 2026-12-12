@@ -223,9 +223,9 @@ export const BETA_FEATURES = [
                 label: '立即更新',
                 path: '/api/plugins/tavern-tools/update',
                 method: 'POST',
-                body: { dryRun: false },
+                body: { dryRun: false, restart: true },
                 refresh: true,
-                confirm: '确定要更新后端吗？\n\n会 git pull 并重跑安装脚本（不动 nginx 与酒馆配置）。\n更新完成后需要重启一次酒馆，新插件才会生效。',
+                confirm: '确定要更新后端吗？\n\n会 git pull 并重跑安装脚本（不动 nginx 与酒馆配置），然后自动重启酒馆。\n页面会断开几秒，回来刷新一下即可。',
             },
         ],
         needsBackend: 'tavern-tools',
@@ -709,6 +709,7 @@ ${rows}
     /** 动作回执 → 一句人话。各接口字段不同，这里按「后端给了什么」挑最有用的一句。 */
     formatActionMessage(action, body) {
         if (!body) return action.method === 'GET' ? '状态已刷新' : '完成';
+        if (body.restarting) return '已更新，正在重启酒馆（页面会断开几秒，稍后刷新即可）';
         if (body.hint) return String(body.hint);
         if (Array.isArray(body.deleted)) {
             return body.dryRun
