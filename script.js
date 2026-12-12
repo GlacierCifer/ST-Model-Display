@@ -14,6 +14,7 @@ import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
 import { BetaModule } from './modules/Beta.js';
 import { BootModule } from './modules/Boot.js';
+import { PerfLog } from './modules/PerfLog.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -147,6 +148,7 @@ function initializeCombinedExtension() {
  */
 function runIncidentInits() {
     runModule('启动测速', () => BootModule.init());
+    runModule('卡顿日志', () => PerfLog.init());
     runModule('苹果渲染器', () => RendererModule.init());
     runModule('打码模式', () => PrivacyMaskModule.init());
     runModule('模型显示', () => ModelDisplayModule.init());
@@ -401,6 +403,7 @@ function afterPanelBuild() {
     });
     runModule('滚动条面板', () => ScrollbarModule.refreshUi());
     runModule('渲染器面板', () => RendererModule.refreshStatusUi());
+    runModule('卡顿日志面板', () => PerfLog.bind());
 }
 
 /**
