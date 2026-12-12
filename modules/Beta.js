@@ -324,8 +324,18 @@ ${rows}
             if (result.body && result.body.reason) {
                 classified = { state: 'unavailable', detail: String(result.body.reason) };
             }
+        } else if (!result.body) {
+            // 200 但没有任何可用 body：按「没连上」处理，别吓用户
+            classified = { state: 'offline' };
         } else {
-            classified = { ...(feature.interpret?.(result.body) || { state: 'bad' }), body: result.body };
+            const interpreted = feature.interpret?.(result.body);
+            classified = {
+                ...(interpreted || {
+                    state: 'bad',
+                    detail: `HTTP 200，响应体：${JSON.stringify(result.body).slice(0, 160)}`,
+                }),
+                body: result.body,
+            };
         }
         debug(`探测 ${feature.id}:`, classified.state);
         this.setState(feature, classified);
@@ -347,7 +357,14 @@ ${rows}
                 cache: 'no-store',
             });
             let body = null;
-            try { body = await response.json(); } catch (e) { body = null; }
+            try {
+                body = await response.json();
+            } catch (e) {
+                // 200 但 body 读不完 / 不是 JSON（弱网被 abort、反代返回错误页）：
+                // 这属于「没连上/没读到」，不是「后端响应不认识」。
+                debug(`响应解析失败 ${path}`, e?.message);
+                return { status: 0, body: null };
+            }
             return { status: response.ok ? 200 : response.status, body };
         } catch (error) {
             debug(`请求 ${path} 失败`, error?.message);
