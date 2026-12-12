@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.15.0：角色卡去重改成「先对比再清」——内容完全相同的直接清，内容不同的自动跳过并列出，留到以后单独处理。"
+    "message": "版本 1.15.1：角色卡去重面板重做——自动去重改为可选（默认关），并写清 V2/V3 的区别：V3 能带媒体资源但兼容性差、体积翻倍。"
   }
 }

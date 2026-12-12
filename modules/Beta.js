@@ -123,29 +123,18 @@ export const BETA_FEATURES = [
     {
         id: 'dedupe',
         title: '角色卡去重',
-        note: '酒馆会把同一份角色卡数据存两遍（chara 与 ccv3）。先「对比两份数据」：内容完全相同的直接清掉；内容有差异的会跳过并列出来，留到以后单独处理。',
+        note: '酒馆会把同一份角色卡数据存两遍（chara = V2，ccv3 = V3）。先「对比两份数据」：内容完全相同的才清；内容有差异的跳过并列出来。',
         probePath: '/tt-maintenance/status',
         minVersion: '',
         interpret: (body) => (body && typeof body.cards === 'number'
-            ? { state: 'ready', detail: `${body.cards} 张 · ${Number(body.totalMB ?? 0).toFixed(1)} MB · 含 V3 ${body.withCcv3 ?? '?'} 张` }
+            ? {
+                state: 'ready',
+                detail: `${body.cards} 张 · ${Number(body.totalMB ?? 0).toFixed(1)} MB · 自动去重：${body.auto ? '开' : '关'}`,
+                body,
+            }
             : { state: 'bad' }),
-        actions: [
-            { label: '刷新状态', path: '/tt-maintenance/status', method: 'GET', refresh: true },
-            {
-                label: '对比两份数据',
-                path: '/tt-maintenance/dedupe',
-                method: 'POST',
-                body: { compare: true },
-            },
-            {
-                label: '清理完全相同的',
-                path: '/tt-maintenance/dedupe',
-                method: 'POST',
-                body: { keep: 'chara', scope: 'all' },
-                refresh: true,
-                confirm: '只清理「chara 与 ccv3 内容完全相同」的角色卡（保留 V2 那份）。\n内容不同的会被跳过，不会动。\n\n继续吗？',
-            },
-        ],
+        renderPanel: (feature, module) => renderDedupePanel(feature, module),
+        bindPanel: (feature, module, panel) => bindDedupePanel(feature, module, panel),
     },
     {
         id: 'avatar',
@@ -274,6 +263,76 @@ const EXT_ACTIONS = [
 ];
 
 const extState = { list: [], current: '', report: null };
+
+// ── 角色卡去重面板 ────────────────────────────────────────
+function renderDedupePanel(feature, module) {
+    const body = module.stateOf(feature.id).body || {};
+    return `
+                            <div class="stmd-beta-line" id="stmd_dedupe_line">${body.cards ? `${body.cards} 张卡 · ${Number(body.totalMB ?? 0).toFixed(1)} MB` : ''}</div>
+                            <div class="stmd-beta-actions">
+                                <button type="button" id="stmd_dedupe_compare">对比两份数据</button>
+                                <button type="button" id="stmd_dedupe_clean">清理完全相同的</button>
+                            </div>
+                            <label class="stmd-dedupe-auto">
+                                <input type="checkbox" id="stmd_dedupe_auto"${body.auto ? ' checked' : ''}>
+                                <span>保存角色卡后自动去重（默认关，需要才勾）</span>
+                            </label>
+                            <div class="stmd-dedupe-doc">
+                                <b>V2（chara）与 V3（ccv3）差在哪</b>
+                                <div>· 酒馆保存时会把<b>同一份 JSON</b> 写成两块，只差 <code>spec</code> 标记——所以内容通常完全一样。</div>
+                                <div>· V3 规格上多了 <code>assets</code>（媒体资源：表情差分、语音、图集，CharX 归档用它）和更细的元数据。</div>
+                                <div>· 代价：<b>兼容性</b>——老工具和部分平台只读 <code>chara</code>，V3 的 assets 读不到；<b>体积</b>——两块同时存，元数据翻倍。</div>
+                                <div>· 去重删 <code>ccv3</code>、留 <code>chara</code>：兼容性最好。真有 V3 专属内容（带 assets）的卡，因为两块内容不同，会被<b>跳过不动</b>。</div>
+                            </div>`;
+}
+
+function bindDedupePanel(feature, module, panel) {
+    const line = panel.querySelector('#stmd_dedupe_line');
+    const setLine = (text) => { if (line) line.textContent = text; };
+
+    const post = (path, body) => module.fetchJson(path, {
+        method: 'POST',
+        body: JSON.stringify(body || {}),
+    });
+
+    panel.querySelector('#stmd_dedupe_compare')?.addEventListener('click', async () => {
+        setLine('对比中…（107 张卡大约几秒）');
+        const result = await post('/tt-maintenance/dedupe', { compare: true });
+        if (result.status !== 200) { module.setState(feature, classifyHttp(result.status)); return; }
+        const report = result.body?.report;
+        if (!report) { setLine('对比失败：后端没有返回报告'); return; }
+        const names = (report.differentCards || []).slice(0, 3).map((item) => item.name).join('、');
+        setLine(`可清 ${report.identical ?? 0} 张（内容完全相同）`
+            + ` · 内容不同 ${report.different ?? 0} 张${names ? `（已跳过：${names}）` : ''}`
+            + ` · 只有一份 ${report.single ?? 0} 张`);
+    });
+
+    panel.querySelector('#stmd_dedupe_clean')?.addEventListener('click', async () => {
+        const ok = confirm('只清理「chara 与 ccv3 内容完全相同」的角色卡，保留 V2（chara）那份。\n内容不同的会跳过，不会动。\n\n继续吗？');
+        if (!ok) return;
+        setLine('清理中…');
+        const result = await post('/tt-maintenance/dedupe', { keep: 'chara', scope: 'all' });
+        if (result.status !== 200) { module.setState(feature, classifyHttp(result.status)); return; }
+        const report = result.body?.report;
+        if (!report) { setLine(body?.output || '清理完成（没有返回报告）'); return; }
+        setLine(`已清 ${report.deduped ?? 0} 张 · 跳过内容不同的 ${report.skippedDifferentCount ?? 0} 张 · 省 ${report.savedMB ?? 0} MB`);
+        await module.probe(feature);
+    });
+
+    panel.querySelector('#stmd_dedupe_auto')?.addEventListener('change', async (event) => {
+        const enabled = Boolean(event.target.checked);
+        const result = await post('/tt-maintenance/auto', { enabled });
+        if (result.status !== 200) {
+            event.target.checked = !enabled;
+            setLine('切换失败：后端没响应');
+            return;
+        }
+        setLine(enabled
+            ? '已开启：每次保存角色卡后自动清理完全相同的两份（内容不同的仍会跳过）'
+            : '已关闭：不再自动清理，需要时点上面的按钮');
+        await module.probe(feature);
+    });
+}
 
 function extMb(value) {
     const num = Number(value || 0);

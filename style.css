@@ -1524,3 +1524,36 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 .stmd-ext-warn span:nth-child(2) {
     color: #c98a1b;
 }
+
+/* ── 角色卡去重面板 ── */
+.stmd-dedupe-auto {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0 4px;
+    font-size: 0.86em;
+}
+
+.stmd-dedupe-doc {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    border-radius: 8px;
+    font-size: 0.8em;
+    line-height: 1.7;
+    opacity: 0.82;
+}
+
+.stmd-dedupe-doc b {
+    display: block;
+    margin-bottom: 4px;
+    opacity: 0.95;
+}
+
+.stmd-dedupe-doc code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.95em;
+    padding: 0 3px;
+    border-radius: 3px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
