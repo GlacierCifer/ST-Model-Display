@@ -49,6 +49,7 @@ try {
         for (const entry of list.getEntries()) {
             collected.push(entry);
             touch(entry.responseEnd || 0);
+            applyResourceEntry(entry);
         }
     }).observe({ type: 'resource', buffered: true });
 } catch { /* Node / 老 Safari 没有 resource 观测类型：静默跳过 */ }
@@ -138,6 +139,24 @@ function poll(onMark) {
     setTimeout(() => poll(onMark), 400);
 }
 
+/** 资源完成是事件：PerformanceObserver 一收到就记，比 250ms 轮询准。 */
+function applyResourceEntry(entry) {
+    const name = entry?.name || '';
+    const end = Math.round(entry?.responseEnd || 0);
+    if (!timeline.settings && name.includes('/api/settings/get')) timeline.settings = end;
+    if (!timeline.characters && name.includes('/api/characters/all')) timeline.characters = end;
+    if (!timeline.backgrounds && name.includes('/api/backgrounds/all')) timeline.backgrounds = end;
+    if (!timeline.chatsRecent && name.includes('/api/chats/recent')) timeline.chatsRecent = end;
+}
+
+/** 主页内容是否已经渲染出来（角色卡或最近聊天）。 */
+function homeReadyNow() {
+    if (typeof document === 'undefined') return false;
+    const cards = document.querySelectorAll('#rm_print_characters_block .character_select').length;
+    const recent = document.querySelector('.welcomePanel .recentChatList');
+    return cards > 0 || Boolean(recent && recent.childElementCount > 0);
+}
+
 /** 元素是否不可见（遮罩层用 display/opacity/visibility 三种方式隐藏都可能）。 */
 function isHidden(el) {
     if (!el) return true;
@@ -188,11 +207,7 @@ function sampleTimeline() {
         const textarea = document.getElementById('send_textarea');
         if (textarea && textarea.offsetParent !== null) timeline.appReady = now;
     }
-    if (!timeline.homeReady) {
-        const cards = document.querySelectorAll('#rm_print_characters_block .character_select').length;
-        const recent = document.querySelector('.welcomePanel .recentChatList');
-        if (cards > 0 || (recent && recent.childElementCount > 0)) timeline.homeReady = now;
-    }
+    if (!timeline.homeReady && homeReadyNow()) timeline.homeReady = now;
     if (!timeline.settings) timeline.settings = resourceEnd('/api/settings/get');
     if (!timeline.characters) timeline.characters = resourceEnd('/api/characters/all');
     if (!timeline.backgrounds) timeline.backgrounds = resourceEnd('/api/backgrounds/all');
@@ -212,8 +227,74 @@ function sampleTimeline() {
     setTimeout(sampleTimeline, 250);
 }
 
+let homeCheckTimer = 0;
+
+/** 优先用事件（资源完成 / 遮罩属性变化 / 主页 DOM 变化 / APP_READY），轮询只兜底。 */
+function watchEvents() {
+    if (typeof document === 'undefined') return;
+
+    // 1) 遮罩消失：属性变化或节点被移除都是明确事件
+    const pre = document.getElementById('preloader');
+    if (pre) {
+        if (isHidden(pre)) {
+            timeline.splashGone = timeline.loadedAt;   // 扩展加载时遮罩已经解除
+        } else {
+            sawSplash = true;
+            const observer = new MutationObserver(() => {
+                if (timeline.splashGone) return;
+                if (isHidden(pre) || !pre.isConnected) {
+                    timeline.splashGone = Math.round(performance.now());
+                    observer.disconnect();
+                    saveTimeline();
+                }
+            });
+            observer.observe(pre, { attributes: true, attributeFilter: ['style', 'class'] });
+            observer.observe(document.body, { childList: true });
+        }
+    }
+
+    // 2) 主页内容：DOM 变化时检查（节流 100ms，启动期别抢 CPU）
+    const scheduleHome = () => {
+        if (timeline.homeReady || homeCheckTimer) return;
+        homeCheckTimer = setTimeout(() => {
+            homeCheckTimer = 0;
+            if (!timeline.homeReady && homeReadyNow()) {
+                timeline.homeReady = Math.round(performance.now());
+                saveTimeline();
+            }
+        }, 100);
+    };
+    const chat = document.getElementById('chat') || document.body;
+    new MutationObserver(scheduleHome).observe(chat, { childList: true, subtree: true });
+    if (homeReadyNow()) timeline.homeReady = Math.round(performance.now());
+
+    // 3) APP_READY：用酒馆自己的事件，比「输入框可见」更准
+    const attachReady = () => {
+        try {
+            const ctx = window.SillyTavern?.getContext?.();
+            if (!ctx?.eventSource?.once) return false;
+            ctx.eventSource.once(ctx.eventTypes?.APP_READY || 'app_ready', () => {
+                if (!timeline.appReady) timeline.appReady = Math.round(performance.now());
+            });
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    if (!attachReady()) {
+        let tries = 0;
+        const retry = () => {
+            if (attachReady() || tries >= 20) return;
+            tries += 1;
+            setTimeout(retry, 250);
+        };
+        setTimeout(retry, 250);
+    }
+}
+
 if (typeof document !== 'undefined') {
     timeline.loadedAt = Math.round(performance.now());
+    watchEvents();
     setTimeout(sampleTimeline, 250);
 }
 
