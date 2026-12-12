@@ -430,6 +430,12 @@
     opacity: 0.5;
 }
 
+/* 「测试中」的行只按探测结果淡显：可用但没开启 = 正常颜色，只有不可用/未检测才淡 */
+.stmd-group[data-group="beta"] .stmd-beta-row[data-state="unavailable"] .stmd-beta-head,
+.stmd-group[data-group="beta"] .stmd-beta-row[data-state="idle"] .stmd-beta-head {
+    opacity: 0.6;
+}
+
 .stmd-group.stmd-group-idle > .stmd-group-head {
     opacity: 0.55;
 }

@@ -676,6 +676,9 @@ function bindMainSettingsEvents() {
 
         // Dim what is switched off, so the enabled rows stand out.
         content.querySelectorAll('.checkbox_label input[type="checkbox"]').forEach(input => {
+            // 「测试中」的行例外：可用但没勾选 ≠ 不可用，那里由探测结果决定压不压暗，
+            // 否则后端明明在线、功能也能用，标题却一直灰着，像坏了一样。
+            if (input.closest('.stmd-group[data-group="beta"]')) return;
             input.closest('.checkbox_label')?.classList.toggle('stmd-off', !input.checked);
         });
         content.querySelectorAll(':scope > .stmd-group').forEach(group => {
