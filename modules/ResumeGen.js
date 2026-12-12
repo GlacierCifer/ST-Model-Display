@@ -8,6 +8,8 @@
 const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
 const PENDING_KEY = 'stmd.gen.pending';
 const ENABLED_KEY = 'stmd.genproxy.enabled';
+const RECOVERED_KEY = 'stmd.gen.recovered';
+const RECOVER_WINDOW_MS = 10 * 60 * 1000;
 const PROXY = '/api/plugins/tavern-tools/gen-proxy';
 
 let installed = false;
@@ -29,6 +31,21 @@ function writePending(value) {
         if (value) localStorage.setItem(PENDING_KEY, JSON.stringify(value));
         else localStorage.removeItem(PENDING_KEY);
     } catch { /* ignore */ }
+}
+
+/** 同一条捕获只处理一次：否则每次切回页面都会重放旧内容。 */
+function markRecovered(id) {
+    try {
+        if (id) localStorage.setItem(RECOVERED_KEY, String(id));
+    } catch { /* ignore */ }
+}
+
+function alreadyRecovered(id) {
+    try {
+        return Boolean(id) && localStorage.getItem(RECOVERED_KEY) === String(id);
+    } catch {
+        return false;
+    }
 }
 
 async function getHeaders() {
@@ -80,6 +97,14 @@ async function copyText(text) {
             return false;
         }
     }
+}
+
+/** 酒馆正在生成时「停止」按钮是可见的；用真实布局判断，不靠类名（没开聊天时两个按钮都不可见）。 */
+function isGenerating() {
+    const stop = document.getElementById('mes_stop');
+    if (!stop) return false;
+    const style = getComputedStyle(stop);
+    return style.display !== 'none' && style.visibility !== 'hidden' && stop.getClientRects().length > 0;
 }
 
 function putIntoInput(text) {
@@ -138,8 +163,10 @@ export const ResumeGen = {
             const character = ctx.characters?.[ctx.characterId];
             const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
             // 只带「存到哪个聊天文件」的索引；角色名等上下文 ST 的请求体里本来就有
+            // 必须 encodeURIComponent：HTTP 头只能是 ISO-8859-1，中文 chatId 直接塞进去
+            // 会让 fetch 抛 "String contains non ISO-8859-1 code point"，整个代理静默失效
             if (!ctx.groupId && ctx.chatId) {
-                headers['x-tt-chat'] = String(ctx.chatId);
+                headers['x-tt-chat'] = encodeURIComponent(String(ctx.chatId));
             }
                 const response = await original(target, { ...init, headers });
                 // 只有代理自己挂了（502）才回退原地址；4xx/5xx（含 429）原样交给酒馆
@@ -152,6 +179,10 @@ export const ResumeGen = {
             } catch (error) {
                 // 用户点停止 / 页面冻结导致的 AbortError：绝不能当代理失败去重发
                 if (error?.name === 'AbortError' || init?.signal?.aborted) throw error;
+                // 代理没走通：记一笔（服务端日志能看到原因），然后退回直连，生成不受影响
+                try {
+                    fetch('/api/plugins/tavern-tools/gen-ping?fallback=1&err=' + encodeURIComponent(String(error?.message || error)), { keepalive: true }).catch(() => {});
+                } catch { /* ignore */ }
                 writePending(null);
                 return original(input, init);
             }
@@ -160,6 +191,12 @@ export const ResumeGen = {
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') void this.recover();
         });
+        // 页面重开时 init 里那次 recover 往往还没打开聊天（拿不到 chatId），等聊天加载后再查一遍
+        try {
+            const ctx = SillyTavern.getContext();
+            const onChatReady = () => setTimeout(() => void this.recover(), 1500);
+            ctx.eventSource?.on?.(ctx.eventTypes?.CHAT_CHANGED || 'chat_id_changed', onChatReady);
+        } catch { /* ignore */ }
         // 上次被系统杀掉、重新打开页面的场景
         void this.recover();
     },
@@ -183,7 +220,7 @@ export const ResumeGen = {
                 if (response.ok) data = await response.json();
             }
             // 服务端被动捕获是按角色名索引的：chatId 查不到再按角色名查一次
-            if (!data) {
+            if (!data && chatId) {
                 const name2 = String(SillyTavern.getContext().name2 || '');
                 if (name2) {
                     const response = await fetch(`/api/plugins/tavern-tools/generation/latest?chat=${encodeURIComponent(name2)}`, { headers });
@@ -198,30 +235,60 @@ export const ResumeGen = {
                 return;
             }
             this._retry = 0;
-            if (data.persisted) {
-                writePending(null);
-                try { await SillyTavern.getContext().reloadCurrentChat?.(); } catch { /* ignore */ }
-                toast('后台生成已完成，已从聊天记录同步', []);
+            // 同一条捕获只处理一次；太旧的不再处理——否则每次切回页面都会重放上一轮的旧内容
+            if (alreadyRecovered(data.id)) return;
+            if (data.finishedAt && Date.now() - data.finishedAt > RECOVER_WINDOW_MS) {
+                markRecovered(data.id);
                 return;
             }
             if (['error', 'stopped'].includes(data.status)) {
+                markRecovered(data.id);
                 writePending(null);
+                return;
+            }
+            if (data.persisted) {
+                writePending(null);
+                const chat = ctx.chat || [];
+                const last = chat[chat.length - 1];
+                console.debug('[stmd-resume] persisted', {
+                    id: data.id, len: data.text.length, lastLen: String(last?.mes || '').length, gen: isGenerating(), chatId,
+                });
+                // 服务端已经写进聊天文件：内存里已经有这条就不用再动
+                if (last && String(last.mes || '') === data.text) {
+                    markRecovered(data.id);
+                    return;
+                }
+                // 正在生成时不打断，也不标记：下次切回来还能再试
+                if (isGenerating()) return;
+                // reloadCurrentChat 会丢掉输入框里还没发的字：先存后放
+                const draft = String(document.querySelector('#send_textarea')?.value || '');
+                try { await ctx.reloadCurrentChat?.(); } catch { /* ignore */ }
+                if (draft) putIntoInput(draft);
+                markRecovered(data.id);
+                toast('后台生成已完成，已从聊天记录同步', []);
                 return;
             }
 
             // 落库失败时用聊天数组对账：前缀补全 / 追加一条，不覆盖用户消息
-            if (script.isGenerating?.()) {
-                try { script.stopGeneration(); } catch { /* ignore */ }
-            }
             const chat = ctx.chat || [];
             const last = chat[chat.length - 1];
             const shown = String(last?.mes || '');
+            // 内存里已经是同一段内容（比如页面重开后读到的就是服务端追加的那条）：无事可做
+            if (last && shown === data.text) {
+                writePending(null);
+                markRecovered(data.id);
+                return;
+            }
+            if (isGenerating()) {
+                try { ctx.stopGeneration?.(); } catch { /* ignore */ }
+            }
             if (last && last.is_user !== true && (shown.length === 0 || data.text.startsWith(shown))) {
                 last.mes = data.text;
                 const lastEl = document.querySelector('#chat .mes.last_mes .mes_text');
                 if (lastEl) lastEl.textContent = data.text;
                 try { await ctx.saveChat?.(); } catch { /* ignore */ }
                 writePending(null);
+                markRecovered(data.id);
                 toast(`后台生成已完成，已补全（${data.text.length} 字）`, []);
                 return;
             }
@@ -230,6 +297,7 @@ export const ResumeGen = {
                     ctx.addOneMessage({ name: ctx.name2 || 'assistant', is_user: false, mes: data.text, extra: {} });
                     await ctx.saveChat?.();
                     writePending(null);
+                    markRecovered(data.id);
                     toast(`后台生成已完成，已追加一条（${data.text.length} 字）`, []);
                     return;
                 } catch { /* fallthrough */ }
@@ -239,6 +307,8 @@ export const ResumeGen = {
                 ['放入输入框', () => putIntoInput(data.text)],
             ]);
             writePending(null);
+            markRecovered(data.id);
         } catch { /* 取不到就下次再说 */ }
     },
 };
+
