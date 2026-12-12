@@ -810,7 +810,10 @@ ${rows}
         // 以前只有一行，动作执行完把回执画上去，状态数字就被覆盖成 0 了。
         return `<div class="stmd-beta-line" id="stmd_beta_${feature.id}_detail"></div>
                             <div class="stmd-beta-line stmd-beta-action-line" id="stmd_beta_${feature.id}_line"></div>
-                            <div class="stmd-beta-actions">${buttons}</div>`;
+                            <div class="stmd-beta-actions">
+                                <button type="button" id="stmd_beta_${feature.id}_reload" style="display: none;">刷新页面</button>
+                                ${buttons}
+                            </div>`;
     },
 
     renderDetail(feature, text) {
@@ -836,6 +839,39 @@ ${rows}
                 if (action) this.runAction(feature, action);
             });
         });
+        panel.querySelector(`#stmd_beta_${feature.id}_reload`)?.addEventListener('click', () => location.reload());
+    },
+
+    /**
+     * 后端更新会重启酒馆：这段时间接口是断的。
+     * 不要立刻 probe（那只会显示「后端报错」），而是轮询等它起来，再提示刷新。
+     */
+    async waitForRestart(feature) {
+        const panel = document.getElementById(`stmd_beta_${feature.id}_panel`);
+        const reload = panel?.querySelector(`#stmd_beta_${feature.id}_reload`);
+        const started = Date.now();
+        this.renderLine(feature, '酒馆正在重启…等它回来（页面会断开几秒）');
+
+        const alive = async () => {
+            const result = await this.fetchJson('/api/plugins/tavern-tools/update/check', { method: 'GET' });
+            return result.status === 200;
+        };
+
+        // 等 3 秒再开始探：重启命令本身有 0.9 秒延迟，太快探到的是旧进程
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        for (let i = 0; i < 40; i += 1) {
+            if (await alive()) {
+                const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+                this.renderLine(feature, `重启完成（约 ${seconds} 秒）：点「刷新页面」加载新版本`);
+                if (reload) reload.style.display = '';
+                await this.probe(feature);
+                return true;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+        this.renderLine(feature, '等了约 60 秒仍连不上：请手动刷新页面；还是不行就检查酒馆进程是否在运行');
+        if (reload) reload.style.display = '';
+        return false;
     },
 
     async runAction(feature, action) {
@@ -854,6 +890,11 @@ ${rows}
                 return;
             }
             this.setState(feature, http);
+            return;
+        }
+        // 后端要重启时不能立刻 probe：那段时间接口是断的，只会显示"后端报错"
+        if (result.body?.restarting) {
+            await this.waitForRestart(feature);
             return;
         }
         // 先显示这次动作的回执，再重新拉一次状态，避免「可清几份」停在旧数字。

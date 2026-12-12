@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.16.0：「测试中」新增「iOS 专属修复」——列出了酒馆前端在 iOS 上的两个 bug（角色卡替换没反应、换壁纸菜单点不动），每条显示是否已修复，可一键应用/还原。"
+    "message": "版本 1.16.1：后端更新后不再闪「后端报错」——会等酒馆重启起来，再提示「重启完成，点刷新页面」。"
   }
 }
