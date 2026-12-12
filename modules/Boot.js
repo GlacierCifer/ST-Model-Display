@@ -169,15 +169,20 @@ function readTimeline() {
 }
 
 let timelineSavedAt = 0;
+let sawSplash = false;
 
 /** 每 250ms 采一次，记下每个里程碑第一次出现的时刻。 */
 function sampleTimeline() {
     if (typeof document === 'undefined') return;
     const now = Math.round(performance.now());
 
-    if (!timeline.splashGone && isHidden(document.getElementById('preloader'))) {
-        // 扩展加载时遮罩可能早就没了：记成 loadedAt，避免误报成 0.25 秒
-        timeline.splashGone = timeline.splashGone || (timeline.loadedAt || now);
+    if (!timeline.splashGone) {
+        const pre = document.getElementById('preloader');
+        if (!isHidden(pre)) {
+            sawSplash = true;   // 扩展加载时遮罩还在，之后消失的那一刻才是真实解除时间
+        } else {
+            timeline.splashGone = sawSplash ? now : (timeline.loadedAt || now);
+        }
     }
     if (!timeline.appReady) {
         const textarea = document.getElementById('send_textarea');
@@ -198,7 +203,8 @@ function sampleTimeline() {
         timelineSavedAt = now;
         saveTimeline();
     }
-    const done = timeline.splashGone && timeline.appReady && timeline.homeReady && timeline.settings;
+    const done = timeline.splashGone && timeline.appReady && timeline.homeReady && timeline.settings
+        && timeline.characters && timeline.backgrounds && timeline.chatsRecent;
     if (done || now > MAX_WAIT_MS) {
         saveTimeline();
         return;
