@@ -133,10 +133,17 @@ export const ResumeGen = {
 
     /** 回来时检查：后台那次生成有没有内容。 */
     async recover() {
-        const pending = readPending();
-        if (!pending?.id) return;
+        let pending = readPending();
         try {
             const headers = await getHeaders();
+            // pending 丢了（旧版本中止时会清掉）也能恢复：找最近 10 分钟内的一次捕获
+            if (!pending?.id) {
+                const list = await fetch('/api/plugins/tavern-tools/generation/list', { headers })
+                    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+                const recent = (list?.list || []).find((item) => Date.now() - (item.startedAt || 0) < 10 * 60 * 1000);
+                if (!recent) return;
+                pending = { id: recent.id };
+            }
             const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pending.id)}`, { headers });
             if (!response.ok) return;
             const data = await response.json();
@@ -151,20 +158,25 @@ export const ResumeGen = {
                 return;
             }
             this._retry = 0;
-            if (data.status !== 'ok' && data.status !== 'running') { writePending(null); return; }
-            if (data.status === 'ok' && data.text.length <= shown.length + 20) {
-                writePending(null);
-                return;
-            }
+            if (['error', 'stopped'].includes(data.status)) { writePending(null); return; }
+            if (data.text.length <= shown.length + 20) { writePending(null); return; }
+
             // 捕获已经结束但酒馆还停在「生成中」：把状态复位（切后台后常见）
-            if (['ok', 'error', 'stopped'].includes(data.status) && script.isGenerating?.()) {
+            if (script.isGenerating?.()) {
                 try { script.stopGeneration(); } catch { /* ignore */ }
             }
-            // 最后一条助手消息还是空/很短的占位：直接把捕获内容填进去，看着像正常生成完
-            if (last && shown.trim().length < 10) {
+            // 最后一条是截断的前缀（或空占位）：用完整文本补全，等于“正常生成完”
+            const ctx = SillyTavern.getContext();
+            const chatMessages = ctx.chat || [];
+            const lastMessage = chatMessages[chatMessages.length - 1];
+            const canComplete = last && lastMessage && lastMessage.is_user !== true
+                && (shown.trim().length < 10 || data.text.startsWith(shown.trim()));
+            if (canComplete) {
+                lastMessage.mes = data.text;
                 last.textContent = data.text;
+                try { void ctx.saveChat?.(); } catch { /* ignore */ }
                 writePending(null);
-                toast('后台生成已完成，已填入最后一条消息（可继续或重新生成）', []);
+                toast(`后台生成已完成，已补全最后一条消息（${data.text.length} 字）`, []);
                 return;
             }
             toast(`后台生成完成（${data.text.length} 字），回来补上：`, [
