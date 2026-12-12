@@ -308,12 +308,25 @@ ${rows}
         if (this._probed) return;
         this._probed = true;
         this.probeAll();
+        // 回到前台/切回来时再探一次，避免“刚打开显示连不上、点重新检测才好”
+        if (!this._visBound) {
+            this._visBound = true;
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') void this.probeAll();
+            });
+        }
     },
 
     async probeAll() {
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
         await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
         this.updateGuide();
+        // 首次探测可能赶在会话/CSRF 就绪之前（表现为“连不上后端”），自动补几次
+        const anyReady = BETA_FEATURES.some((f) => this.stateOf(f.id).state === 'ready');
+        this._retry = anyReady ? 0 : (this._retry || 0) + 1;
+        if (!anyReady && this._retry <= 3) {
+            setTimeout(() => { void this.probeAll(); }, 2500);
+        }
     },
 
     async probe(feature) {
