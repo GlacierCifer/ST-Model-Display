@@ -106,6 +106,73 @@ function observe(entryTypes, callback, options = {}) {
     }
 }
 
+async function getJson(url) {
+    const headers = await SillyTavern.getContext().getRequestHeaders();
+    const response = await fetch(url, { headers });
+    return response.json();
+}
+
+function fmtTime(ms) {
+    return new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
+}
+
+/** 排行 → 纯文本，方便直接贴到聊天里报告。 */
+function rankToText(data) {
+    const list = data?.list || [];
+    if (!list.length) return '还没有卡顿数据。';
+    const lines = [`卡顿排行（最近 ${data.days} 天，按总耗时）`];
+    list.forEach((item, index) => {
+        lines.push(`${index + 1}. ${item.feature} | ${item.type} | 次数 ${item.count} | 总 ${(item.totalMs / 1000).toFixed(1)}s | 中位 ${Math.round(item.medianMs)}ms | 最慢 ${Math.round(item.maxMs)}ms`);
+    });
+    return lines.join('\n');
+}
+
+/** 原始事件 → 纯文本：时间 + 功能 + 类型 + 耗时 + 细节。 */
+function rawToText(list) {
+    if (!list.length) return '最近没有卡顿事件。';
+    return ['最近卡顿事件（时间 | 功能 | 类型 | 耗时 | 细节）', ...list.slice(0, 200).map((item) =>
+        `${fmtTime(item.t)} | ${item.feature} | ${item.type} | ${Math.round(item.dur)}ms | ${item.detail || ''}`)].join('\n');
+}
+
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        try {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            const ok = document.execCommand('copy');
+            textarea.remove();
+            return ok;
+        } catch {
+            return false;
+        }
+    }
+}
+
+function downloadJson(payload, filename) {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function flash(button, text) {
+    if (!button.dataset.oldText) button.dataset.oldText = button.textContent;
+    button.textContent = text;
+    setTimeout(() => { button.textContent = button.dataset.oldText; }, 1500);
+}
+
 export const PerfLog = {
     get enabled() {
         return state.enabled;
@@ -188,6 +255,11 @@ export const PerfLog = {
                                     </select>
                                     <button type="button" id="stmd_perflog_refresh">刷新排行</button>
                                 </div>
+                                <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
+                                    <button type="button" id="stmd_perflog_copy_rank">复制排行</button>
+                                    <button type="button" id="stmd_perflog_copy_raw">复制最近事件</button>
+                                    <button type="button" id="stmd_perflog_export">导出 JSON</button>
+                                </div>
                                 <div id="stmd_perflog_table" class="stmd-beta-line">打开面板时加载…</div>
                             </div>`;
     },
@@ -218,6 +290,37 @@ export const PerfLog = {
         const days = root.querySelector('#stmd_perflog_days');
         if (refresh) refresh.addEventListener('click', () => this.loadRank(days?.value));
         if (days) days.addEventListener('change', () => this.loadRank(days.value));
+
+        const copyRank = root.querySelector('#stmd_perflog_copy_rank');
+        const copyRaw = root.querySelector('#stmd_perflog_copy_raw');
+        const exportBtn = root.querySelector('#stmd_perflog_export');
+        if (copyRank) copyRank.addEventListener('click', async () => {
+            const data = await getJson(`/api/plugins/tavern-tools/telemetry/rank?days=${encodeURIComponent(days?.value || 30)}&limit=50`);
+            const ok = await copyText(rankToText(data));
+            flash(copyRank, ok ? '已复制' : '复制失败');
+        });
+        if (copyRaw) copyRaw.addEventListener('click', async () => {
+            const data = await getJson(`/api/plugins/tavern-tools/telemetry/raw?days=${encodeURIComponent(days?.value || 30)}&limit=300`);
+            const ok = await copyText(rawToText(data?.list || []));
+            flash(copyRaw, ok ? '已复制' : '复制失败');
+        });
+        if (exportBtn) exportBtn.addEventListener('click', async () => {
+            const d = encodeURIComponent(days?.value || 30);
+            const [rank, raw] = await Promise.all([
+                getJson(`/api/plugins/tavern-tools/telemetry/rank?days=${d}&limit=200`),
+                getJson(`/api/plugins/tavern-tools/telemetry/raw?days=${d}&limit=1000`),
+            ]);
+            const payload = {
+                exportedAt: new Date().toISOString(),
+                extension: 'ST-Model-Display 1.17.12',
+                days: Number(days?.value || 30),
+                rank: rank?.list || [],
+                raw: raw?.list || [],
+            };
+            downloadJson(payload, `stmd-perflog-${new Date().toISOString().slice(0, 10)}.json`);
+            flash(exportBtn, '已导出');
+        });
+
         this.loadRank(days?.value);
     },
 
