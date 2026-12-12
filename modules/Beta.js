@@ -80,7 +80,7 @@ export const BetaModule = {
         return `
                     <div class="stmd-group" data-group="beta">
                         <div class="stmd-group-head" role="button" tabindex="0">
-                            <span>测试中</span>
+                            <span>小优化集（测试中）</span>
                             <span class="stmd-group-state" id="stmd_beta_group_state"></span>
                             <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
                         </div>
