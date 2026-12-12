@@ -312,20 +312,39 @@ ${rows}
         if (!this._visBound) {
             this._visBound = true;
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible') void this.probeAll();
+                if (document.visibilityState === 'visible') {
+                    // 切回前台：重试预算清零，重新探一轮（否则后台耗尽的次数会让它一直显示连不上）
+                    this._retry = 0;
+                    void this.probeAll();
+                }
             });
         }
     },
 
     async probeAll() {
+        // 页面在后台时（iOS 会冻结网络请求）探测必然是超时：别白白花掉重试次数，
+        // 等回到前台由 visibilitychange 再探。
+        if (document.hidden) {
+            for (const feature of BETA_FEATURES) this.setState(feature, { state: 'unknown' });
+            return;
+        }
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
         await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
         this.updateGuide();
-        // 首次探测可能赶在会话/CSRF 就绪之前（表现为“连不上后端”），自动补几次
+        // 首次探测可能赶在会话/CSRF 就绪之前（表现为“连不上后端”），自动补几次；
+        // 每次重试前先确认页面在前台，后台不计数。
         const anyReady = BETA_FEATURES.some((f) => this.stateOf(f.id).state === 'ready');
         this._retry = anyReady ? 0 : (this._retry || 0) + 1;
-        if (!anyReady && this._retry <= 3) {
-            setTimeout(() => { void this.probeAll(); }, 2500);
+        if (!anyReady && this._retry <= 4) {
+            const delay = 2000 * Math.min(this._retry, 4);
+            setTimeout(() => {
+                if (document.hidden) {
+                    // 回到前台时 visibilitychange 会把 _retry 清零并重新探测
+                    this._retry = 0;
+                    return;
+                }
+                void this.probeAll();
+            }, delay);
         }
     },
 
