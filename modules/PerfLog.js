@@ -248,6 +248,10 @@ export const PerfLog = {
                                         <input type="checkbox" id="stmd_perflog_toggle" checked>
                                         <span>记录卡顿日志</span>
                                     </label>
+                                    <label class="checkbox_label" title="生成请求走插件代理，切到后台回来能取回生成内容">
+                                        <input type="checkbox" id="stmd_genproxy_toggle">
+                                        <span>后台生成恢复</span>
+                                    </label>
                                     <select id="stmd_perflog_days" class="text_pole" style="width: auto;">
                                         <option value="7">最近 7 天</option>
                                         <option value="14">最近 14 天</option>
@@ -290,6 +294,12 @@ export const PerfLog = {
         const days = root.querySelector('#stmd_perflog_days');
         if (refresh) refresh.addEventListener('click', () => this.loadRank(days?.value));
         if (days) days.addEventListener('change', () => this.loadRank(days.value));
+
+        const genToggle = root.querySelector('#stmd_genproxy_toggle');
+        if (genToggle) {
+            genToggle.checked = localStorage.getItem('stmd.genproxy.enabled') !== '0';
+            genToggle.addEventListener('change', () => localStorage.setItem('stmd.genproxy.enabled', genToggle.checked ? '1' : '0'));
+        }
 
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');
         const copyRaw = root.querySelector('#stmd_perflog_copy_raw');

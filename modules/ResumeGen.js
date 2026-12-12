@@ -7,11 +7,14 @@
  */
 const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
 const PENDING_KEY = 'stmd.gen.pending';
+const ENABLED_KEY = 'stmd.genproxy.enabled';
 const PROXY = '/api/plugins/tavern-tools/gen-proxy';
 
 let installed = false;
 
-const uuid = () => (crypto.randomUUID?.() || `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`);
+const uuid = () => (crypto.randomUUID?.() || `\\`);
+
+const enabled = () => localStorage.getItem(ENABLED_KEY) !== '0';
 
 function readPending() {
     try {
@@ -96,7 +99,7 @@ export const ResumeGen = {
         const original = window.fetch.bind(window);
         window.fetch = async (input, init = {}) => {
             const url = typeof input === 'string' ? input : input?.url;
-            if (!url || !GEN_RE.test(url)) return original(input, init);
+            if (!url || !GEN_RE.test(url) || !enabled()) return original(input, init);
 
             const path = new URL(url, location.href).pathname;
             const id = uuid();
@@ -134,6 +137,7 @@ export const ResumeGen = {
 
             const last = document.querySelector('#chat .mes.last_mes .mes_text');
             const shown = last?.textContent || '';
+            if (data.status !== 'ok' && data.status !== 'running') { writePending(null); return; }
             if (data.status === 'ok' && data.text.length <= shown.length + 20) {
                 writePending(null);
                 return;
