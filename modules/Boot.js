@@ -1,24 +1,19 @@
 /**
- * 启动测速：本次启动用了多久，时间花在哪些扩展 / 本扩展哪些模块上。
+ * 启动测速：这次启动到底用了多久。
  *
- * 口径（界面底部也写着，别让人误以为精确到毫秒）：
- *   总用时   = 导航开始 → 本扩展初始化完成。
- *              本扩展 loading_order: 999，是酒馆最后激活的扩展，所以这基本等于「启动完成」。
- *   扩展用时 = 脚本下载（同扩展的多个分包取并集）+ 初始化（下一个「别的扩展」的脚本开始前的间隔）。
- *              酒馆的 activateExtensions() 是串行 await，所以相邻脚本之间的空档≈初始化；
- *              它包含浏览器调度、模块执行等噪声，只能看量级。
- *   功能用时 = script.js 里 runModule() 记下的同步耗时。
+ * 只报两个数（竺笋的口径）：
+ *   欢迎页稳定 = 聊天区已经有内容、并且 0.5 秒内没有长任务/新资源 —— 「能看到东西了」。
+ *   完全稳定   = 所有扩展脚本都到齐、1.2 秒内没有长任务和新资源 —— 「可以正常用了」。
  *
- * 浏览器原生 resource 缓冲默认只有 250 条，本站在 780 条量级，不自己收会丢，
- * 所以模块一加载就放大缓冲，并用 PerformanceObserver 另收一份。
+ * 为什么不再报「扩展排行」：排行只能看个量级（相邻脚本间隔里混着浏览器调度噪声），
+ * 而真正想知道的是「我等了多久」，所以只留两个时间点 + 最近几次历史。
+ *
+ * 计时从模块加载时就开始（此时页面还在启动），不等到面板渲染。
  */
-import { escapeHtml } from './util.js';
 
 const RUNS_KEY = 'stmd.boot.runs';
 const MAX_RUNS = 10;
-const VISIBLE_ROWS = 12;
-const STORE_ROWS = 20;
-const MAX_COLLECTED = 4000;
+const MAX_WAIT_MS = 180000;
 
 /** PerformanceObserver 收下来的资源时序，不受原生缓冲 250 条的限制。 */
 const collected = [];
@@ -28,27 +23,42 @@ try {
 } catch { /* 老浏览器没有这个 API：退回原生缓冲，只是可能少几条 */ }
 
 try {
-    const observer = new PerformanceObserver((list) => {
-        if (collected.length >= MAX_COLLECTED) return;   // 页面开很久也不无限涨
-        for (const entry of list.getEntries()) collected.push(entry);
-    });
-    observer.observe({ type: 'resource', buffered: true });
+    new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+            collected.push(entry);
+            touch(entry.responseEnd || 0);
+        }
+    }).observe({ type: 'resource', buffered: true });
 } catch { /* Node / 老 Safari 没有 resource 观测类型：静默跳过 */ }
 
-const num = (value) => (Number.isFinite(value) ? value : 0);
+/** 最近一次「有活动」的时刻（毫秒，performance 时钟）。 */
+let lastActivityAt = 0;
+let lastLongTaskAt = 0;
+let scriptCount = -1;
+let scriptChangedAt = 0;
+/** 两个里程碑（0 = 还没到）。 */
+const marks = { welcome: 0, settled: 0 };
 
+function touch(at) {
+    const value = Number.isFinite(at) ? at : performance.now();
+    if (value > lastActivityAt) lastActivityAt = value;
+}
+
+try {
+    new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+            lastLongTaskAt = Math.max(lastLongTaskAt, entry.startTime + entry.duration);
+            touch(lastLongTaskAt);
+        }
+    }).observe({ entryTypes: ['longtask'] });
+} catch { /* 没有 longtask 观测：只用资源和脚本计数判断 */ }
+
+const num = (value) => (Number.isFinite(value) ? value : 0);
 const fmtSec = (ms) => {
     const seconds = num(ms) / 1000;
-    return `${seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2)}s`;
+    if (!seconds) return '—';
+    return `${seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2)} 秒`;
 };
-
-const fmtMB = (bytes) => {
-    const mb = num(bytes) / (1024 * 1024);
-    if (mb >= 1) return `${mb.toFixed(1)}MB`;
-    return `${Math.max(1, Math.round(num(bytes) / 1024))}KB`;
-};
-
-/** ISO 时间 → `12-12 14:18`（本地时区；历史列表只用来区分「哪一次」）。 */
 const fmtWhen = (iso) => {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return '--';
@@ -56,12 +66,7 @@ const fmtWhen = (iso) => {
     return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
-/**
- * 从资源 URL 里认出所属扩展目录名：
- *   /scripts/extensions/third-party/ST-Model-Display/modules/Boot.js → ST-Model-Display
- *   /scripts/extensions/regex/index.js                              → regex
- * 只认 .js；不匹配就返回空串（普通资源不参与扩展排行）。
- */
+/** 从资源 URL 里认出所属扩展目录名（保留导出：测试与旧面板在用）。 */
 export function extensionDir(value) {
     if (!value) return '';
     let pathname = '';
@@ -76,35 +81,44 @@ export function extensionDir(value) {
     if (at === -1) return '';
     const parts = pathname.slice(at + marker.length).split('/').filter(Boolean);
     const base = parts[0] === 'third-party' ? 1 : 0;
-    if (parts.length < base + 2) return '';       // 目录名 + 至少一个文件
-    const dir = parts[base];
-    if (!dir) return '';
+    if (parts.length < base + 2) return '';
     try {
-        return decodeURIComponent(dir);
+        return decodeURIComponent(parts[base]);
     } catch {
-        return dir;
+        return parts[base];
     }
 }
 
-/** 本扩展自己的目录名：交叉验证「哪些扩展真的被激活」时，绝不能把自己标成浪费。 */
-const SELF_DIR = (() => {
-    try {
-        return extensionDir(new URL('../script.js', import.meta.url).href);
-    } catch {
-        return '';
+/** 轮询两个里程碑；到齐或超时就停。 */
+function poll(onMark) {
+    const now = performance.now();
+    // 脚本数量变化：扩展还在陆续插入
+    const count = typeof document === 'undefined' ? 0 : document.querySelectorAll('script[id$="-js"]').length;
+    if (count !== scriptCount) {
+        scriptCount = count;
+        scriptChangedAt = now;
     }
-})();
+    const quietMs = now - Math.max(lastActivityAt, lastLongTaskAt, scriptChangedAt);
+    const chat = typeof document === 'undefined' ? null : document.querySelector('#chat');
+    if (!marks.welcome && chat && chat.childElementCount > 0 && quietMs > 500) {
+        marks.welcome = now;
+        onMark?.();
+    }
+    if (marks.welcome && !marks.settled && quietMs > 1200 && now - scriptChangedAt > 1500) {
+        marks.settled = now;
+        onMark?.();
+        return;
+    }
+    if (marks.settled || now > MAX_WAIT_MS) return;
+    setTimeout(() => poll(onMark), 400);
+}
 
 export const BootModule = {
     name: 'stmd_boot',
     endedAt: 0,
     report: null,
 
-    /**
-     * 由 Beta.renderSettingsHtml() 调用。
-     * 本扩展的初始化（script.js 里那一串 runModule）是同一个任务里的同步代码，
-     * 所以用 0ms 定时器就能把「结束时刻」定在它跑完之后，不需要改 script.js 的流程。
-     */
+    /** 由 Beta.renderSettingsHtml() 调用：扩展初始化完成，先落一条记录，之后里程碑到了再更新。 */
     init() {
         if (this._scheduled) return;
         this._scheduled = true;
@@ -120,133 +134,35 @@ export const BootModule = {
         this._done = true;
         this.endedAt = performance.now();
         try {
-            this.report = this.measure();
+            this.report = {
+                at: new Date().toISOString(),
+                totalMs: this.endedAt,
+                welcomeMs: marks.welcome,
+                settledMs: marks.settled,
+            };
             this.save(this.report);
         } catch {
             this.report = null;
         }
+        this.fill();
+        poll(() => this.updateMarks());
+    },
+
+    /** 里程碑到了：更新报告、落盘、重画。 */
+    updateMarks() {
+        if (!this.report) return;
+        this.report.welcomeMs = marks.welcome;
+        this.report.settledMs = marks.settled;
         try {
-            this.fill();
-        } catch { /* 面板还没插进 DOM 就等 bind() 再画 */ }
-    },
-
-    // ── 测量 ──────────────────────────────────────────────
-
-    measure() {
-        const resources = this.resources();
-        const nav = (performance.getEntriesByType('navigation') || [])[0] || {};
-        const { rows, unused } = this.rank(resources);
-        const transfer = resources.reduce((sum, entry) => sum + num(entry.transferSize || entry.encodedBodySize), 0);
-        return {
-            at: new Date().toISOString(),
-            totalMs: this.endedAt,
-            parts: {
-                response: num(nav.responseStart),
-                interactive: num(nav.domInteractive),
-                domReady: num(nav.domContentLoadedEventEnd),
-                load: num(nav.loadEventEnd),
-            },
-            requests: resources.length,
-            transferMB: transfer / (1024 * 1024),
-            unused,
-            rows: rows.slice(0, STORE_ROWS),
-        };
-    },
-
-    /** 原生缓冲 + 自己收的合并去重（同一资源可能两边都有）。 */
-    resources() {
-        const all = [];
-        const seen = new Set();
-        const add = (entry) => {
-            if (!entry || !entry.name) return;
-            const key = `${entry.name}|${Math.round(num(entry.startTime))}`;
-            if (seen.has(key)) return;
-            seen.add(key);
-            all.push(entry);
-        };
-        try {
-            for (const entry of performance.getEntriesByType('resource') || []) add(entry);
-        } catch { /* 没有 resource timing 就只用 observer 那份 */ }
-        for (const entry of collected) add(entry);
-        return all;
-    },
-
-    /**
-     * 排行数据：
-     *   扩展 → 按目录聚合；下载 = [最早开始, 最晚结束]；初始化 = 下一个扩展的最早开始 - 本组最晚结束。
-     *          最后一个扩展的「下一个」用本扩展初始化完成时刻代替，标 ≈。
-     *   功能 → 直接取 script.js 记在 window.__stmdBoot.modules 里的耗时。
-     */
-    rank(entries) {
-        const groups = new Map();
-        for (const entry of entries) {
-            const start = num(entry.startTime);
-            if (start > this.endedAt) continue;             // 启动之后才懒加载的，不算启动成本
-            const dir = extensionDir(entry.name);
-            if (!dir) continue;
-            let group = groups.get(dir);
-            if (!group) {
-                group = { kind: 'ext', name: dir, start, end: num(entry.responseEnd), size: 0 };
-                groups.set(dir, group);
+            const runs = this.readRuns();
+            const index = runs.findIndex((run) => run.at === this.report.at);
+            if (index !== -1) {
+                runs[index] = { ...runs[index], welcomeMs: marks.welcome, settledMs: marks.settled };
+                localStorage.setItem(RUNS_KEY, JSON.stringify(runs.slice(0, MAX_RUNS)));
             }
-            group.start = Math.min(group.start, start);
-            group.end = Math.max(group.end, num(entry.responseEnd));
-            group.size += num(entry.transferSize || entry.encodedBodySize);
-        }
-
-        const ordered = [...groups.values()].sort((a, b) => a.start - b.start);
-        ordered.forEach((group, index) => {
-            const next = ordered[index + 1];
-            group.download = Math.max(0, group.end - group.start);
-            if (next) {
-                group.init = Math.max(0, next.start - group.end);
-            } else {
-                group.init = Math.max(0, this.endedAt - group.end);
-                group.approx = true;                        // 最后一个是「本扩展初始化完成」倒推的
-            }
-            group.total = group.download + group.init;
-        });
-
-        const modules = (globalThis.__stmdBoot?.modules || [])
-            .map((item) => ({
-                kind: 'module',
-                name: String(item.name || ''),
-                download: 0,
-                init: num(item.ms),
-                total: num(item.ms),
-                size: 0,
-            }))
-            .filter((item) => item.name && item.total >= 1);
-
-        const { dirs, crossCheckable } = this.activatedDirs();
-        // 只有真的读到 script 标签时才敢说「下载了但没激活」，否则整页都会误报
-        const unused = crossCheckable
-            ? ordered.filter((group) => !dirs.has(group.name)).map((group) => group.name)
-            : [];
-
-        return {
-            rows: [...ordered, ...modules].sort((a, b) => b.total - a.total),
-            unused,
-        };
+        } catch { /* 存储不可用：界面照样更新 */ }
+        this.fill();
     },
-
-    /** 酒馆给每个激活的扩展插一个 id 形如 `<folder>-js` 的 script；用 src 反查目录名。 */
-    activatedDirs() {
-        const dirs = new Set();
-        let crossCheckable = false;
-        try {
-            document.querySelectorAll('script[id$="-js"]').forEach((script) => {
-                const dir = extensionDir(script.src);
-                if (!dir) return;
-                crossCheckable = true;
-                dirs.add(dir);
-            });
-        } catch { /* 没有 document 时当作不可交叉验证 */ }
-        if (SELF_DIR) dirs.add(SELF_DIR);
-        return { dirs, crossCheckable };
-    },
-
-    // ── 存储 ──────────────────────────────────────────────
 
     save(report) {
         const runs = this.readRuns();
@@ -280,19 +196,15 @@ export const BootModule = {
                                 <div class="stmd-boot-top">
                                     <div class="stmd-boot-total" id="stmd_boot_total">本次启动：测量中…</div>
                                     <div class="stmd-boot-actions">
-                                        <button type="button" data-boot-action="toggle">详情</button>
                                         <button type="button" data-boot-action="clear">清空记录</button>
                                     </div>
                                 </div>
                                 <div class="stmd-boot-sub" id="stmd_boot_sub"></div>
-                                <div class="stmd-boot-detail" id="stmd_boot_detail" hidden></div>
-                                <div class="stmd-boot-rows" id="stmd_boot_rows"></div>
                                 <div class="stmd-boot-history" id="stmd_boot_history"></div>
-                                <p class="stmd-boot-note">总用时 = 导航开始 → 本扩展初始化完成（本扩展是最后加载的扩展）；单个扩展的"初始化"是相邻脚本之间的间隔，含浏览器调度噪声。</p>
+                                <p class="stmd-boot-note">「欢迎页稳定」= 聊天区已经有内容、且半秒内没有卡顿；「完全稳定」= 所有扩展脚本都到齐、1.2 秒内没有新请求和长任务。都从导航开始算。</p>
                             </div>`;
     },
 
-    /** 事件委托到面板根节点；按 dataset 防重复绑定（热重载会重新生成节点）。 */
     bind(panel) {
         const root = panel || (typeof document !== 'undefined' ? document.getElementById('stmd_boot_panel') : null);
         if (!root || root.dataset.bound === '1') {
@@ -302,24 +214,9 @@ export const BootModule = {
         root.dataset.bound = '1';
         root.addEventListener('click', (event) => {
             const button = event.target.closest?.('[data-boot-action]');
-            if (!button) return;
-            if (button.dataset.bootAction === 'toggle') this.toggleDetail(button);
-            else if (button.dataset.bootAction === 'clear') this.clearRuns();
+            if (button?.dataset.bootAction === 'clear') this.clearRuns();
         });
         if (this.report) this.fill();
-    },
-
-    toggleDetail(button) {
-        const root = document.getElementById('stmd_boot_panel');
-        if (!root) return;
-        const open = root.dataset.detail !== '1';
-        root.dataset.detail = open ? '1' : '';
-        const detail = document.getElementById('stmd_boot_detail');
-        if (detail) detail.hidden = !open;
-        root.querySelectorAll('.stmd-boot-row-extra').forEach((row) => {
-            row.hidden = !open;
-        });
-        if (button) button.textContent = open ? '收起' : '详情';
     },
 
     fill() {
@@ -327,71 +224,26 @@ export const BootModule = {
         const report = this.report;
         const total = document.getElementById('stmd_boot_total');
         const sub = document.getElementById('stmd_boot_sub');
-        const detail = document.getElementById('stmd_boot_detail');
-        const rows = document.getElementById('stmd_boot_rows');
         if (!report) {
-            // 测量本身失败（浏览器不给时序）也要有话说，不能永远停在「测量中…」
             if (total) total.textContent = '本次启动：测量失败';
-            if (sub) sub.textContent = '浏览器没有提供资源时序，这次只列出了历史记录。';
-            if (rows) rows.innerHTML = '<div class="stmd-boot-empty">没拿到启动时序数据（浏览器可能不支持 PerformanceObserver）。</div>';
+            if (sub) sub.textContent = '浏览器没有提供启动时序，这次只列出历史记录。';
             this.fillHistory();
             return;
         }
-        if (total) total.textContent = `本次启动：${(num(report.totalMs) / 1000).toFixed(1)} 秒`;
-        if (sub) sub.textContent = this.subtitle(report);
-        if (detail) detail.innerHTML = this.partsHtml(report);
-        if (rows) rows.innerHTML = this.rowsHtml(report.rows) + this.unusedHtml(report.unused);
-        this.fillHistory();
-    },
-
-    subtitle(report) {
-        const parts = report.parts || {};
-        const firstScreen = num(parts.interactive) || num(parts.domReady);
-        const bits = [];
-        if (firstScreen) bits.push(`首屏可用 ${(firstScreen / 1000).toFixed(1)} 秒`);
-        if (report.requests) bits.push(`请求 ${report.requests} 个`);
-        if (report.transferMB) bits.push(`传输 ${report.transferMB.toFixed(1)} MB`);
-        return bits.join(' · ') || '分项数据不可用';
-    },
-
-    /** 详情里展开：导航时序四个分项，可能全为 0（旧浏览器 / 跨域导航），给兜底文案。 */
-    partsHtml(report) {
-        const parts = report.parts || {};
-        const line = [
-            ['响应开始', parts.response],
-            ['可交互', parts.interactive],
-            ['DOM 就绪', parts.domReady],
-            ['load', parts.load],
-        ].filter(([, ms]) => num(ms) > 0)
-            .map(([label, ms]) => `${label} ${fmtSec(ms)}`)
-            .join(' · ');
-        return `<div class="stmd-boot-parts">${line || '分项时序不可用（浏览器没提供 navigation timing）'}</div>`;
-    },
-
-    rowsHtml(rows) {
-        const head = `<div class="stmd-boot-row stmd-boot-row-head">
-                                    <span>名称</span><span>下载</span><span>初始化</span><span>合计</span><span>大小</span>
-                                </div>`;
-        if (!rows || !rows.length) {
-            return `${head}<div class="stmd-boot-empty">没有可排行的时序数据。</div>`;
+        const settled = report.settledMs || marks.settled;
+        const welcome = report.welcomeMs || marks.welcome;
+        if (total) {
+            total.textContent = settled
+                ? `完全稳定：${fmtSec(settled)}`
+                : `完全稳定：等它安静下来…（已经 ${fmtSec(performance.now())}）`;
         }
-        return head + rows.map((row, index) => {
-            const extra = index >= VISIBLE_ROWS;
-            const kind = row.kind === 'ext' ? '扩展' : '功能';
-            const name = escapeHtml(row.name);
-            const approx = row.approx ? '≈' : '';
-            const download = row.kind === 'ext' ? fmtSec(row.download) : '—';
-            const size = row.size ? fmtMB(row.size) : '—';
-            return `<div class="stmd-boot-row${extra ? ' stmd-boot-row-extra' : ''}"${extra ? ' hidden' : ''}>
-                                    <span class="stmd-boot-name" title="${name}"><i class="stmd-boot-kind">${kind}</i><span class="stmd-boot-label">${name}</span></span>
-                                    <span>${download}</span><span>${approx}${fmtSec(row.init)}</span><span>${approx}${fmtSec(row.total)}</span><span>${size}</span>
-                                </div>`;
-        }).join('');
-    },
-
-    unusedHtml(unused) {
-        if (!unused || !unused.length) return '';
-        return `<div class="stmd-boot-unused">下载但未启用（浪费）：${unused.map(escapeHtml).join('、')}</div>`;
+        if (sub) {
+            const bits = [];
+            bits.push(welcome ? `欢迎页稳定 ${fmtSec(welcome)}` : '欢迎页稳定 等待中');
+            bits.push(`扩展就绪 ${fmtSec(report.totalMs)}`);
+            sub.textContent = bits.join(' · ');
+        }
+        this.fillHistory();
     },
 
     fillHistory() {
@@ -403,7 +255,11 @@ export const BootModule = {
             .slice(0, 5);
         const title = '<div class="stmd-boot-history-title">历史</div>';
         el.innerHTML = runs.length
-            ? title + runs.map((run) => `<div class="stmd-boot-history-row">${fmtWhen(run.at)} · ${(num(run.totalMs) / 1000).toFixed(1)} 秒</div>`).join('')
+            ? title + runs.map((run) => {
+                const settled = run.settledMs ? fmtSec(run.settledMs) : '—';
+                const welcome = run.welcomeMs ? fmtSec(run.welcomeMs) : '—';
+                return `<div class="stmd-boot-history-row">${fmtWhen(run.at)} · 完全稳定 ${settled} · 欢迎页 ${welcome}</div>`;
+            }).join('')
             : `${title}<div class="stmd-boot-empty">还没有其它记录。</div>`;
     },
 };

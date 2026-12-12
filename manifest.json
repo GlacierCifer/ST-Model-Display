@@ -1,16 +1,16 @@
 {
-  "display_name": "小美化集",
-  "version": "1.17.0",
-  "minimum_client_version": "1.12.0",
-  "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
-  "author": "竺笋(三天两顿)",
-  "js": "script.js",
-  "css": "style.css",
-  "auto_update": true,
-  "loading_order": 999,
-  "postUpdate": {
-    "reload": true,
-    "notify": true,
-    "message": "版本 1.17.0：新增「启动测速」（测试中 → 性能优化）；「测试中」改为三个内部标签，后端更新固定在顶部。"
-  }
+    "display_name": "小美化集",
+    "version": "1.17.1",
+    "minimum_client_version": "1.12.0",
+    "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
+    "author": "竺笋(三天两顿)",
+    "js": "script.js",
+    "css": "style.css",
+    "auto_update": true,
+    "loading_order": 999,
+    "postUpdate": {
+        "reload": true,
+        "notify": true,
+        "message": "版本 1.17.1：「启动测速」改成只说两个数——欢迎页稳定、完全稳定（不再列扩展排行）；这两个数都从导航开始算。"
+    }
 }
