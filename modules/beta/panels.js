@@ -140,7 +140,7 @@ export function bindDedupePanel(feature, module, panel) {
 
     panel.querySelector('#stmd_dedupe_compare')?.addEventListener('click', async () => {
         setLine('对比中…（107 张卡大约几秒）');
-        const result = await post('/tt-maintenance/dedupe', { compare: true });
+        const result = await post('/api/plugins/tavern-tools/maintenance/dedupe', { compare: true });
         if (result.status !== 200) { module.setState(feature, classifyHttp(result.status)); return; }
         const report = result.body?.report;
         if (!report) { setLine('对比失败：后端没有返回报告'); return; }
@@ -154,7 +154,7 @@ export function bindDedupePanel(feature, module, panel) {
         const ok = confirm('只清理「chara 与 ccv3 内容完全相同」的角色卡，保留 V2（chara）那份。\n内容不同的会跳过，不会动。\n\n继续吗？');
         if (!ok) return;
         setLine('清理中…');
-        const result = await post('/tt-maintenance/dedupe', { keep: 'chara', scope: 'all' });
+        const result = await post('/api/plugins/tavern-tools/maintenance/dedupe', { keep: 'chara', scope: 'all' });
         if (result.status !== 200) { module.setState(feature, classifyHttp(result.status)); return; }
         const report = result.body?.report;
         if (!report) { setLine(body?.output || '清理完成（没有返回报告）'); return; }
@@ -164,7 +164,7 @@ export function bindDedupePanel(feature, module, panel) {
 
     panel.querySelector('#stmd_dedupe_auto')?.addEventListener('change', async (event) => {
         const enabled = Boolean(event.target.checked);
-        const result = await post('/tt-maintenance/auto', { enabled });
+        const result = await post('/api/plugins/tavern-tools/maintenance/auto', { enabled });
         if (result.status !== 200) {
             event.target.checked = !enabled;
             setLine('切换失败：后端没响应');
