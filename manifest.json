@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.10.1：设置面板没能插入页面时不再静默——会在界面上说明原因和下一步；同时声明了最低酒馆版本（1.12+），版本太老时扩展管理器会直接告诉你，不会装好后一半功能不动。"
+    "message": "版本 1.10.2：设置页那个「检查更新」按钮不再必失败——之前请求没带酒馆要求的 CSRF 令牌，被拦下后把一整页 HTML 弹给了你。现在更新和彻底重装都能走通；真出错时也只给一句人话，不再倒源码。"
   }
 }

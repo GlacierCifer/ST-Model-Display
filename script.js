@@ -499,7 +499,7 @@ function bindMainSettingsEvents() {
             toast.success('更新完成');
             await UpdaterModule.promptAfterUpdate();
         } catch (error) {
-            toast.error(`检查更新失败：${error.message}`);
+            toast.error(`更新失败：${error.message}`);
         } finally {
             button?.classList.remove('fa-spin');
         }

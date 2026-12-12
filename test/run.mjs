@@ -166,6 +166,92 @@ test('更新检查的镜像列表：都是 https、都指向 manifest.json、至
     assert.ok(urls.some((url) => url.includes('raw.githubusercontent.com')));
 });
 
+console.log('Updater.js · 写接口的 CSRF（1.10.2 修的 bug）');
+
+const testAsync = async (name, fn) => {
+    try {
+        await fn();
+        passed += 1;
+        console.log(`  ok   ${name}`);
+    } catch (error) {
+        console.error(`  FAIL ${name}\n       ${error.message}`);
+        process.exitCode = 1;
+    }
+};
+
+// 假 fetch：Node 侧不联网，只验证「令牌有没有带上」「错误信息是不是人话」
+const withFakeFetch = async (impl, run) => {
+    const original = globalThis.fetch;
+    globalThis.fetch = impl;
+    try { return await run(); } finally { globalThis.fetch = original; }
+};
+
+const CSRF_BODY = '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+    + '<title>Error</title>\n</head>\n<body>\n<pre>ForbiddenError: Invalid CSRF token. '
+    + 'Please refresh the page and try again.</pre>\n</body>\n</html>\n';
+
+const tokenRoute = { ok: true, status: 200, json: async () => ({ token: 'tok-123' }) };
+
+await testAsync('更新请求会带上 /csrf-token 给的令牌', async () => {
+    let sent = null;
+    await withFakeFetch(async (url, options = {}) => {
+        if (url === '/csrf-token') return tokenRoute;
+        sent = { url, headers: options.headers };
+        return { ok: true, status: 200, text: async () => '' };
+    }, () => UpdaterModule.post('update', { extensionName: 'x', global: false }));
+    assert.equal(sent.url, '/api/extensions/update');
+    assert.equal(sent.headers['X-CSRF-Token'], 'tok-123');
+});
+
+await testAsync('令牌取不到时照旧发请求，让服务端说明原因', async () => {
+    let headers = null;
+    await withFakeFetch(async (url, options = {}) => {
+        if (url === '/csrf-token') throw new Error('offline');
+        headers = options.headers;
+        return { ok: true, status: 200, text: async () => '' };
+    }, () => UpdaterModule.post('update', {}));
+    assert.equal(headers['X-CSRF-Token'], undefined);
+    assert.equal(headers['Content-Type'], 'application/json');
+});
+
+await testAsync('403 的 HTML 错误页不再被当成错误信息', async () => {
+    await assert.rejects(
+        withFakeFetch(async (url) => (url === '/csrf-token'
+            ? tokenRoute
+            : { ok: false, status: 403, text: async () => CSRF_BODY }), () => UpdaterModule.post('update', {})),
+        (error) => {
+            assert.ok(!error.message.includes('<!DOCTYPE'), error.message);
+            assert.match(error.message, /CSRF/);
+            return true;
+        },
+    );
+});
+
+await testAsync('服务端的文字报错原文保留', async () => {
+    const replies = async (url) => (url === '/csrf-token'
+        ? tokenRoute
+        : { ok: false, status: 404, text: async () => 'Directory does not exist at data/default-user/extensions/x' });
+    await assert.rejects(
+        withFakeFetch(replies, () => UpdaterModule.post('update', {})),
+        (error) => {
+            assert.match(error.message, /Directory does not exist/);
+            return true;
+        },
+    );
+});
+
+await testAsync('重装时删除失败会说明是删除失败', async () => {
+    await assert.rejects(
+        withFakeFetch(async (url) => (url === '/csrf-token'
+            ? tokenRoute
+            : { ok: false, status: 403, text: async () => CSRF_BODY }), () => UpdaterModule.reinstall()),
+        (error) => {
+            assert.match(error.message, /^删除扩展目录失败：/);
+            return true;
+        },
+    );
+});
+
 console.log('shared/day-night.js');
 
 test('昼夜模式：非法值退回「跟随设备」', () => {

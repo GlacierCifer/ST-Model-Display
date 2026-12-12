@@ -50,14 +50,36 @@ function directoryName() {
 }
 
 
-function requestHeaders() {
+/**
+ * 酒馆从 1.12 起给所有写接口加了 CSRF 校验：请求头里没有 `X-CSRF-Token` 一律 403，
+ * 而且响应体是一整页 HTML 错误页。以前这里赌 `globalThis.getRequestHeaders`——酒馆从来
+ * 没把那个函数挂到全局（它是 `/script.js` 的模块导出），于是令牌永远缺席，更新必失败。
+ * 令牌改从酒馆自己的 `/csrf-token` 取：和前端首屏初始化用的是同一个接口。
+ */
+async function requestHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
     try {
-        return typeof globalThis.getRequestHeaders === 'function'
-            ? globalThis.getRequestHeaders()
-            : { 'Content-Type': 'application/json' };
-    } catch {
-        return { 'Content-Type': 'application/json' };
+        const response = await fetch('/csrf-token', { cache: 'no-store' });
+        if (response.ok) {
+            const { token } = await response.json();
+            if (token) headers['X-CSRF-Token'] = token;
+        }
+    } catch { /* 取不到就照旧发，让服务端说明原因 */ }
+    return headers;
+}
+
+/**
+ * 把服务端的失败翻译成人话。酒馆回 HTML 错误页时，别把整页塞进 toast。
+ */
+async function describeFailure(path, response) {
+    if (response.status === 403) {
+        return '酒馆的安全校验没通过（CSRF），请刷新页面后再试；仍然失败就到「扩展」页手动更新。';
     }
+    const text = await response.text().catch(() => '');
+    if (text.trimStart().startsWith('<')) {
+        return `酒馆返回了错误页（HTTP ${response.status}），请刷新页面后再试。`;
+    }
+    return text.trim().slice(0, 200) || `HTTP ${response.status}（${path}）`;
 }
 
 export const UpdaterModule = {
@@ -141,14 +163,10 @@ export const UpdaterModule = {
     async post(path, body) {
         const response = await fetch(`/api/extensions/${path}`, {
             method: 'POST',
-            headers: requestHeaders(),
+            headers: await requestHeaders(),
             body: JSON.stringify(body),
         });
-        if (!response.ok) {
-            let detail = '';
-            try { detail = (await response.text()).slice(0, 200); } catch { /* ignore */ }
-            throw new Error(detail || `HTTP ${response.status}`);
-        }
+        if (!response.ok) throw new Error(await describeFailure(path, response));
         return true;
     },
 
@@ -159,7 +177,12 @@ export const UpdaterModule = {
 
     /** Delete + clone again: clears local edits and any accumulated leftovers. */
     async reinstall() {
-        await this.post('delete', { extensionName: this.extensionName, global: false });
+        try {
+            await this.post('delete', { extensionName: this.extensionName, global: false });
+        } catch (error) {
+            // 删除失败时目录还在，直接说清楚，别把原始错误甩到最外层
+            throw new Error(`删除扩展目录失败：${error.message}`);
+        }
         // 目录已经被删掉了：克隆失败不能让扩展就那么消失，重试一次再明确报错
         try {
             await this.post('install', { url: this.repoUrl, global: false });
