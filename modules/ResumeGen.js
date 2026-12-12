@@ -96,6 +96,11 @@ export const ResumeGen = {
         if (installed) return;
         installed = true;
         try { window.__stmdResumeGen = true; window.__stmdGenProxyEnabled = enabled(); } catch { /* ignore */ }
+        // 上线探针：服务端日志能确认「页面加载了哪个版本、代理开没开」
+        try {
+            fetch('/api/plugins/tavern-tools/gen-ping?version=' + encodeURIComponent(window.__STMD_VERSION__ || '?')
+                + '&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {});
+        } catch { /* ignore */ }
 
         // 开关被关掉时明确提示一次：否则切后台会静默丢内容
         if (!enabled()) {

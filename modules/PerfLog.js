@@ -233,7 +233,14 @@ export const PerfLog = {
     },
 
     renderHtml() {
-        return `
+        const recoverBlock = `
+                            <div class="stmd-patch" id="stmd_genproxy" style="margin-top: 10px;">
+                                <div class="stmd-patch-head"><span class="stmd-patch-title">后台生成恢复</span></div>
+                                <div class="stmd-beta-line">切后台时由服务端接住生成内容；回来补全或从聊天记录重载。关闭后生成完全不走代理。</div>
+                                <label class="checkbox_label"><input type="checkbox" id="stmd_genproxy_toggle"><span>开启（生成请求经插件代理）</span></label>
+                                <div class="stmd-beta-line" id="stmd_genproxy_note"></div>
+                            </div>`;
+        return `${recoverBlock}
                             <div class="stmd-patch" id="stmd_perflog" style="margin-top: 10px;">
                                 <div class="stmd-patch-head">
                                     <span class="stmd-patch-title">卡顿排行（长线记录）</span>
@@ -248,10 +255,6 @@ export const PerfLog = {
                                         <input type="checkbox" id="stmd_perflog_toggle" checked>
                                         <span>记录卡顿日志</span>
                                     </label>
-                                    <label class="checkbox_label" title="生成请求走插件代理，切到后台回来能取回生成内容">
-                                        <input type="checkbox" id="stmd_genproxy_toggle">
-                                        <span>后台生成恢复</span>
-                                    </label>
                                     <select id="stmd_perflog_days" class="text_pole" style="width: auto;">
                                         <option value="7">最近 7 天</option>
                                         <option value="14">最近 14 天</option>
@@ -264,7 +267,6 @@ export const PerfLog = {
                                     <button type="button" id="stmd_perflog_copy_raw">复制最近事件</button>
                                     <button type="button" id="stmd_perflog_export">导出 JSON</button>
                                 </div>
-                                <div class="stmd-beta-line" id="stmd_genproxy_note"></div>
                                 <div id="stmd_perflog_table" class="stmd-beta-line">打开面板时加载…</div>
                             </div>`;
     },
