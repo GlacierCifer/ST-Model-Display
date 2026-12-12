@@ -1,0 +1,155 @@
+/**
+ * 后台生成恢复：把生成请求转到插件代理（服务端同时存一份文本），
+ * 页面被切后台/被系统冻结、连接被拆掉后，回来时按 id 取回这段时间生成的内容。
+ *
+ * 参考 ChatGPT / AI SDK resumable streams 的做法：不依赖连接不断，依赖服务端存下来的数据。
+ * 代理失败会自动回退到原地址，生成不受影响。
+ */
+const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
+const PENDING_KEY = 'stmd.gen.pending';
+const PROXY = '/api/plugins/tavern-tools/gen-proxy';
+
+let installed = false;
+
+const uuid = () => (crypto.randomUUID?.() || `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`);
+
+function readPending() {
+    try {
+        return JSON.parse(localStorage.getItem(PENDING_KEY) || 'null');
+    } catch {
+        return null;
+    }
+}
+
+function writePending(value) {
+    try {
+        if (value) localStorage.setItem(PENDING_KEY, JSON.stringify(value));
+        else localStorage.removeItem(PENDING_KEY);
+    } catch { /* ignore */ }
+}
+
+async function getHeaders() {
+    return SillyTavern.getContext().getRequestHeaders();
+}
+
+function toast(text, actions = []) {
+    document.getElementById('stmd_resume_toast')?.remove();
+    const box = document.createElement('div');
+    box.id = 'stmd_resume_toast';
+    box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:5000;padding:10px 12px;border-radius:10px;background:rgba(20,20,20,.92);color:#fff;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
+    const label = document.createElement('span');
+    label.textContent = text;
+    label.style.flex = '1 1 140px';
+    box.appendChild(label);
+    for (const [text, handler] of actions) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = text;
+        button.style.cssText = 'padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;cursor:pointer;';
+        button.addEventListener('click', () => { handler(); box.remove(); });
+        box.appendChild(button);
+    }
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '关闭';
+    close.style.cssText = 'padding:4px 10px;border-radius:8px;border:0;background:rgba(255,255,255,.15);color:#fff;cursor:pointer;';
+    close.addEventListener('click', () => box.remove());
+    box.appendChild(close);
+    document.body.appendChild(box);
+    setTimeout(() => box.remove(), 120000);
+}
+
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        try {
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.style.cssText = 'position:fixed;opacity:0;';
+            document.body.appendChild(area);
+            area.select();
+            const ok = document.execCommand('copy');
+            area.remove();
+            return ok;
+        } catch {
+            return false;
+        }
+    }
+}
+
+function putIntoInput(text) {
+    const textarea = document.querySelector('#send_textarea');
+    if (!textarea) return false;
+    textarea.value = text;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.focus();
+    return true;
+}
+
+export const ResumeGen = {
+    init() {
+        if (installed) return;
+        installed = true;
+
+        const original = window.fetch.bind(window);
+        window.fetch = async (input, init = {}) => {
+            const url = typeof input === 'string' ? input : input?.url;
+            if (!url || !GEN_RE.test(url)) return original(input, init);
+
+            const path = new URL(url, location.href).pathname;
+            const id = uuid();
+            const type = /chat-completions/.test(path) ? 'chat' : 'text';
+            const target = `${PROXY}?target=${encodeURIComponent(path)}`;
+            writePending({ id, target: path, startedAt: Date.now() });
+            try {
+                const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
+                const response = await original(target, { ...init, headers });
+                if (response.status >= 400) writePending(null);
+                return response;
+            } catch (error) {
+                writePending(null);
+                return original(input, init);
+            }
+        };
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') void this.recover();
+        });
+        // 上次被系统杀掉、重新打开页面的场景
+        void this.recover();
+    },
+
+    /** 回来时检查：后台那次生成有没有内容。 */
+    async recover() {
+        const pending = readPending();
+        if (!pending?.id) return;
+        try {
+            const headers = await getHeaders();
+            const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pending.id)}`, { headers });
+            if (!response.ok) return;
+            const data = await response.json();
+            if (!data?.ok || !data.text || data.text.length < 4) return;
+
+            const last = document.querySelector('#chat .mes.last_mes .mes_text');
+            const shown = last?.textContent || '';
+            if (data.status === 'ok' && data.text.length <= shown.length + 20) {
+                writePending(null);
+                return;
+            }
+            // 最后一条助手消息还是空/很短的占位：直接把捕获内容填进去，看着像正常生成完
+            if (last && shown.trim().length < 10) {
+                last.textContent = data.text;
+                writePending(null);
+                toast('后台生成已完成，已填入最后一条消息（可继续或重新生成）', []);
+                return;
+            }
+            toast(`后台生成完成（${data.text.length} 字），回来补上：`, [
+                ['复制', () => void copyText(data.text)],
+                ['放入输入框', () => putIntoInput(data.text)],
+            ]);
+            writePending(null);
+        } catch { /* 取不到就下次再说 */ }
+    },
+};
