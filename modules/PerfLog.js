@@ -7,6 +7,7 @@
  * 没有上下文就记「其他」。面板可看排行榜，也可一键关闭。
  */
 import { eventSource, event_types } from '../../../../../script.js';
+import { SaveGzip } from './SaveGzip.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
 const API = '/api/plugins/tavern-tools/telemetry/event';
@@ -240,7 +241,14 @@ export const PerfLog = {
                                 <label class="checkbox_label"><input type="checkbox" id="stmd_genproxy_toggle"><span>开启（生成请求经插件代理）</span></label>
                                 <div class="stmd-beta-line" id="stmd_genproxy_note"></div>
                             </div>`;
-        return `${recoverBlock}
+        const saveGzipBlock = `
+                            <div class="stmd-patch" id="stmd_savegzip" style="margin-top: 10px;">
+                                <div class="stmd-patch-head"><span class="stmd-patch-title">保存设置压缩</span></div>
+                                <div class="stmd-beta-line">保存设置原本是 ~4.5 MB 整包上传（实测一次 4~30 秒），gzip 后约 400 KB。失败会自动退回明文重发。</div>
+                                <label class="checkbox_label"><input type="checkbox" id="stmd_savegzip_toggle"><span>开启（gzip 上传）</span></label>
+                                <div class="stmd-beta-line" id="stmd_savegzip_note"></div>
+                            </div>`;
+        return `${recoverBlock}${saveGzipBlock}
                             <div class="stmd-patch" id="stmd_perflog" style="margin-top: 10px;">
                                 <div class="stmd-patch-head">
                                     <span class="stmd-patch-title">卡顿排行（长线记录）</span>
@@ -315,6 +323,23 @@ export const PerfLog = {
         }
         syncNote();
 
+        const gzipToggle = document.getElementById('stmd_savegzip_toggle');
+        const gzipNote = document.getElementById('stmd_savegzip_note');
+        const syncGzipNote = () => {
+            if (!gzipNote) return;
+            gzipNote.textContent = gzipToggle?.checked
+                ? '开启中：保存设置先压缩再上传（失败自动回退明文）'
+                : '已关闭：每次保存都是 4.5 MB 明文上传';
+        };
+        if (gzipToggle) {
+            gzipToggle.checked = SaveGzip.enabled();
+            gzipToggle.addEventListener('change', () => {
+                SaveGzip.setEnabled(gzipToggle.checked);
+                syncGzipNote();
+            });
+        }
+        syncGzipNote();
+
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');
         const copyRaw = root.querySelector('#stmd_perflog_copy_raw');
         const exportBtn = root.querySelector('#stmd_perflog_export');
@@ -382,3 +407,5 @@ export const PerfLog = {
         }
     },
 };
+
+
