@@ -201,6 +201,35 @@ export const BETA_FEATURES = [
         bindPanel: (feature, module, panel) => bindExtPanel(feature, module, panel),
         needsBackend: 'tavern-tools',
     },
+    {
+        id: 'selfUpdate',
+        title: '后端更新',
+        note: '把 stmd-server 拉到最新并重跑安装脚本（只更新程序与服务，不动 nginx 与酒馆配置）。更新完需要重启一次酒馆才会加载新插件。',
+        probePath: '/api/plugins/tavern-tools/update/check',
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            if (body.needsBootstrap) return { state: 'ready', detail: '还没有 git 仓库，点「立即更新」会自动克隆' };
+            if (body.needsUpdate) {
+                return {
+                    state: 'ready',
+                    detail: `本地 ${body.local || '?'} → 仓库 ${body.repoVersion || body.originHead || '?'}（落后 ${body.behindCommits} 个提交）`,
+                };
+            }
+            return { state: 'ready', detail: `已是最新（${body.local || '?'}）` };
+        },
+        actions: [
+            { label: '检查更新', path: '/api/plugins/tavern-tools/update/check', method: 'GET', refresh: true },
+            {
+                label: '立即更新',
+                path: '/api/plugins/tavern-tools/update',
+                method: 'POST',
+                body: { dryRun: false },
+                refresh: true,
+                confirm: '确定要更新后端吗？\n\n会 git pull 并重跑安装脚本（不动 nginx 与酒馆配置）。\n更新完成后需要重启一次酒馆，新插件才会生效。',
+            },
+        ],
+        needsBackend: 'tavern-tools',
+    },
 ];
 
 /**
@@ -654,6 +683,8 @@ ${rows}
     },
 
     async runAction(feature, action) {
+        // 危险动作先问一句（比如「立即更新」会重跑安装脚本）
+        if (action.confirm && !window.confirm(action.confirm)) return;
         this.renderLine(feature, `${action.label}…`);
         const result = await this.fetchJson(action.path, {
             method: action.method,
@@ -670,12 +701,24 @@ ${rows}
             return;
         }
         // 先显示这次动作的回执，再重新拉一次状态，避免「可清几份」停在旧数字。
-        const message = action.method === 'GET'
-            ? '状态已刷新'
-            : (result.body?.dryRun === true
-                ? `预览：会删 ${result.body?.wouldDelete ?? 0} 份，省 ${result.body?.savedMB ?? 0} MB`
-                : `已删 ${result.body?.deleted?.length ?? 0} 份，省 ${result.body?.savedMB ?? 0} MB`);
+        const message = this.formatActionMessage(action, result.body);
         if (action.refresh) await this.probe(feature);
         this.renderLine(feature, message);
+    },
+
+    /** 动作回执 → 一句人话。各接口字段不同，这里按「后端给了什么」挑最有用的一句。 */
+    formatActionMessage(action, body) {
+        if (!body) return action.method === 'GET' ? '状态已刷新' : '完成';
+        if (body.hint) return String(body.hint);
+        if (Array.isArray(body.deleted)) {
+            return body.dryRun
+                ? `预览：会删 ${body.wouldDelete ?? 0} 份，省 ${body.savedMB ?? 0} MB`
+                : `已删 ${body.deleted.length} 份，省 ${body.savedMB ?? 0} MB`;
+        }
+        if (body.savedMB !== undefined && body.dryRun !== true && body.after !== undefined) {
+            return `已更新：${body.before ?? '?'} → ${body.after ?? '?'}`;
+        }
+        if (body.dryRun === true) return '预览完成（没有真的删/改）';
+        return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
