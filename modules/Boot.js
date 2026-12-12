@@ -12,8 +12,30 @@
  */
 
 const RUNS_KEY = 'stmd.boot.runs';
+const TIMELINE_KEY = 'stmd.boot.timeline';
 const MAX_RUNS = 10;
 const MAX_WAIT_MS = 180000;
+
+/**
+ * 启动时间线：从导航开始算，记录到「遮罩解除 / 主页渲染」为止。
+ * 手机上没法开控制台，这个面板就是排查用的日志；点「复制日志」把 JSON 发出来即可。
+ * 所有时间是 performance.now() 口径（= 从导航开始算的毫秒）。
+ */
+const timeline = {
+    at: new Date().toISOString(),
+    loadedAt: 0,      // 扩展脚本开始执行
+    splashGone: 0,    // 遮罩层解除
+    appReady: 0,      // 输入框可用
+    homeReady: 0,     // 主页内容出现（角色卡或最近聊天）
+    settings: 0,      // /api/settings/get 完成
+    characters: 0,    // /api/characters/all 完成
+    backgrounds: 0,   // /api/backgrounds/all 完成
+    chatsRecent: 0,   // /api/chats/recent 完成
+    scripts: 0,       // 已加载的扩展脚本数
+    longTasks: 0,
+    longTaskMs: 0,
+    maxTaskMs: 0,
+};
 
 /** PerformanceObserver 收下来的资源时序，不受原生缓冲 250 条的限制。 */
 const collected = [];
@@ -49,6 +71,9 @@ try {
         for (const entry of list.getEntries()) {
             lastLongTaskAt = Math.max(lastLongTaskAt, entry.startTime + entry.duration);
             touch(lastLongTaskAt);
+            timeline.longTasks += 1;
+            timeline.longTaskMs = Math.round(timeline.longTaskMs + entry.duration);
+            timeline.maxTaskMs = Math.max(timeline.maxTaskMs, Math.round(entry.duration));
         }
     }).observe({ entryTypes: ['longtask'] });
 } catch { /* 没有 longtask 观测：只用资源和脚本计数判断 */ }
@@ -113,8 +138,102 @@ function poll(onMark) {
     setTimeout(() => poll(onMark), 400);
 }
 
+/** 元素是否不可见（遮罩层用 display/opacity/visibility 三种方式隐藏都可能）。 */
+function isHidden(el) {
+    if (!el) return true;
+    const cs = getComputedStyle(el);
+    return cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0;
+}
+
+/** 找到某个接口最近一次请求的完成时刻（相对导航开始）。 */
+function resourceEnd(needle) {
+    const list = performance.getEntriesByType('resource');
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+        if (list[i].name.includes(needle)) return Math.round(list[i].responseEnd);
+    }
+    return 0;
+}
+
+function saveTimeline() {
+    try {
+        localStorage.setItem(TIMELINE_KEY, JSON.stringify(timeline));
+    } catch { /* 隐私模式：这次不落盘 */ }
+}
+
+function readTimeline() {
+    try {
+        return JSON.parse(localStorage.getItem(TIMELINE_KEY) || 'null');
+    } catch {
+        return null;
+    }
+}
+
+let timelineSavedAt = 0;
+
+/** 每 250ms 采一次，记下每个里程碑第一次出现的时刻。 */
+function sampleTimeline() {
+    if (typeof document === 'undefined') return;
+    const now = Math.round(performance.now());
+
+    if (!timeline.splashGone && isHidden(document.getElementById('preloader'))) {
+        // 扩展加载时遮罩可能早就没了：记成 loadedAt，避免误报成 0.25 秒
+        timeline.splashGone = timeline.splashGone || (timeline.loadedAt || now);
+    }
+    if (!timeline.appReady) {
+        const textarea = document.getElementById('send_textarea');
+        if (textarea && textarea.offsetParent !== null) timeline.appReady = now;
+    }
+    if (!timeline.homeReady) {
+        const cards = document.querySelectorAll('#rm_print_characters_block .character_select').length;
+        const recent = document.querySelector('.welcomePanel .recentChatList');
+        if (cards > 0 || (recent && recent.childElementCount > 0)) timeline.homeReady = now;
+    }
+    if (!timeline.settings) timeline.settings = resourceEnd('/api/settings/get');
+    if (!timeline.characters) timeline.characters = resourceEnd('/api/characters/all');
+    if (!timeline.backgrounds) timeline.backgrounds = resourceEnd('/api/backgrounds/all');
+    if (!timeline.chatsRecent) timeline.chatsRecent = resourceEnd('/api/chats/recent');
+    timeline.scripts = Math.max(timeline.scripts, document.querySelectorAll('script[id$="-js"]').length);
+
+    if (now - timelineSavedAt > 5000) {
+        timelineSavedAt = now;
+        saveTimeline();
+    }
+    const done = timeline.splashGone && timeline.appReady && timeline.homeReady && timeline.settings;
+    if (done || now > MAX_WAIT_MS) {
+        saveTimeline();
+        return;
+    }
+    setTimeout(sampleTimeline, 250);
+}
+
+if (typeof document !== 'undefined') {
+    timeline.loadedAt = Math.round(performance.now());
+    setTimeout(sampleTimeline, 250);
+}
+
+/** 面板里的时间线（手机上没法开控制台，这里是唯一能看到的启动日志）。 */
+function timelineHtml() {
+    const t = timeline.loadedAt ? timeline : readTimeline();
+    if (!t) return '<div class="stmd-boot-empty">还没有时间线记录。</div>';
+    const rows = [
+        ['导航 → 遮罩解除', t.splashGone && t.splashGone === t.loadedAt ? `≤ ${fmtSec(t.splashGone)}（扩展加载时已解除）` : fmtSec(t.splashGone)],
+        ['导航 → 输入框可用', fmtSec(t.appReady)],
+        ['导航 → 主页渲染', fmtSec(t.homeReady)],
+        ['设置请求完成', fmtSec(t.settings)],
+        ['角色列表完成', fmtSec(t.characters)],
+        ['最近聊天完成', fmtSec(t.chatsRecent)],
+        ['背景列表完成', fmtSec(t.backgrounds)],
+        ['扩展脚本', `${t.scripts} 个`],
+        ['长任务', `${t.longTasks} 个 / ${fmtSec(t.longTaskMs)}（最长 ${fmtSec(t.maxTaskMs)}）`],
+        ['记录时间', t.at || '—'],
+    ];
+    return `<div class="stmd-boot-history-title">本次启动明细</div>` +
+        rows.map(([k, v]) => `<div class="stmd-boot-history-row">${k} · ${v}</div>`).join('');
+}
+
 export const BootModule = {
     name: 'stmd_boot',
+    timeline,
     endedAt: 0,
     report: null,
 
@@ -184,8 +303,10 @@ export const BootModule = {
     clearRuns() {
         try {
             localStorage.removeItem(RUNS_KEY);
+            localStorage.removeItem(TIMELINE_KEY);
         } catch { /* 存储不可用：本来也没有可清的 */ }
         this.fillHistory();
+        this.fillTimeline();
     },
 
     // ── 界面 ──────────────────────────────────────────────
@@ -196,12 +317,14 @@ export const BootModule = {
                                 <div class="stmd-boot-top">
                                     <div class="stmd-boot-total" id="stmd_boot_total">本次启动：测量中…</div>
                                     <div class="stmd-boot-actions">
+                                        <button type="button" data-boot-action="copy">复制日志</button>
                                         <button type="button" data-boot-action="clear">清空记录</button>
                                     </div>
                                 </div>
                                 <div class="stmd-boot-sub" id="stmd_boot_sub"></div>
+                                <div class="stmd-boot-timeline" id="stmd_boot_timeline"></div>
                                 <div class="stmd-boot-history" id="stmd_boot_history"></div>
-                                <p class="stmd-boot-note">「欢迎页稳定」= 聊天区已经有内容、且半秒内没有卡顿；「完全稳定」= 所有扩展脚本都到齐、1.2 秒内没有新请求和长任务。都从导航开始算。</p>
+                                <p class="stmd-boot-note">「欢迎页稳定」= 聊天区已经有内容、且半秒内没有卡顿；「完全稳定」= 所有扩展脚本都到齐、1.2 秒内没有新请求和长任务。都从导航开始算。手机上点「复制日志」把时间线发出来即可。</p>
                             </div>`;
     },
 
@@ -215,8 +338,24 @@ export const BootModule = {
         root.addEventListener('click', (event) => {
             const button = event.target.closest?.('[data-boot-action]');
             if (button?.dataset.bootAction === 'clear') this.clearRuns();
+            if (button?.dataset.bootAction === 'copy') this.copyTimeline();
         });
         if (this.report) this.fill();
+    },
+
+    /** 把时间线 JSON 交出去（手机上没控制台，复制出来发给我）。 */
+    copyTimeline() {
+        const data = JSON.stringify(readTimeline() || timeline, null, 2);
+        try {
+            if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(data).then(
+                    () => { try { window.toastr?.success?.('启动日志已复制'); } catch { /* ignore */ } },
+                    () => { window.prompt('复制失败，长按下面的文本复制：', data); },
+                );
+                return;
+            }
+        } catch { /* 落到 prompt */ }
+        window.prompt('启动日志（长按复制）：', data);
     },
 
     fill() {
@@ -224,6 +363,7 @@ export const BootModule = {
         const report = this.report;
         const total = document.getElementById('stmd_boot_total');
         const sub = document.getElementById('stmd_boot_sub');
+        this.fillTimeline();
         if (!report) {
             if (total) total.textContent = '本次启动：测量失败';
             if (sub) sub.textContent = '浏览器没有提供启动时序，这次只列出历史记录。';
@@ -244,6 +384,13 @@ export const BootModule = {
             sub.textContent = bits.join(' · ');
         }
         this.fillHistory();
+    },
+
+    fillTimeline() {
+        if (typeof document === 'undefined') return;
+        const el = document.getElementById('stmd_boot_timeline');
+        if (!el) return;
+        el.innerHTML = timelineHtml();
     },
 
     fillHistory() {
