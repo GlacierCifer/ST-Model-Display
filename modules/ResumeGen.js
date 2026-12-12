@@ -107,7 +107,14 @@ export const ResumeGen = {
             const target = `${PROXY}?target=${encodeURIComponent(path)}`;
             writePending({ id, target: path, startedAt: Date.now() });
             try {
-                const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
+                const ctx = SillyTavern.getContext();
+            const character = ctx.characters?.[ctx.characterId];
+            const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
+            if (!ctx.groupId && character?.avatar && ctx.chatId) {
+                headers['x-tt-avatar'] = String(character.avatar);
+                headers['x-tt-chat'] = String(ctx.chatId);
+                headers['x-tt-charname'] = String(ctx.name2 || character.name || '');
+            }
                 const response = await original(target, { ...init, headers });
                 // 只有代理自己挂了（502）才回退原地址；4xx/5xx（含 429）原样交给酒馆
                 if (response.status === 502 && !init?.signal?.aborted) {
@@ -158,6 +165,13 @@ export const ResumeGen = {
                 return;
             }
             this._retry = 0;
+            if (data.persisted) {
+                // 服务端已经写进聊天文件：直接重载，等于「从服务端同步」
+                writePending(null);
+                try { await SillyTavern.getContext().reloadCurrentChat?.(); } catch { /* ignore */ }
+                toast('后台生成已完成，已写入聊天记录', []);
+                return;
+            }
             if (['error', 'stopped'].includes(data.status)) { writePending(null); return; }
             if (data.text.length <= shown.length + 20) { writePending(null); return; }
 
