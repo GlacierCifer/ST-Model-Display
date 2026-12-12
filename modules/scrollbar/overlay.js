@@ -587,9 +587,12 @@ export const overlayMethods = {
         const side = settings.side === 'left' ? 'left' : 'right';
         // 钳在容器矩形内：偏移再大也不越过页面/容器边界（否则会把容器撑出横向滚动）
         const EDGE_SAFE = 0.5;   // 贴边但留半个像素：避免亚像素级横向溢出把容器撑成可左右滑
+        // 右侧还要额外钳在「滚动容器自己的右边缘」内：聊天区比屏幕窄时（开侧栏/桌面布局），
+        // 按 offset 往外推会把滑块推出 #chat，被 overflow: clip 裁掉一半。
+        const viewportLimit = Math.min(innerWidth, rect.right) - rect.right - EDGE_SAFE;
         const offsetEff = side === 'left'
             ? Math.max(offset, -rect.left + EDGE_SAFE)
-            : Math.min(offset, innerWidth - rect.right - EDGE_SAFE);
+            : Math.min(offset, viewportLimit);
         const left = Math.round(side === 'left' ? rect.left + offsetEff : rect.right - hostW + offsetEff);
         // 命中区只能往「容器内侧」扩：外侧留 0，内侧最多到容器边缘
         const thumbLeftPx = rect.right + offsetEff - thumbWpx;
