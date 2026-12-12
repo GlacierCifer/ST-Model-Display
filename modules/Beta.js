@@ -135,6 +135,25 @@ export const BETA_FEATURES = [
         ],
         needsBackend: 'tavern-tools',
     },
+    {
+        id: 'backupPrune',
+        title: '聊天备份清理',
+        note: '酒馆每个聊天留 20 份备份，同长度的重复份会挤掉历史。这里只保留最新 5 个不同长度，其余删掉。需要 tavern-tools 插件。',
+        probePath: '/api/plugins/tavern-tools/backups/status',
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            const total = body.totalBackups ?? 0;
+            const del = body.wouldDelete ?? 0;
+            const mb = body.savedMB ?? 0;
+            return { state: 'ready', detail: `${total} 份备份 · 可清 ${del} 份 · 省 ${mb} MB` };
+        },
+        actions: [
+            { label: '刷新状态', path: '/api/plugins/tavern-tools/backups/status', method: 'GET', refresh: true },
+            { label: '预览会删哪些', path: '/api/plugins/tavern-tools/backups/prune', method: 'POST', body: { dryRun: true }, refresh: true },
+            { label: '立即清理', path: '/api/plugins/tavern-tools/backups/prune', method: 'POST', body: { dryRun: false }, refresh: true },
+        ],
+        needsBackend: 'tavern-tools',
+    },
 ];
 
 export const BetaModule = {

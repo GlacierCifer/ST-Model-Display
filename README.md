@@ -35,6 +35,7 @@
 | 角色卡去重 | 酒馆旁边的 `/tt-maintenance/`（自建维护 API） |
 | 角色卡头像优化 | `tavern-avatar` 服务端插件 |
 | 背景图自动压缩 | `tavern-tools` 服务端插件 |
+| 聊天备份清理 | `tavern-tools` 服务端插件 |
 
 ### 滚动条
 
