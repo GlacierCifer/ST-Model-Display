@@ -188,12 +188,29 @@ export const BETA_FEATURES = [
         page: 'memory',
         title: 'iOS 专属修复',
         note: '酒馆前端在 iOS / Safari 上的两个 bug：角色卡「替换 / 更新」没反应、换壁纸菜单点不动（重命名 / 删除）。补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。',
-        probePath: '/api/plugins/tavern-tools/patches',
+        probePath: '/api/plugins/tavern-tools/patches?group=ios',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
             const list = body.patches || [];
             const applied = list.filter((item) => item.status === 'applied').length;
             return { state: 'ready', detail: `${applied}/${list.length} 已修复`, body };
+        },
+        renderPanel: (feature, module) => renderPatchesPanel(feature, module),
+        bindPanel: (feature, module, panel) => bindPatchesPanel(feature, module, panel),
+        needsBackend: 'tavern-tools',
+    },
+    {
+        // 启动加速补丁：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
+        id: 'perfPatches',
+        page: 'perf',
+        title: '启动加速补丁',
+        note: '这些都是改酒馆前端/服务端文件来加快启动的（复用设置响应、预设与主题按需加载、扩展并行激活、首屏初始化并行）。标「需重启」的改的是服务端文件，应用后要重启酒馆；其余刷新页面即可。酒馆升级会覆盖，回来重新应用。',
+        probePath: '/api/plugins/tavern-tools/patches?group=perf',
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            const list = body.patches || [];
+            const applied = list.filter((item) => item.status === 'applied').length;
+            return { state: 'ready', detail: `${applied}/${list.length} 已启用`, body };
         },
         renderPanel: (feature, module) => renderPatchesPanel(feature, module),
         bindPanel: (feature, module, panel) => bindPatchesPanel(feature, module, panel),

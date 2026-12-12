@@ -138,9 +138,15 @@ ${pinnedRows}
      */
     pageHtml(page) {
         if (page === 'perf') {
+            // 性能优化页：先看启动测速，下面是启动加速补丁（按需应用/还原）
+            const perfRows = BETA_FEATURES
+                .filter((feature) => feature.page === 'perf')
+                .map((feature) => this.featureRowHtml(feature))
+                .join('');
             return `
                             <div class="stmd-tab-panel" data-page="perf" hidden>
                                 ${BootModule.renderHtml()}
+${perfRows}
                             </div>`;
         }
         if (page === 'display') {

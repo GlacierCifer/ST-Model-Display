@@ -493,7 +493,7 @@ test('背景压缩：接口没建时走「不认识」，不会误开', () => {
 
 console.log('Boot.js');
 
-test('测试中的页签：只有后端更新固定顶部，其余都在内存优化页', () => {
+test('测试中的页签：后端更新固定顶部，启动加速补丁在性能页，其余在内存页', () => {
     for (const feature of BETA_FEATURES) {
         assert.ok(['memory', 'perf', 'display', 'pinned'].includes(feature.page), `${feature.id} 的 page 不合法`);
     }
@@ -501,8 +501,18 @@ test('测试中的页签：只有后端更新固定顶部，其余都在内存�
         BETA_FEATURES.filter((feature) => feature.page === 'pinned').map((feature) => feature.id),
         ['selfUpdate'],
     );
+    // 启动加速补丁归性能页，iOS 修复归内存页
+    assert.deepEqual(
+        BETA_FEATURES.filter((feature) => feature.page === 'perf').map((feature) => feature.id),
+        ['perfPatches'],
+    );
+    const ios = BETA_FEATURES.find((feature) => feature.id === 'iosPatches');
+    const perf = BETA_FEATURES.find((feature) => feature.id === 'perfPatches');
+    assert.ok(ios.probePath.includes('group=ios'), 'iOS 修复应只取 ios 组');
+    assert.ok(perf.probePath.includes('group=perf'), '启动加速应只取 perf 组');
     for (const feature of BETA_FEATURES) {
-        if (feature.id !== 'selfUpdate') assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
+        if (['selfUpdate', 'perfPatches'].includes(feature.id)) continue;
+        assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
     }
 });
 

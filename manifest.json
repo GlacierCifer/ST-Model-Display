@@ -1,6 +1,6 @@
 {
     "display_name": "小美化集",
-    "version": "1.17.3",
+    "version": "1.17.4",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.17.3：「测试中」里能用的功能标题不再压暗（可用但没开启 ≠ 不可用），只有探测不到后端时才淡显。"
+        "message": "版本 1.17.4：「测试中」里「启动加速补丁」搬到「性能优化」页签，iOS 修复只保留 iOS 那两个 bug。"
     }
 }
