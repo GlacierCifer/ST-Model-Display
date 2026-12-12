@@ -142,6 +142,10 @@ export const ResumeGen = {
                 writePending(null);
                 return;
             }
+            // 捕获已经结束但酒馆还停在「生成中」：把状态复位（切后台后常见）
+            if (['ok', 'error', 'stopped'].includes(data.status) && script.isGenerating?.()) {
+                try { script.stopGeneration(); } catch { /* ignore */ }
+            }
             // 最后一条助手消息还是空/很短的占位：直接把捕获内容填进去，看着像正常生成完
             if (last && shown.trim().length < 10) {
                 last.textContent = data.text;
