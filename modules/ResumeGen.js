@@ -109,9 +109,16 @@ export const ResumeGen = {
             try {
                 const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
                 const response = await original(target, { ...init, headers });
+                // 只有代理自己挂了（502）才回退原地址；4xx/5xx（含 429）原样交给酒馆
+                if (response.status === 502 && !init?.signal?.aborted) {
+                    writePending(null);
+                    return original(input, init);
+                }
                 if (response.status >= 400) writePending(null);
                 return response;
             } catch (error) {
+                // 用户点停止 / 页面冻结导致的 AbortError：绝不能当代理失败去重发
+                if (error?.name === 'AbortError' || init?.signal?.aborted) throw error;
                 writePending(null);
                 return original(input, init);
             }
