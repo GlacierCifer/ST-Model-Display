@@ -264,6 +264,7 @@ export const PerfLog = {
                                     <button type="button" id="stmd_perflog_copy_raw">复制最近事件</button>
                                     <button type="button" id="stmd_perflog_export">导出 JSON</button>
                                 </div>
+                                <div class="stmd-beta-line" id="stmd_genproxy_note"></div>
                                 <div id="stmd_perflog_table" class="stmd-beta-line">打开面板时加载…</div>
                             </div>`;
     },
@@ -298,7 +299,10 @@ export const PerfLog = {
         const genToggle = root.querySelector('#stmd_genproxy_toggle');
         if (genToggle) {
             genToggle.checked = localStorage.getItem('stmd.genproxy.enabled') !== '0';
-            genToggle.addEventListener('change', () => localStorage.setItem('stmd.genproxy.enabled', genToggle.checked ? '1' : '0'));
+            genToggle.addEventListener('change', () => {
+                localStorage.setItem('stmd.genproxy.enabled', genToggle.checked ? '1' : '0');
+                syncNote();
+            });
         }
 
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');

@@ -96,6 +96,16 @@ export const ResumeGen = {
         if (installed) return;
         installed = true;
 
+        // 开关被关掉时明确提示一次：否则切后台会静默丢内容
+        if (!enabled()) {
+            try {
+                if (!sessionStorage.getItem('stmd.genproxy.notice')) {
+                    sessionStorage.setItem('stmd.genproxy.notice', '1');
+                    toast('后台生成恢复已关闭：切后台会丢失生成内容', [['开启', () => { localStorage.setItem(ENABLED_KEY, '1'); location.reload(); }]]);
+                }
+            } catch { /* ignore */ }
+        }
+
         const original = window.fetch.bind(window);
         window.fetch = async (input, init = {}) => {
             const url = typeof input === 'string' ? input : input?.url;
