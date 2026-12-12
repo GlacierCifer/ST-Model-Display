@@ -123,7 +123,10 @@ export const ResumeGen = {
         const original = window.fetch.bind(window);
         window.fetch = async (input, init = {}) => {
             const url = typeof input === 'string' ? input : input?.url;
-            if (!url || !GEN_RE.test(url) || !enabled()) return original(input, init);
+            if (!url || !GEN_RE.test(url)) return original(input, init);
+            // 诊断：让服务端知道「包装器真的看到了生成请求」以及当时的开关状态
+            try { fetch('/api/plugins/tavern-tools/gen-ping?hit=gen&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {}); } catch { /* ignore */ }
+            if (!enabled()) return original(input, init);
 
             const path = new URL(url, location.href).pathname;
             const id = uuid();
