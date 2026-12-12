@@ -102,6 +102,14 @@ export const ResumeGen = {
                 + '&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {});
         } catch { /* ignore */ }
 
+        // 自愈：旧版本绑定丢失导致开关被卡在关闭，这里只修一次
+        try {
+            if (localStorage.getItem(ENABLED_KEY) === '0' && !localStorage.getItem('stmd.genproxy.healed')) {
+                localStorage.setItem(ENABLED_KEY, '1');
+                localStorage.setItem('stmd.genproxy.healed', '1');
+            }
+        } catch { /* ignore */ }
+
         // 开关被关掉时明确提示一次：否则切后台会静默丢内容
         if (!enabled()) {
             try {

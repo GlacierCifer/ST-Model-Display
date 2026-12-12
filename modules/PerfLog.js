@@ -298,7 +298,14 @@ export const PerfLog = {
         if (refresh) refresh.addEventListener('click', () => this.loadRank(days?.value));
         if (days) days.addEventListener('change', () => this.loadRank(days.value));
 
-        const genToggle = root.querySelector('#stmd_genproxy_toggle');
+        const genToggle = document.getElementById('stmd_genproxy_toggle');
+        const note = document.getElementById('stmd_genproxy_note');
+        const syncNote = () => {
+            if (!note) return;
+            note.textContent = genToggle?.checked
+                ? '生成请求会经过插件代理（切后台回来可恢复）'
+                : '代理已关闭：切后台会丢失生成内容，建议打开';
+        };
         if (genToggle) {
             genToggle.checked = localStorage.getItem('stmd.genproxy.enabled') !== '0';
             genToggle.addEventListener('change', () => {
@@ -306,6 +313,7 @@ export const PerfLog = {
                 syncNote();
             });
         }
+        syncNote();
 
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');
         const copyRaw = root.querySelector('#stmd_perflog_copy_raw');
