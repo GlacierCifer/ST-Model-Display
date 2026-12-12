@@ -336,7 +336,8 @@ export const PerfLog = {
             ]);
             const payload = {
                 exportedAt: new Date().toISOString(),
-                extension: 'ST-Model-Display 1.17.12',
+                // 别写死版本号：导出文件是拿来对版本的，写死会误导排查
+                extension: 'ST-Model-Display ' + (window.__STMD_VERSION__ || '?'),
                 days: Number(days?.value || 30),
                 rank: rank?.list || [],
                 raw: raw?.list || [],
