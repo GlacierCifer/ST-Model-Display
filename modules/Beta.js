@@ -257,6 +257,10 @@ ${rows}
         this._state[feature.id] = state;
         if (state.body) this._bodies[feature.id] = state.body;
 
+        // 行状态挂到 DOM：样式据此决定「可用时不灰、不可用才灰」
+        const row = document.querySelector(`.stmd-beta-row[data-beta="${feature.id}"]`);
+        if (row) row.dataset.state = state.state;
+
         const chip = document.getElementById(`stmd_beta_${feature.id}_state`);
         if (chip) {
             const info = STATE_TEXT[state.state] || STATE_TEXT.error;

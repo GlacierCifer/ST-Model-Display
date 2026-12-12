@@ -15,7 +15,12 @@ export const BETA_FEATURES = [
     {
         id: 'dedupe',
         title: '角色卡去重',
-        note: '酒馆会把同一份角色卡数据存两遍（chara = V2，ccv3 = V3）。先「对比两份数据」：内容完全相同的才清；内容有差异的跳过并列出来。走插件路由，直连 8000 也能用。',
+        note: '酒馆会把同一份角色卡数据存两遍（chara = V2，ccv3 = V3）。'
+            + '先「对比两份数据」：内容完全相同的才清，内容有差异的跳过并列出来（走插件路由，直连 8000 也能用）。'
+            + 'V2 与 V3 的差别：酒馆保存时把同一份 JSON 写成两块、只差 spec 标记，所以内容通常完全一样；'
+            + 'V3 规格上多了 assets（媒体资源：表情差分、语音、图集，CharX 归档用它）和更细的元数据，'
+            + '代价是兼容性（老工具只读 chara）与体积（元数据翻倍）。'
+            + '去重删 ccv3、留 chara；真有 V3 专属内容的卡因为两块不同，会被跳过不动。',
         probePath: '/api/plugins/tavern-tools/maintenance/status',
         minVersion: '',
         interpret: (body) => (body && typeof body.cards === 'number'

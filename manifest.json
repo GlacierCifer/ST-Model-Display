@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.16.9",
+  "version": "1.16.10",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.16.9：iOS 修复的每条改成「标题 + 问号 + 状态在右」，说明收进问号；状态徽章不再被隐藏。"
+    "message": "版本 1.16.10：V2/V3 说明收进「?」不再常驻；可用状态下的数据行不再用灰字。"
   }
 }

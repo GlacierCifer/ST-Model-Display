@@ -1707,3 +1707,18 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 .stmd-beta-guide[open] summary::before {
     content: '▾ ';
 }
+
+/* 「灰字」只用于不可用状态：可用时数据/效果保持正常颜色，别读起来像禁用 */
+.stmd-beta-row[data-state="ready"] .stmd-beta-line,
+.stmd-beta-row[data-state="ready"] .stmd-beta-effect {
+    opacity: 1;
+}
+
+.stmd-beta-row[data-state="ready"] .stmd-beta-effect {
+    color: color-mix(in srgb, currentColor 88%, transparent);
+}
+
+.stmd-beta-row:not([data-state="ready"]) .stmd-beta-line,
+.stmd-beta-row:not([data-state="ready"]) .stmd-beta-effect {
+    opacity: 0.62;
+}

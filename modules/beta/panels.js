@@ -129,14 +129,7 @@ export function renderDedupePanel(feature, module) {
                             <label class="stmd-dedupe-auto">
                                 <input type="checkbox" id="stmd_dedupe_auto"${body.auto ? ' checked' : ''}>
                                 <span>保存角色卡后自动去重（默认关，需要才勾）</span>
-                            </label>
-                            <div class="stmd-dedupe-doc">
-                                <b>V2（chara）与 V3（ccv3）差在哪</b>
-                                <div>· 酒馆保存时会把<b>同一份 JSON</b> 写成两块，只差 <code>spec</code> 标记——所以内容通常完全一样。</div>
-                                <div>· V3 规格上多了 <code>assets</code>（媒体资源：表情差分、语音、图集，CharX 归档用它）和更细的元数据。</div>
-                                <div>· 代价：<b>兼容性</b>——老工具和部分平台只读 <code>chara</code>，V3 的 assets 读不到；<b>体积</b>——两块同时存，元数据翻倍。</div>
-                                <div>· 去重删 <code>ccv3</code>、留 <code>chara</code>：兼容性最好。真有 V3 专属内容（带 assets）的卡，因为两块内容不同，会被<b>跳过不动</b>。</div>
-                            </div>`;
+                            </label>`;
 }
 
 export function bindDedupePanel(feature, module, panel) {
