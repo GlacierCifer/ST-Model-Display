@@ -1557,3 +1557,41 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     border-radius: 3px;
     background: color-mix(in srgb, currentColor 10%, transparent);
 }
+
+/* ── iOS 专属修复面板 ── */
+.stmd-patch {
+    padding: 10px 0;
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.stmd-patch-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.stmd-patch-title {
+    font-weight: 600;
+    font-size: 0.9em;
+}
+
+.stmd-patch-why,
+.stmd-patch-fix {
+    font-size: 0.8em;
+    line-height: 1.6;
+    opacity: 0.72;
+}
+
+.stmd-patch-fix {
+    margin-top: 2px;
+    opacity: 0.85;
+}
+
+.stmd-patch-meta {
+    font-size: 0.74em;
+    opacity: 0.5;
+    margin: 4px 0 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

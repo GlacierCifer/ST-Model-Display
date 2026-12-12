@@ -231,7 +231,92 @@ export const BETA_FEATURES = [
         ],
         needsBackend: 'tavern-tools',
     },
+    {
+        id: 'iosPatches',
+        title: 'iOS 专属修复',
+        note: '酒馆前端在 iOS / Safari 上的两个 bug：角色卡「替换 / 更新」没反应、换壁纸菜单点不动（重命名 / 删除）。补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。',
+        probePath: '/api/plugins/tavern-tools/patches',
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            const list = body.patches || [];
+            const applied = list.filter((item) => item.status === 'applied').length;
+            return { state: 'ready', detail: `${applied}/${list.length} 已修复`, body };
+        },
+        renderPanel: (feature, module) => renderPatchesPanel(feature, module),
+        bindPanel: (feature, module, panel) => bindPatchesPanel(feature, module, panel),
+        needsBackend: 'tavern-tools',
+    },
 ];
+
+const PATCH_STATUS = {
+    applied: { text: '已修复', tone: 'ok' },
+    pending: { text: '未应用', tone: 'off' },
+    partial: { text: '部分应用', tone: 'warn' },
+    conflict: { text: '冲突（酒馆版本变了）', tone: 'warn' },
+    missing: { text: '目标文件不存在', tone: 'off' },
+};
+
+/** iOS 修复面板：一条 bug 一行，带状态与「应用 / 还原」。 */
+function renderPatchesPanel(feature, module) {
+    const body = module.stateOf(feature.id).body || {};
+    const patches = body.patches || [];
+    if (!patches.length) return '<div class="stmd-beta-line">后端没有找到补丁</div>';
+    const rows = patches.map((item) => {
+        const status = PATCH_STATUS[item.status] || { text: item.status, tone: 'idle' };
+        const canApply = item.status === 'pending' || item.status === 'partial';
+        const canRevert = item.status === 'applied' || item.status === 'partial';
+        return `
+                            <div class="stmd-patch" data-patch="${item.id}">
+                                <div class="stmd-patch-head">
+                                    <span class="stmd-patch-title">${item.title}</span>
+                                    <span class="stmd-beta-chip" data-tone="${status.tone}">${status.text}</span>
+                                </div>
+                                <div class="stmd-patch-why">${item.why}</div>
+                                <div class="stmd-patch-fix">修复：${item.fix}</div>
+                                <div class="stmd-patch-meta">${item.target}${item.upstream ? ' · 上游 ' + item.upstream : ''}</div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" data-patch-apply="${item.id}"${canApply ? '' : ' disabled'}>应用</button>
+                                    <button type="button" data-patch-revert="${item.id}"${canRevert ? '' : ' disabled'}>还原</button>
+                                </div>
+                            </div>`;
+    }).join('');
+    return `<div class="stmd-beta-line" id="stmd_patch_line">改的是酒馆前端文件：应用后刷新页面生效。</div>${rows}`;
+}
+
+function bindPatchesPanel(feature, module, panel) {
+    const line = panel.querySelector('#stmd_patch_line');
+    const action = async (id, direction) => {
+        if (direction === 'apply') {
+            const ok = confirm('应用这个补丁？\n\n会修改酒馆自己的前端文件（改动前自动备份）。应用后刷新页面生效。');
+            if (!ok) return;
+        }
+        if (line) line.textContent = direction === 'apply' ? '应用中…' : '还原中…';
+        const result = await module.fetchJson(`/api/plugins/tavern-tools/patches/${direction}`, {
+            method: 'POST',
+            body: JSON.stringify({ id }),
+        });
+        if (result.status !== 200) {
+            const reason = result.body?.reason === 'conflict'
+                ? '冲突：酒馆这段代码和补丁不匹配（可能升级过），未做任何修改'
+                : (result.body?.reason || `HTTP ${result.status}`);
+            if (line) line.textContent = `失败：${reason}`;
+            return;
+        }
+        if (line) {
+            line.textContent = direction === 'apply'
+                ? `已应用（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`
+                : `已还原（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`;
+        }
+        await module.probe(feature);
+    };
+
+    panel.querySelectorAll('[data-patch-apply]').forEach((button) => {
+        button.addEventListener('click', () => action(button.dataset.patchApply, 'apply'));
+    });
+    panel.querySelectorAll('[data-patch-revert]').forEach((button) => {
+        button.addEventListener('click', () => action(button.dataset.patchRevert, 'revert'));
+    });
+}
 
 /**
  * 扩展体积清理面板。
