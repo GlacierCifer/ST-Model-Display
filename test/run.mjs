@@ -10,6 +10,7 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '../modules/shared/day-night.js';
+import { classifyProbe, versionAtLeast, BETA_FEATURES } from '../modules/Beta.js';
 
 let passed = 0;
 const test = (name, fn) => {
@@ -321,6 +322,52 @@ test('上次记录：同一档 + 同一主题/壁纸 → 算「已经做过」',
     assert.equal(sameAsRecord(null, { effective: 'day' }), false);
     assert.equal(sameAsRecord(undefined, { effective: 'day' }), false);
     assert.equal(sameAsRecord('oops', { effective: 'day' }), false);
+});
+
+console.log('Beta.js');
+test('版本比较：后端恰好等于最低要求也算可用', () => {
+    assert.equal(versionAtLeast('1.0.0', '1.0.0'), true);
+    assert.equal(versionAtLeast('1.0.1', '1.0.0'), true);
+    assert.equal(versionAtLeast('1.10.0', '1.9.9'), true);
+    assert.equal(versionAtLeast('1.0', '1.0.0'), true);
+    assert.equal(versionAtLeast('0.9.9', '1.0.0'), false);
+    assert.equal(versionAtLeast('', '1.0.0'), false);
+});
+
+test('探测分类：没有后端时是 missing，不是「报错」', () => {
+    // 关键：这几种都不能被当成 error，否则界面上会冒出红色异常，
+    // 用户以为自己装坏了，实际只是没装后端。
+    assert.equal(classifyProbe(0, null).state, 'offline');
+    assert.equal(classifyProbe(404, null).state, 'missing');
+    assert.equal(classifyProbe(200, null).state, 'bad');
+    assert.equal(classifyProbe(200, { ok: false }).state, 'bad');
+});
+
+test('探测分类：权限/服务端故障各自可分', () => {
+    assert.equal(classifyProbe(401, null).state, 'auth');
+    assert.equal(classifyProbe(403, null).state, 'auth');
+    assert.equal(classifyProbe(500, null).state, 'error');
+    assert.equal(classifyProbe(503, null).state, 'error');
+});
+
+test('探测分类：版本过旧要说得出旧在哪', () => {
+    const result = classifyProbe(200, { ok: true, version: '0.9.0' });
+    assert.equal(result.state, 'old');
+    assert.equal(result.version, '0.9.0');
+});
+
+test('探测分类：合格后端才算 ready', () => {
+    assert.deepEqual(classifyProbe(200, { ok: true, version: '1.0.0' }), { state: 'ready', version: '1.0.0' });
+    assert.equal(classifyProbe(200, { ok: true, version: '2.3.4' }).state, 'ready');
+});
+
+test('测试中的功能：探测路径必须同源（免证书、免跨域）', () => {
+    assert.ok(BETA_FEATURES.length > 0);
+    for (const feature of BETA_FEATURES) {
+        assert.ok(feature.id && feature.title, `${feature.id} 缺少 id/title`);
+        assert.match(feature.probePath, /^\/api\//, `${feature.id} 的探测路径必须是以 / 开头的同源路径`);
+        assert.doesNotMatch(feature.probePath, /^https?:/);
+    }
 });
 
 console.log(`\n${passed} 项通过`);

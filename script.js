@@ -12,6 +12,7 @@ import { ThemeColorModule } from './modules/ThemeColor.js';
 import { DayNightModule } from './modules/DayNight.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
+import { BetaModule } from './modules/Beta.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -286,6 +287,10 @@ function initializeCombinedExtension() {
                         </div>
                     </div>
 
+                    <!-- 测试中：依赖自建后端。没有后端的用户看到的是一整块灰的说明，
+                         不发请求、不报错；展开这一组才会探测一次。 -->
+                    ${BetaModule.renderSettingsHtml()}
+
 
                 </div>
             </div>
@@ -307,6 +312,7 @@ function initializeCombinedExtension() {
         runModule('昼夜模式设置', () => DayNightModule.bindSettingsEvents());
         runModule('滚动条设置', () => ScrollbarModule.bindSettingsEvents());
         runModule('渲染器设置', () => RendererModule.bindSettingsEvents());
+        runModule('测试中设置', () => BetaModule.bindSettingsEvents());
         runModule('打码设置', () => PrivacyMaskModule.bindSettingsEvents());
         runModule('主页分组设置', () => RecentFoldersModule.bindSettingsEvents());
 
@@ -528,6 +534,9 @@ function bindMainSettingsEvents() {
         // 渲染器开关要经过接管确认：不能按复选框的「点击意图」算，
         // 要以真正写进设置里的 enabled 为准，否则确认框还没点就先把标题条点亮了。
         if (name === 'render') return !!RendererModule.getSettings().enabled;
+        // 「测试中」永远算活跃：它的开关默认就是灰的（没有后端时），
+        // 不该因为「没开任何功能」被压暗或塞进停用抽屉——那样用户根本找不到它。
+        if (name === 'beta') return true;
         return (groupToggles[name] || []).some(selector => {
             const input = document.querySelector(selector);
             return input && input.checked;
@@ -558,8 +567,14 @@ function bindMainSettingsEvents() {
             (isGroupActive(name) ? active : idle).push(group);
         }
         const renderGroup = groups.get('render');
+        // 「测试中」固定在渲染器后面：它永远算活跃，不参与启用/停用排序，也不进停用抽屉
+        const betaGroup = groups.get('beta');
         // 渲染器固定第一组，不参与启用/停用排序，也不进停用抽屉
-        const desired = [...(renderGroup ? [renderGroup] : []), ...active, ...idle];
+        const desired = [
+            ...(renderGroup ? [renderGroup] : []),
+            ...(betaGroup ? [betaGroup] : []),
+            ...active, ...idle,
+        ];
         const current = [...content.children].filter(el => el.classList.contains('stmd-group') && el.dataset.group !== 'disabled');
         const sameOrder = desired.length === current.length && desired.every((el, i) => el === current[i]);
         // 顺序没变就别 append：appendChild 会先把节点摘下来，正在跑的过渡会被重置。

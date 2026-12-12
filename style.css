@@ -1259,3 +1259,101 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 .stmd-stream-view > .stmd-render { margin: 4px 0; }
 /* 流式期间卡里的按钮还没法安全点（正文每段在变），视觉上给一点点提示即可，不额外加装饰 */
 
+
+/* ── 测试中：依赖自建后端 ─────────────────────────────
+   没有后端时这一整块只有说明文字和灰掉的开关，不给任何操作入口。
+   颜色全部走 currentColor / color-mix，跟随酒馆主题深浅。 */
+.stmd-beta-intro {
+    font-size: 0.86em;
+    opacity: 0.72;
+    margin: 2px 0 8px;
+    line-height: 1.55;
+}
+
+.stmd-beta-intro a {
+    color: inherit;
+    text-decoration: underline;
+}
+
+.stmd-beta-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 8px;
+    align-items: center;
+    padding: 9px 0;
+}
+
+.stmd-beta-row + .stmd-beta-row {
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.stmd-beta-row .stmd-beta-note {
+    grid-column: 1 / -1;
+}
+
+.stmd-beta-chip {
+    font-size: 0.76em;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+    opacity: 0.7;
+    white-space: nowrap;
+}
+
+.stmd-beta-chip[data-tone="ok"] {
+    color: #2e9e5b;
+    border-color: color-mix(in srgb, #2e9e5b 45%, transparent);
+    opacity: 1;
+}
+
+.stmd-beta-chip[data-tone="warn"] {
+    color: #c98a1b;
+    border-color: color-mix(in srgb, #c98a1b 45%, transparent);
+    opacity: 1;
+}
+
+.stmd-beta-chip[data-tone="off"] {
+    opacity: 0.5;
+}
+
+.stmd-beta-note {
+    font-size: 0.8em;
+    opacity: 0.62;
+    line-height: 1.55;
+}
+
+.stmd-beta-panel {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+}
+
+.stmd-beta-line {
+    font-size: 0.86em;
+    opacity: 0.85;
+    margin-bottom: 6px;
+}
+
+.stmd-beta-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.stmd-beta-actions button {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent) !important;
+    background: transparent !important;
+    color: inherit !important;
+    cursor: pointer;
+    font-size: 0.86em;
+}
+
+.stmd-beta-actions button:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent) !important;
+}
+
+/* 开关灰掉时连文字一起淡，避免看起来还能点 */
+.stmd-beta-row input[type="checkbox"]:disabled + span {
+    opacity: 0.55;
+}
