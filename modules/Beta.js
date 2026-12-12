@@ -65,6 +65,40 @@ export function classifyProbe(status, body, minVersion = '1.0.0') {
     return { state: 'ready' };
 }
 
+/** 安装指令当前阶段是否遮盖。调好后把这里改成 false 就开放。 */
+const INSTALL_COMMAND_MASKED = true;
+
+/** 安装指令（不可编辑，只能整段复制）。 */
+const INSTALL_COMMAND = [
+    'git clone https://github.com/GlacierCifer/stmd-server.git',
+    'cd stmd-server',
+    'sudo bash install.sh',
+].join('\n');
+
+const INSTALL_GUIDE = [
+    {
+        title: '① 电脑（跑酒馆的那台机器）',
+        lines: [
+            'Windows 用 PowerShell，macOS / Linux 用 Terminal，直接在本机执行：',
+        ],
+    },
+    {
+        title: '② 安卓手机',
+        lines: [
+            '装 Termux（F-Droid 版），打开后先连到你的服务器：',
+            'pkg install openssh',
+            'ssh root@你的服务器地址',
+            '连上后再执行下面的命令。手机本身不建议直接跑后端（要 systemd 常驻服务）。',
+        ],
+    },
+    {
+        title: '③ 云酒馆',
+        lines: [
+            '在云服务商控制台打开「网页终端 / VNC / SSH」，登录到跑酒馆的实例，再执行下面的命令。',
+        ],
+    },
+];
+
 /** 状态 → 界面上的文字与颜色档位。 */
 const STATE_TEXT = {
     unknown: { text: '未检测', tone: 'idle' },
@@ -217,9 +251,43 @@ export const BetaModule = {
                                 依赖你自建的后端，没有就整块置灰、不发请求；
                                 <a href="#" id="stmd_beta_recheck">重新检测</a>
                             </div>
+                            <!-- 只在「已经装了后端」时才显示：没有后端的人看不到安装指引，
+                                 免得还没调好就被手快的用户照着装。 -->
+                            <div class="stmd-beta-guide" id="stmd_beta_guide" style="display: none;">
+                                ${this.guideHtml()}
+                            </div>
 ${rows}
                         </div>
                     </div>`;
+    },
+
+    guideHtml() {
+        const sections = INSTALL_GUIDE.map((section) => `
+                                <div class="stmd-beta-guide-block">
+                                    <b>${section.title}</b>
+                                    ${section.lines.map((line) => `<div class="stmd-beta-guide-line">${line}</div>`).join('')}
+                                </div>`).join('');
+        const masked = INSTALL_COMMAND_MASKED;
+        return `
+                                <div class="stmd-beta-guide-title">怎么装后端（只做一次）</div>
+                                ${sections}
+                                <div class="stmd-beta-guide-line">在终端里粘贴执行：</div>
+                                <div class="stmd-beta-cmd-wrap${masked ? ' is-masked' : ''}">
+                                    <pre class="stmd-beta-cmd" id="stmd_beta_cmd">${INSTALL_COMMAND}</pre>
+                                    ${masked ? '<div class="stmd-beta-mask">调试中，暂未开放</div>' : ''}
+                                </div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_beta_copy"${masked ? ' disabled title="调试中，暂未开放"' : ''}>复制指令</button>
+                                </div>
+                                <div class="stmd-beta-guide-line">装完重启一次酒馆，回来点上面的「重新检测」。</div>`;
+    },
+
+    /** 有任意一条能力可用 = 这台机器已经装过后端 → 才显示安装指引。 */
+    updateGuide() {
+        const guide = document.getElementById('stmd_beta_guide');
+        if (!guide) return;
+        const anyReady = BETA_FEATURES.some((f) => this.stateOf(f.id).state === 'ready');
+        guide.style.display = anyReady ? '' : 'none';
     },
 
     bindSettingsEvents() {
@@ -231,6 +299,19 @@ ${rows}
                 this.probeAll();
             });
         }
+
+        // 复制安装指令：文本本身不可编辑，只能整段复制。
+        document.getElementById('stmd_beta_copy')?.addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            try {
+                await navigator.clipboard.writeText(INSTALL_COMMAND);
+                button.textContent = '已复制';
+                setTimeout(() => { button.textContent = '复制指令'; }, 1500);
+            } catch (error) {
+                debug('复制失败', error?.message);
+                button.textContent = '复制失败，请手动选择';
+            }
+        });
 
         // 展开「测试中」时才探测：不展开就不发任何请求。
         const group = document.querySelector('.stmd-group[data-group="beta"]');
@@ -264,6 +345,7 @@ ${rows}
     async probeAll() {
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
         await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
+        this.updateGuide();
     },
 
     async probe(feature) {

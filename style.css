@@ -1378,3 +1378,64 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 .stmd-beta-chip[data-tone="idle"] {
     display: none;
 }
+
+/* ── 安装指引：只在「已经装了后端」的机器上出现 ──
+   没装的人看不到，免得还没调好就被照着装。 */
+.stmd-beta-guide {
+    border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 4px 0 12px;
+}
+
+.stmd-beta-guide-title {
+    font-weight: 600;
+    margin-bottom: 6px;
+}
+
+.stmd-beta-guide-block {
+    margin: 6px 0 10px;
+}
+
+.stmd-beta-guide-line {
+    font-size: 0.82em;
+    opacity: 0.7;
+    line-height: 1.6;
+    margin: 2px 0;
+}
+
+.stmd-beta-cmd-wrap {
+    position: relative;
+    margin: 6px 0;
+}
+
+.stmd-beta-cmd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8em;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+    user-select: text;
+}
+
+/* 当前阶段：指令遮住、不可选、不可复制 */
+.stmd-beta-cmd-wrap.is-masked .stmd-beta-cmd {
+    filter: blur(5px);
+    user-select: none;
+    pointer-events: none;
+}
+
+.stmd-beta-mask {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.82em;
+    letter-spacing: 0.04em;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    border-radius: 6px;
+}

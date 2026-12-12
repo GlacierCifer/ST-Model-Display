@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.11.3",
+  "version": "1.12.0",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.11.3：后端把「为什么用不了」说清楚时（比如脚本跑不起来），显示成「不可用」而不是「报错」，不再制造故障感。"
+    "message": "版本 1.12.0：「测试中」多了一个安装指引窗口（电脑 / 安卓 / 云酒馆三种入口 + 可复制的安装命令）。当前阶段指令是遮住的，且只有已经装了后端的机器才看得到。"
   }
 }
