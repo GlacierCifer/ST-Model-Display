@@ -22,16 +22,15 @@ export function renderPatchesPanel(feature, module) {
                             <div class="stmd-patch" data-patch="${item.id}">
                                 <div class="stmd-patch-head">
                                     <span class="stmd-patch-title">${item.title}</span>
+                                    <button type="button" class="stmd-beta-helpbtn" data-help-patch="${item.id}"
+                                        title="查看说明" aria-label="查看说明">?</button>
                                     <span class="stmd-beta-chip" data-tone="${status.tone}">${status.text}</span>
                                 </div>
-                                <details class="stmd-beta-help">
-                                    <summary>查看说明</summary>
-                                    <div class="stmd-beta-help-body">
-                                        <div>${item.why}</div>
-                                        <div>修复：${item.fix}</div>
-                                        <div class="stmd-patch-meta">${item.target}${item.upstream ? ' · 上游 ' + item.upstream : ''}</div>
-                                    </div>
-                                </details>
+                                <div class="stmd-beta-note" id="stmd_patch_note_${item.id}" style="display: none;">
+                                    <div>${item.why}</div>
+                                    <div>修复：${item.fix}</div>
+                                    <div class="stmd-patch-meta">${item.target}${item.upstream ? ' · 上游 ' + item.upstream : ''}</div>
+                                </div>
                                 <div class="stmd-beta-actions">
                                     <button type="button" data-patch-apply="${item.id}"${canApply ? '' : ' disabled'}>应用</button>
                                     <button type="button" data-patch-revert="${item.id}"${canRevert ? '' : ' disabled'}>还原</button>
@@ -67,6 +66,17 @@ export function bindPatchesPanel(feature, module, panel) {
         }
         await module.probe(feature);
     };
+
+    panel.querySelectorAll('[data-help-patch]').forEach((button) => {
+        button.addEventListener('click', (event) => {
+            event.preventDefault();
+            const note = document.getElementById(`stmd_patch_note_${button.dataset.helpPatch}`);
+            if (!note) return;
+            const open = note.style.display !== 'none';
+            note.style.display = open ? 'none' : '';
+            button.dataset.open = open ? '' : '1';
+        });
+    });
 
     panel.querySelectorAll('[data-patch-apply]').forEach((button) => {
         button.addEventListener('click', () => action(button.dataset.patchApply, 'apply'));

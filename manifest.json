@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.16.8",
+  "version": "1.16.9",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.16.8：角色卡去重改走插件路由——直连 8000 也能用，不再依赖反代。"
+    "message": "版本 1.16.9：iOS 修复的每条改成「标题 + 问号 + 状态在右」，说明收进问号；状态徽章不再被隐藏。"
   }
 }
