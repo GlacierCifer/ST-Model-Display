@@ -6,7 +6,7 @@
   "description": "SillyTavern 扩展：小美化集。这个 package.json 只用于本地自测，酒馆不读它。",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/run.mjs",
+    "test": "node --import ./test/register-loader.mjs test/run.mjs",
     "test:dom": "node test/stream-harness.mjs && node test/home-harness.mjs && node test/model-harness.mjs && node test/scrollbar-harness.mjs && node test/placeholder-harness.mjs && node test/day-night-harness.mjs",
     "test:all": "npm run test && npm run test:dom"
   },
@@ -14,3 +14,4 @@
     "esbuild": "^0.28.2"
   }
 }
+
