@@ -182,6 +182,14 @@ export const ResumeGen = {
                 const response = await fetch(`/api/plugins/tavern-tools/generation/latest?chat=${encodeURIComponent(chatId)}`, { headers });
                 if (response.ok) data = await response.json();
             }
+            // 服务端被动捕获是按角色名索引的：chatId 查不到再按角色名查一次
+            if (!data) {
+                const name2 = String(SillyTavern.getContext().name2 || '');
+                if (name2) {
+                    const response = await fetch(`/api/plugins/tavern-tools/generation/latest?chat=${encodeURIComponent(name2)}`, { headers });
+                    if (response.ok) data = await response.json();
+                }
+            }
             if (!data?.ok || !data.text || data.text.length < 4) return;
 
             if (data.status === 'running') {
