@@ -6,7 +6,7 @@
  * 每条都带「当时在干什么」：点击时记录最近的操作区域（角色列表 / 设置 / 聊天…），
  * 没有上下文就记「其他」。面板可看排行榜，也可一键关闭。
  */
-import { eventSource, event_types } from '../../../../script.js';
+import { eventSource, event_types } from '../../../../../script.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
 const API = '/api/plugins/tavern-tools/telemetry/event';
