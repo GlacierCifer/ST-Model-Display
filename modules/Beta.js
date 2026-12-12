@@ -123,7 +123,7 @@ export const BETA_FEATURES = [
     {
         id: 'dedupe',
         title: '角色卡去重',
-        note: '角色卡里的同一份数据会被酒馆存两遍（chara 与 ccv3）。去重保留 V2，体积约减一半。需要服务器上的维护 API（/tt-maintenance/）。',
+        note: '酒馆会把同一份角色卡数据存两遍（chara 与 ccv3）。先「对比两份数据」：内容完全相同的直接清掉；内容有差异的会跳过并列出来，留到以后单独处理。',
         probePath: '/tt-maintenance/status',
         minVersion: '',
         interpret: (body) => (body && typeof body.cards === 'number'
@@ -131,8 +131,20 @@ export const BETA_FEATURES = [
             : { state: 'bad' }),
         actions: [
             { label: '刷新状态', path: '/tt-maintenance/status', method: 'GET', refresh: true },
-            { label: '预览可省空间', path: '/tt-maintenance/dedupe', method: 'POST', body: { keep: 'chara', scope: 'all', dry: true }, refresh: true },
-            { label: '立即去重', path: '/tt-maintenance/dedupe', method: 'POST', body: { keep: 'chara', scope: 'all' }, refresh: true },
+            {
+                label: '对比两份数据',
+                path: '/tt-maintenance/dedupe',
+                method: 'POST',
+                body: { compare: true },
+            },
+            {
+                label: '清理完全相同的',
+                path: '/tt-maintenance/dedupe',
+                method: 'POST',
+                body: { keep: 'chara', scope: 'all' },
+                refresh: true,
+                confirm: '只清理「chara 与 ccv3 内容完全相同」的角色卡（保留 V2 那份）。\n内容不同的会被跳过，不会动。\n\n继续吗？',
+            },
         ],
     },
     {
@@ -711,6 +723,21 @@ ${rows}
         if (!body) return action.method === 'GET' ? '状态已刷新' : '完成';
         if (body.restarting) return '已更新，正在重启酒馆（页面会断开几秒，稍后刷新即可）';
         if (body.hint) return String(body.hint);
+        // 去重 / 备份这类接口把结果放在 report 里
+        const report = body.report;
+        if (report && report.mode === 'classify') {
+            const names = (report.differentCards || []).slice(0, 3).map((item) => item.name).join('、');
+            return `可清 ${report.identical ?? 0} 张（内容完全相同）`
+                + ` · 内容不同 ${report.different ?? 0} 张（已跳过${names ? '：' + names : ''}）`
+                + ` · 单份 ${report.single ?? 0} 张`;
+        }
+        if (report && (report.mode === 'applied' || report.mode === 'dry-run')) {
+            const prefix = report.mode === 'dry-run' ? '预览：' : '';
+            const skipped = report.skippedDifferentCount ?? 0;
+            return `${prefix}${report.mode === 'dry-run' ? '可清' : '已清'} ${report.deduped ?? 0} 张`
+                + ` · 跳过内容不同的 ${skipped} 张`
+                + ` · 省 ${report.savedMB ?? 0} MB`;
+        }
         if (Array.isArray(body.deleted)) {
             return body.dryRun
                 ? `预览：会删 ${body.wouldDelete ?? 0} 份，省 ${body.savedMB ?? 0} MB`
