@@ -481,9 +481,24 @@ function bindMainSettingsEvents() {
         }
     });
 
-    // 更新：先探测再更新；探测本身靠浏览器打 CDN（可能被缓存/被墙），
-    // 而真正下载是服务器 git pull（另一条网）。所以探测失败时也给「强制更新」入口，
-    // 不让一个不可靠的版本号判断把更新功能一起拖死。
+    // ── 更新 ──────────────────────────────────────────────
+    // 优先用酒馆自己的版本接口（扩展页显示「可更新」就是它算的：服务端 git fetch + 比对），
+    // 这样不经过任何 CDN，也不受浏览器网络影响。老版本酒馆没有这个接口时，
+    // 才退回浏览器侧的多镜像探测。
+    const askReload = async () => {
+        const html = '<h3>更新完成</h3><p>刷新页面后新版本才会生效。</p>';
+        try {
+            const popup = await import('../../../../popup.js');
+            const result = await popup.callGenericPopup(html, popup.POPUP_TYPE.CONFIRM, '', {
+                okButton: '立即刷新',
+                cancelButton: '稍后',
+            });
+            return result === 1;
+        } catch {
+            return window.confirm('更新完成，现在刷新页面吗？');
+        }
+    };
+
     const runUpdate = async (toast) => {
         try {
             await UpdaterModule.update();
@@ -492,11 +507,27 @@ function bindMainSettingsEvents() {
                 `直接更新失败：\n${error.message}\n\n要彻底重装吗？\n（删除扩展目录后重新克隆，会清除本地改动和残留文件）`
             );
             if (!clean) return;
-            await UpdaterModule.reinstall();
+            try {
+                await UpdaterModule.reinstall();
+            } catch (reinstallError) {
+                toast.error(`重装失败：${reinstallError.message}`);
+                return;
+            }
         }
         UpdaterModule.cleanupLocalState();
-        // 更新说明在「更新前」的弹窗里已经展示过了，这里不再弹第二次。
-        toast.success('更新完成，刷新页面后生效', '', { timeOut: 6000 });
+        if (await askReload()) location.reload();
+    };
+
+    const changelogText = async (local, remote) => {
+        try {
+            const preview = remote
+                ? await UpdaterModule.changelogPreview(local, remote)
+                : (await UpdaterModule.changelogFor(local)).preview;
+            return preview || '（没能取到更新说明，可在仓库 CHANGELOG.md 里看）';
+        } catch (error) {
+            debug('取更新说明失败', error?.message);
+            return '（没能取到更新说明，可在仓库 CHANGELOG.md 里看）';
+        }
     };
 
     $(document).on('click.miscBeautify', '#misc_update_btn', async () => {
@@ -504,8 +535,35 @@ function bindMainSettingsEvents() {
         const toast = window.toastr || { success() {}, warning() {}, error() {} };
         button?.classList.add('fa-spin');
         try {
+            const local = await UpdaterModule.localVersion();
+
+            // ① 酒馆服务端判断有没有更新（和扩展页面同一套逻辑）
+            let server = null;
+            try {
+                server = await UpdaterModule.serverVersionCheck();
+            } catch (error) {
+                debug('酒馆版本接口不可用，退回浏览器侧探测：' + (error?.message || error));
+            }
+
+            if (server) {
+                if (server.isUpToDate) {
+                    toast.success(`已是最新版本 v${local}（酒馆服务器已确认）`);
+                    return;
+                }
+                let remote = '';
+                try { remote = (await UpdaterModule.changelogFor(local)).latest || ''; } catch { /* 用兜底话术 */ }
+                const summary = await changelogText(local, remote);
+                const confirmed = confirm(
+                    `发现新版本：${local} → ${remote || '远端有更新'}\n\n${summary}\n\n` +
+                    `是否更新？\n（走酒馆自己的扩展更新通道：服务器端 git pull；会丢弃扩展目录内的本地改动）`,
+                );
+                if (!confirmed) return;
+                await runUpdate(toast);
+                return;
+            }
+
+            // ② 老酒馆：退回浏览器侧多镜像探测
             const result = await UpdaterModule.check();
-            // 每个源的结果都写进调试日志：下次再「说已是最新」，能直接看出是缓存旧了还是全没通。
             if (globalThis.__stmdDebug) {
                 for (const item of result.sources || []) {
                     debug(`更新源 ${item.version || '失败'} ← ${item.url}${item.error ? ' ：' + item.error : ''}`);
@@ -526,15 +584,7 @@ function bindMainSettingsEvents() {
             }
             const confirmed = confirm(
                 `发现新版本：${result.local} → ${result.remote}\n\n` +
-                `${await (async () => {
-                    try {
-                        const preview = await UpdaterModule.changelogPreview(result.local, result.remote);
-                        return preview || '（没能取到更新说明，可在仓库 CHANGELOG.md 里看）';
-                    } catch (error) {
-                        debug('取更新说明失败', error?.message);
-                        return '（没能取到更新说明，可在仓库 CHANGELOG.md 里看）';
-                    }
-                })()}\n\n` +
+                `${await changelogText(result.local, result.remote)}\n\n` +
                 `是否更新？\n（更新会丢弃扩展目录内的本地改动，扩展设置不受影响）`,
             );
             if (!confirmed) return;

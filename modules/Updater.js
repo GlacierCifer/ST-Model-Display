@@ -234,6 +234,38 @@ export const UpdaterModule = {
         return section.length > maxChars ? `${section.slice(0, maxChars)}\n…（还有更多，见仓库 CHANGELOG.md）` : section;
     },
 
+    /**
+     * 用酒馆自己的「检查扩展版本」接口：扩展页面显示哪些能更新，就是这个接口算的。
+     * POST /api/extensions/version → { isUpToDate, remoteUrl, currentCommitHash, currentBranchName }
+     *
+     * 好处：判断在**服务端**做（git fetch origin + 比对），不经过任何 CDN，
+     * 也不受浏览器网络影响；我们不用自己维护镜像/缓存逻辑。
+     * 老版本酒馆没有这个接口时会抛错，调用方退回浏览器侧的探测。
+     */
+    async serverVersionCheck() {
+        const response = await fetch('/api/extensions/version', {
+            method: 'POST',
+            headers: await requestHeaders(),
+            body: JSON.stringify({ extensionName: this.extensionName, global: false }),
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return await response.json();
+    },
+
+    /** CHANGELOG 里最新的版本号（第一个 `## x.y.z`）。 */
+    latestVersionFromChangelog(text) {
+        const match = /^##\s+(\d+\.\d+\.\d+)/m.exec(String(text || ''));
+        return match ? match[1] : null;
+    },
+
+    /** 拉一次 CHANGELOG，同时给出「最新版本号」和「本地 → 最新 的段落」。 */
+    async changelogFor(local) {
+        const text = await this.fetchText('CHANGELOG.md');
+        const latest = this.latestVersionFromChangelog(text);
+        const preview = latest ? this.parseChangelog(text, local, latest) : '';
+        return { latest, preview, text };
+    },
+
     async post(path, body) {
         const response = await fetch(`/api/extensions/${path}`, {
             method: 'POST',

@@ -174,6 +174,13 @@ test('更新检查：多一个不走 CDN 的 GitHub API 源', () => {
     assert.ok(!UpdaterModule.manifestSources.includes(api), 'API 源是单独一条，不该混进纯 manifest 列表');
 });
 
+test('更新说明：最新版本号取 CHANGELOG 里第一个 ## x.y.z', () => {
+    assert.equal(UpdaterModule.latestVersionFromChangelog('## 1.3.0\n- x\n## 1.2.0'), '1.3.0');
+    assert.equal(UpdaterModule.latestVersionFromChangelog('# 更新日志\n\n## 1.4.0 — 说明'), '1.4.0');
+    assert.equal(UpdaterModule.latestVersionFromChangelog('没有版本标题'), null);
+    assert.equal(UpdaterModule.latestVersionFromChangelog(''), null);
+});
+
 test('更新说明切片：只取「本地 → 最新」之间的段落', () => {
     const text = [
         '# 更新日志',
