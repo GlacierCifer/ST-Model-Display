@@ -152,20 +152,21 @@ export const BETA_FEATURES = [
         actions: [
             { label: '刷新状态', path: '/api/plugins/tavern-avatar/status', method: 'GET', refresh: true },
             { label: '检查', path: '/api/plugins/tavern-avatar/check', method: 'GET', refresh: true },
+            { label: '看派生图占用', path: '/api/plugins/tavern-tools/status', method: 'GET', refresh: false },
             { label: '重建派生图', path: '/api/plugins/tavern-avatar/rebuild', method: 'POST', body: {}, refresh: true },
         ],
     },
     {
         id: 'bgShrink',
         title: '背景图自动压缩',
-        note: '背景目录里超过 1MB 的图自动压到长边 2400 / JPEG q85，原件备份。需要服务器上的 tavern-tools 插件提供状态接口。',
-        // 这个接口还没建：没有它就走「未检测到后端」，不会误开。
+        note: '背景目录里超过 1MB 的图压到长边 2400 / JPEG q85，原件备份。想先知道能省多少，点「估算能省多少」。',
         probePath: '/api/plugins/tavern-tools/bg-shrink/status',
         interpret: (body) => (body && body.ok === true
-            ? { state: 'ready', detail: `${body.overLimit ?? '?'} 张超过 1MB · 共 ${body.total ?? '?'} 张` }
+            ? { state: 'ready', detail: `${body.overLimit ?? '?'} 张超过上限 · 共 ${body.total ?? '?'} 张 · ${body.totalMB ?? '?'} MB` }
             : { state: 'bad' }),
         actions: [
             { label: '刷新状态', path: '/api/plugins/tavern-tools/bg-shrink/status', method: 'GET', refresh: true },
+            { label: '估算能省多少', path: '/api/plugins/tavern-tools/bg-shrink/estimate', method: 'GET', refresh: false },
             { label: '预览会压哪些', path: '/api/plugins/tavern-tools/bg-shrink/run', method: 'POST', body: { dryRun: true }, refresh: true },
             { label: '立即压缩一轮', path: '/api/plugins/tavern-tools/bg-shrink/run', method: 'POST', body: { dryRun: false }, refresh: true },
         ],
@@ -908,6 +909,17 @@ ${rows}
         if (!body) return action.method === 'GET' ? '状态已刷新' : '完成';
         if (body.restarting) return '已更新，正在重启酒馆（页面会断开几秒，稍后刷新即可）';
         if (body.hint) return String(body.hint);
+        // 背景压缩的估算结果：真实压一遍后的体积
+        if (body.count !== undefined && body.saveMB !== undefined) {
+            const rows = (body.rows || []).slice(0, 3).map((row) => `${row.name} ${row.beforeMB}→${row.afterMB ?? '?'}MB`).join('；');
+            return `估算：${body.count} 张超限，${body.beforeMB} MB → ${body.afterMB} MB，可省 ${body.saveMB} MB`
+                + (rows ? `（${rows}）` : '');
+        }
+        // 头像：派生图目录占用
+        const avatar = body.capabilities?.avatar;
+        if (avatar) {
+            return `派生图 ${avatar.displayMB ?? 0} MB（其中 big ${avatar.bigMB ?? 0} MB）——可随时删掉，插件会重建`;
+        }
         // 去重 / 备份这类接口把结果放在 report 里
         const report = body.report;
         if (report && report.mode === 'classify') {
