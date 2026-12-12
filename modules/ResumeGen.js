@@ -166,58 +166,65 @@ export const ResumeGen = {
 
     /** 回来时检查：后台那次生成有没有内容。 */
     async recover() {
-        let pending = readPending();
         try {
             const headers = await getHeaders();
-            // pending 丢了（旧版本中止时会清掉）也能恢复：找最近 10 分钟内的一次捕获
-            if (!pending?.id) {
-                const list = await fetch('/api/plugins/tavern-tools/generation/list', { headers })
-                    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
-                const recent = (list?.list || []).find((item) => Date.now() - (item.startedAt || 0) < 10 * 60 * 1000);
-                if (!recent) return;
-                pending = { id: recent.id };
+            const ctx = SillyTavern.getContext();
+            const chatId = String(ctx.chatId || '');
+            let data = null;
+
+            const pending = readPending();
+            if (pending?.id) {
+                const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pending.id)}`, { headers });
+                if (response.ok) data = await response.json();
             }
-            const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pending.id)}`, { headers });
-            if (!response.ok) return;
-            const data = await response.json();
+            // pending 丢了也能恢复：取当前聊天最新一条捕获（服务端每聊天只留最新）
+            if (!data && chatId) {
+                const response = await fetch(`/api/plugins/tavern-tools/generation/latest?chat=${encodeURIComponent(chatId)}`, { headers });
+                if (response.ok) data = await response.json();
+            }
             if (!data?.ok || !data.text || data.text.length < 4) return;
 
-            const last = document.querySelector('#chat .mes.last_mes .mes_text');
-            const shown = last?.textContent || '';
             if (data.status === 'running') {
-                // 回来时服务端可能还在生成：每 3 秒再看一次，最多 2 分钟
                 this._retry = (this._retry || 0) + 1;
                 if (this._retry <= 40) setTimeout(() => void this.recover(), 3000);
                 return;
             }
             this._retry = 0;
             if (data.persisted) {
-                // 服务端已经写进聊天文件：直接重载，等于「从服务端同步」
                 writePending(null);
                 try { await SillyTavern.getContext().reloadCurrentChat?.(); } catch { /* ignore */ }
-                toast('后台生成已完成，已写入聊天记录', []);
+                toast('后台生成已完成，已从聊天记录同步', []);
                 return;
             }
-            if (['error', 'stopped'].includes(data.status)) { writePending(null); return; }
-            if (data.text.length <= shown.length + 20) { writePending(null); return; }
+            if (['error', 'stopped'].includes(data.status)) {
+                writePending(null);
+                return;
+            }
 
-            // 捕获已经结束但酒馆还停在「生成中」：把状态复位（切后台后常见）
+            // 落库失败时用聊天数组对账：前缀补全 / 追加一条，不覆盖用户消息
             if (script.isGenerating?.()) {
                 try { script.stopGeneration(); } catch { /* ignore */ }
             }
-            // 最后一条是截断的前缀（或空占位）：用完整文本补全，等于“正常生成完”
-            const ctx = SillyTavern.getContext();
-            const chatMessages = ctx.chat || [];
-            const lastMessage = chatMessages[chatMessages.length - 1];
-            const canComplete = last && lastMessage && lastMessage.is_user !== true
-                && (shown.trim().length < 10 || data.text.startsWith(shown.trim()));
-            if (canComplete) {
-                lastMessage.mes = data.text;
-                last.textContent = data.text;
-                try { void ctx.saveChat?.(); } catch { /* ignore */ }
+            const chat = ctx.chat || [];
+            const last = chat[chat.length - 1];
+            const shown = String(last?.mes || '');
+            if (last && last.is_user !== true && (shown.length === 0 || data.text.startsWith(shown))) {
+                last.mes = data.text;
+                const lastEl = document.querySelector('#chat .mes.last_mes .mes_text');
+                if (lastEl) lastEl.textContent = data.text;
+                try { await ctx.saveChat?.(); } catch { /* ignore */ }
                 writePending(null);
-                toast(`后台生成已完成，已补全最后一条消息（${data.text.length} 字）`, []);
+                toast(`后台生成已完成，已补全（${data.text.length} 字）`, []);
                 return;
+            }
+            if (last && last.is_user === true) {
+                try {
+                    ctx.addOneMessage({ name: ctx.name2 || 'assistant', is_user: false, mes: data.text, extra: {} });
+                    await ctx.saveChat?.();
+                    writePending(null);
+                    toast(`后台生成已完成，已追加一条（${data.text.length} 字）`, []);
+                    return;
+                } catch { /* fallthrough */ }
             }
             toast(`后台生成完成（${data.text.length} 字），回来补上：`, [
                 ['复制', () => void copyText(data.text)],
