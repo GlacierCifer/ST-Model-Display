@@ -1439,3 +1439,88 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     background: color-mix(in srgb, currentColor 6%, transparent);
     border-radius: 6px;
 }
+
+/* ── 扩展体积清理面板 ── */
+.stmd-ext-row {
+    display: flex;
+    gap: 6px;
+    margin: 4px 0 8px;
+}
+
+.stmd-ext-row select {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    background: transparent;
+    color: inherit;
+    font-size: 0.86em;
+}
+
+.stmd-ext-row button,
+.stmd-ext-actions button {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent) !important;
+    background: transparent !important;
+    color: inherit !important;
+    cursor: pointer;
+    font-size: 0.86em;
+}
+
+.stmd-ext-total {
+    font-size: 0.86em;
+    margin: 2px 0 6px;
+}
+
+.stmd-ext-bars {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 4px 10px;
+    font-size: 0.8em;
+    opacity: 0.85;
+    margin-bottom: 6px;
+}
+
+.stmd-ext-bars span {
+    opacity: 0.65;
+    margin-right: 4px;
+}
+
+.stmd-ext-detail {
+    font-size: 0.78em;
+    white-space: pre-wrap;
+    opacity: 0.8;
+    margin: 6px 0 0;
+}
+
+.stmd-ext-action {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 2px 6px;
+    align-items: center;
+    padding: 6px 0;
+    border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+    font-size: 0.84em;
+}
+
+.stmd-ext-action .stmd-ext-desc {
+    grid-column: 2 / -1;
+    font-size: 0.92em;
+    opacity: 0.6;
+    line-height: 1.5;
+}
+
+.stmd-ext-est {
+    font-size: 0.9em;
+    opacity: 0.7;
+}
+
+.stmd-ext-danger span:nth-child(2) {
+    color: #d05a5a;
+}
+
+.stmd-ext-warn span:nth-child(2) {
+    color: #c98a1b;
+}

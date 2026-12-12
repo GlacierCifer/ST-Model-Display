@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.12.3",
+  "version": "1.13.0",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.12.3：更新按钮改走酒馆自己的版本接口（服务端 git fetch 比对，和扩展页同一套），不再受 CDN 缓存影响；确认更新前先看更新日志，更新完成后再问「立即刷新 / 稍后」。"
+    "message": "版本 1.13.0：新增「扩展体积清理」——列出所有扩展，选中后探测体积构成（源码 / git 历史 / 依赖缓存 / 垃圾文件），再按项清理，危险动作要二次确认。需要自建后端。"
   }
 }

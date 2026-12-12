@@ -189,7 +189,173 @@ export const BETA_FEATURES = [
         ],
         needsBackend: 'tavern-tools',
     },
+    {
+        id: 'extClean',
+        title: '扩展体积清理',
+        note: '第三方扩展是 git clone 进来的，历史、依赖、备份文件会越攒越大。这里能按扩展看清体积构成，再决定清哪些。需要 tavern-tools 插件。',
+        probePath: '/api/plugins/tavern-tools/extensions',
+        interpret: (body) => (body && body.ok === true
+            ? { state: 'ready', detail: `${(body.extensions || []).length} 个扩展`, body }
+            : { state: 'bad' }),
+        renderPanel: (feature, module) => renderExtPanel(feature, module),
+        bindPanel: (feature, module, panel) => bindExtPanel(feature, module, panel),
+        needsBackend: 'tavern-tools',
+    },
 ];
+
+/**
+ * 扩展体积清理面板。
+ *
+ * 交互按「先看清楚，再动手」设计：选扩展 → 探测 → 看到体积构成和每项预计回收量 →
+ * 勾选动作 → 两次确认才真删。默认勾「安全」的两项（git gc / 删垃圾文件）。
+ */
+const EXT_ACTIONS = [
+    {
+        id: 'gc', label: '压实 git 历史（安全）', risk: 'safe',
+        desc: 'git gc --prune=now：保留完整历史，只把松散对象压实。',
+        estimate: (report) => report.estimate?.gcMB || 0,
+    },
+    {
+        id: 'junk', label: '删垃圾文件（安全）', risk: 'safe',
+        desc: '只删 *.bak / *.orig / *.log / .DS_Store 这类文件，不动源码。',
+        estimate: (report) => report.estimate?.junkMB || 0,
+    },
+    {
+        id: 'nodeModules', label: '删依赖 / 缓存目录（谨慎）', risk: 'warn',
+        desc: 'node_modules、__pycache__ 等。若扩展运行时要靠它，删掉可能报错，需要重装扩展。',
+        estimate: (report) => report.estimate?.nodeModulesMB || 0,
+    },
+    {
+        id: 'shallow', label: '裁掉 git 历史（危险）', risk: 'danger',
+        desc: 'git fetch --depth=1：体积骤降，但历史不可回滚，之后扩展「更新」可能失败，需要重装。',
+        estimate: (report) => report.estimate?.shallowMB || 0,
+    },
+];
+
+const extState = { list: [], current: '', report: null };
+
+function extMb(value) {
+    const num = Number(value || 0);
+    return num >= 1024 ? `${(num / 1024).toFixed(2)} GB` : `${num.toFixed(2)} MB`;
+}
+
+function renderExtPanel(feature, module) {
+    const body = module.stateOf(feature.id).body || {};
+    extState.list = body.extensions || [];
+    const options = extState.list
+        .map((item) => `<option value="${item.name}">${item.name}${item.isRepo ? '' : '（非 git）'}</option>`)
+        .join('');
+    const actionsHtml = EXT_ACTIONS.map((action) => `
+                                <label class="stmd-ext-action stmd-ext-${action.risk}">
+                                    <input type="checkbox" data-ext-action="${action.id}"${action.risk === 'safe' ? ' checked' : ''}>
+                                    <span>${action.label}</span>
+                                    <span class="stmd-ext-est" data-ext-est="${action.id}"></span>
+                                    <span class="stmd-ext-desc">${action.desc}</span>
+                                </label>`).join('');
+    return `
+                            <div class="stmd-ext-row">
+                                <select id="stmd_ext_select">${options}</select>
+                                <button type="button" id="stmd_ext_scan">探测</button>
+                            </div>
+                            <div class="stmd-ext-report" id="stmd_ext_report"></div>
+                            <div class="stmd-ext-actions">${actionsHtml}</div>
+                            <div class="stmd-beta-actions">
+                                <button type="button" id="stmd_ext_run" disabled>清理所选…</button>
+                            </div>`;
+}
+
+function bindExtPanel(feature, module, panel) {
+    const select = panel.querySelector('#stmd_ext_select');
+    const scanBtn = panel.querySelector('#stmd_ext_scan');
+    const runBtn = panel.querySelector('#stmd_ext_run');
+    const reportEl = panel.querySelector('#stmd_ext_report');
+
+    const renderReport = (report) => {
+        if (!report || report.ok !== true) {
+            reportEl.innerHTML = `<div class="stmd-beta-line">探测失败：${report?.reason || '未知原因'}</div>`;
+            runBtn.disabled = true;
+            return;
+        }
+        extState.report = report;
+        reportEl.innerHTML = `
+                                <div class="stmd-ext-total">总体积 ${extMb(report.totalMB)} · ${report.files} 个文件${report.branch ? ` · 分支 ${report.branch}` : ''}</div>
+                                <div class="stmd-ext-bars">
+                                    <div><span>源码</span><b>${extMb(report.parts.sourceMB)}</b></div>
+                                    <div><span>git 历史</span><b>${extMb(report.parts.gitMB)}</b></div>
+                                    <div><span>依赖/缓存</span><b>${extMb(report.parts.nodeModulesMB)}</b></div>
+                                    <div><span>垃圾文件</span><b>${extMb(report.parts.junkMB)}</b></div>
+                                </div>
+                                ${report.git ? `<div class="stmd-beta-line">git：${report.git.count ?? '?'} 个松散对象 · 打包 ${extMb((report.git.sizeKB || 0) / 1024)}</div>` : ''}`;
+        for (const action of EXT_ACTIONS) {
+            const el = panel.querySelector(`[data-ext-est="${action.id}"]`);
+            if (el) el.textContent = action.estimate(report) > 0 ? `预计省 ~${extMb(action.estimate(report))}` : '';
+        }
+        runBtn.disabled = false;
+    };
+
+    scanBtn?.addEventListener('click', async () => {
+        const name = select?.value;
+        if (!name) return;
+        scanBtn.disabled = true;
+        reportEl.innerHTML = '<div class="stmd-beta-line">探测中…（大扩展可能要几秒）</div>';
+        const result = await module.fetchJson('/api/plugins/tavern-tools/extensions/scan', {
+            method: 'POST',
+            body: JSON.stringify({ name }),
+        });
+        scanBtn.disabled = false;
+        if (result.status !== 200) {
+            module.setState(feature, classifyHttp(result.status));
+            return;
+        }
+        extState.current = name;
+        renderReport(result.body);
+    });
+
+    runBtn?.addEventListener('click', async () => {
+        const name = select?.value || extState.current;
+        const actions = [...panel.querySelectorAll('[data-ext-action]')]
+            .filter((input) => input.checked)
+            .map((input) => input.dataset.extAction);
+        if (!name) return;
+        if (!actions.length) {
+            alert('先勾选要清理的项目。');
+            return;
+        }
+        const report = extState.report || {};
+        const lines = EXT_ACTIONS
+            .filter((action) => actions.includes(action.id))
+            .map((action) => `· ${action.label}\n  ${action.risk === 'danger' ? '⚠ ' : ''}${action.desc}`);
+        const first = confirm(
+            `即将清理扩展「${name}」：\n\n${lines.join('\n')}\n\n` +
+            `清理前体积：${extMb(report.totalMB)}\n\n继续吗？`,
+        );
+        if (!first) return;
+        const danger = EXT_ACTIONS.some((action) => actions.includes(action.id) && action.risk !== 'safe');
+        if (danger) {
+            const second = confirm(
+                `其中包含「不可完全回滚」的动作。\n\n` +
+                `git 历史被裁掉后无法恢复；依赖目录被删后扩展可能报错，需要重装。\n\n` +
+                `确认要继续吗？（这一步是最后确认）`,
+            );
+            if (!second) return;
+        }
+        runBtn.disabled = true;
+        const result = await module.fetchJson('/api/plugins/tavern-tools/extensions/clean', {
+            method: 'POST',
+            body: JSON.stringify({ name, actions, dryRun: false }),
+        });
+        runBtn.disabled = false;
+        if (result.status !== 200) {
+            module.setState(feature, classifyHttp(result.status));
+            return;
+        }
+        const body = result.body || {};
+        const detail = (body.results || []).map((item) => `${item.ok ? '✓' : '✗'} ${item.action}：${item.detail}`).join('\n');
+        reportEl.innerHTML = `<div class="stmd-ext-total">清理完成：${extMb(body.beforeMB)} → ${extMb(body.afterMB)}，省 ${extMb(body.savedMB)}</div>
+                                <pre class="stmd-ext-detail">${detail}</pre>`;
+        runBtn.disabled = true;
+    });
+}
 
 export const BetaModule = {
     name: 'stmd_beta',
@@ -450,6 +616,8 @@ ${rows}
     },
 
     panelHtml(feature) {
+        // 有自定义面板的功能（比如扩展体积清理）自己负责渲染
+        if (typeof feature.renderPanel === 'function') return feature.renderPanel(feature, this);
         const buttons = (feature.actions || []).map((action, index) => (
             `<button type="button" data-beta-action="${index}">${action.label}</button>`
         )).join('');
@@ -473,6 +641,10 @@ ${rows}
     bindPanel(feature) {
         const panel = document.getElementById(`stmd_beta_${feature.id}_panel`);
         if (!panel) return;
+        if (typeof feature.bindPanel === 'function') {
+            feature.bindPanel(feature, this, panel);
+            return;
+        }
         panel.querySelectorAll('[data-beta-action]').forEach((button) => {
             button.addEventListener('click', () => {
                 const action = feature.actions[Number(button.dataset.betaAction)];
