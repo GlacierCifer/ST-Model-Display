@@ -110,10 +110,9 @@ export const ResumeGen = {
                 const ctx = SillyTavern.getContext();
             const character = ctx.characters?.[ctx.characterId];
             const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
-            if (!ctx.groupId && character?.avatar && ctx.chatId) {
-                headers['x-tt-avatar'] = String(character.avatar);
+            // 只带「存到哪个聊天文件」的索引；角色名等上下文 ST 的请求体里本来就有
+            if (!ctx.groupId && ctx.chatId) {
                 headers['x-tt-chat'] = String(ctx.chatId);
-                headers['x-tt-charname'] = String(ctx.name2 || character.name || '');
             }
                 const response = await original(target, { ...init, headers });
                 // 只有代理自己挂了（502）才回退原地址；4xx/5xx（含 429）原样交给酒馆
