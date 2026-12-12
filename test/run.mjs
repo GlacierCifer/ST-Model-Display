@@ -167,6 +167,13 @@ test('更新检查的镜像列表：都是 https、都指向 manifest.json、至
     assert.ok(urls.some((url) => url.includes('raw.githubusercontent.com')));
 });
 
+test('更新检查：多一个不走 CDN 的 GitHub API 源', () => {
+    // jsDelivr 会对 @main 缓存很久，而且 ?t= 击不穿（实测），CDN 全旧时靠这个源拿真版本。
+    const api = UpdaterModule.apiSource;
+    assert.match(api, /^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/contents\/manifest\.json\?ref=/);
+    assert.ok(!UpdaterModule.manifestSources.includes(api), 'API 源是单独一条，不该混进纯 manifest 列表');
+});
+
 console.log('Updater.js · 写接口的 CSRF（1.10.2 修的 bug）');
 
 const testAsync = async (name, fn) => {

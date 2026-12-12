@@ -481,36 +481,54 @@ function bindMainSettingsEvents() {
         }
     });
 
+    // 更新：先探测再更新；探测本身靠浏览器打 CDN（可能被缓存/被墙），
+    // 而真正下载是服务器 git pull（另一条网）。所以探测失败时也给「强制更新」入口，
+    // 不让一个不可靠的版本号判断把更新功能一起拖死。
+    const runUpdate = async (toast) => {
+        try {
+            await UpdaterModule.update();
+        } catch (error) {
+            const clean = confirm(
+                `直接更新失败：\n${error.message}\n\n要彻底重装吗？\n（删除扩展目录后重新克隆，会清除本地改动和残留文件）`
+            );
+            if (!clean) return;
+            await UpdaterModule.reinstall();
+        }
+        UpdaterModule.cleanupLocalState();
+        toast.success('更新完成');
+        await UpdaterModule.promptAfterUpdate();
+    };
+
     $(document).on('click.miscBeautify', '#misc_update_btn', async () => {
         const button = document.getElementById('misc_update_btn');
         const toast = window.toastr || { success() {}, warning() {}, error() {} };
         button?.classList.add('fa-spin');
         try {
             const result = await UpdaterModule.check();
+            // 每个源的结果都写进调试日志：下次再「说已是最新」，能直接看出是缓存旧了还是全没通。
+            if (globalThis.__stmdDebug) {
+                for (const item of result.sources || []) {
+                    debug(`更新源 ${item.version || '失败'} ← ${item.url}${item.error ? ' ：' + item.error : ''}`);
+                }
+            }
+            const seen = `探测 ${result.okCount ?? 0}/${result.total ?? 0} 个源，最高 v${result.remote || '未知'}，本地 v${result.local || '未知'}`;
+
             if (result.unknown) {
-                toast.warning('无法获取版本信息（网络或仓库不可达）');
+                const forced = confirm(`无法确认远端版本（${seen}）。\n\n要直接从仓库更新一次吗？\n（跳过版本比对，由服务器 git pull；有本地改动会失败，到时可以选重装）`);
+                if (!forced) return;
+                await runUpdate(toast);
                 return;
             }
             if (!result.hasUpdate) {
-                toast.success(`已是最新版本 v${result.local}`);
+                const forced = confirm(`显示已是最新（${seen}）。\n\n要强制更新一次吗？\n（跳过版本比对，由服务器 git pull）`);
+                if (forced) await runUpdate(toast);
                 return;
             }
             const confirmed = confirm(
                 `发现新版本：${result.local} → ${result.remote}\n\n是否更新？\n（更新会丢弃扩展目录内的本地改动，扩展设置不受影响）`
             );
             if (!confirmed) return;
-            try {
-                await UpdaterModule.update();
-            } catch (error) {
-                const clean = confirm(
-                    `直接更新失败：\n${error.message}\n\n要彻底重装吗？\n（删除扩展目录后重新克隆，会清除本地改动和残留文件）`
-                );
-                if (!clean) return;
-                await UpdaterModule.reinstall();
-            }
-            UpdaterModule.cleanupLocalState();
-            toast.success('更新完成');
-            await UpdaterModule.promptAfterUpdate();
+            await runUpdate(toast);
         } catch (error) {
             toast.error(`更新失败：${error.message}`);
         } finally {

@@ -95,6 +95,18 @@ export const UpdaterModule = {
         ];
     },
 
+    /**
+     * GitHub API 源：不走 CDN，内容永远是最新的。
+     * 实测 jsDelivr 的 gcore 域名会对 `@main` 缓存很久，而且 `?t=时间戳` 击不穿
+     * （换 commit 路径才会换缓存条目），所以当 CDN 全被缓存/被墙时，
+     * 靠这个源才能拿到真实版本。
+     * 未登录 API 每小时 60 次，按钮点一下的用量完全够。
+     */
+    get apiSource() {
+        const { owner, repo, branch } = this;
+        return `https://api.github.com/repos/${owner}/${repo}/contents/manifest.json?ref=${branch}`;
+    },
+
     get remoteManifestUrl() {
         return this.manifestSources[this.manifestSources.length - 1];
     },
@@ -114,32 +126,58 @@ export const UpdaterModule = {
         }
     },
 
+    /** 一个 URL 取 manifest：普通镜像直接是 JSON，GitHub API 是 base64 包了一层。 */
+    async fetchManifest(url) {
+        const response = await fetch(url, { cache: 'no-store' });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const body = await response.json();
+        if (body && body.encoding === 'base64' && typeof body.content === 'string') {
+            const binary = atob(body.content.replace(/\s/g, ''));
+            const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+            return JSON.parse(new TextDecoder().decode(bytes));
+        }
+        return body;
+    },
+
     /**
-     * 三个镜像并行问一遍，取最高的版本号。
-     * 以前是「第一个有响应的就用」：gcore 缓存还停在上一版时，更新提示会晚几个小时，
-     * 甚至直接误报「已是最新」。谁先回来、谁快谁慢都不该影响结论。
+     * 所有源并行问一遍，取最高的版本号，并且**把每个源的结果都带出来**。
+     * 带上明细是为了排障：下次再出现「说已是最新」，能直接看出是缓存旧了还是全没通，
+     * 不用猜。
      */
-    async remoteVersion() {
-        const versions = await Promise.all(this.manifestSources.map(async (url) => {
+    async remoteVersions() {
+        const urls = [...this.manifestSources, this.apiSource];
+        const results = await Promise.all(urls.map(async (url) => {
             try {
-                const response = await fetch(url, { cache: 'no-store' });
-                if (!response.ok) return null;
-                const manifest = await response.json();
-                return manifest.version || null;
-            } catch {
-                return null;   // 这个镜像不通，不影响其它两个
+                const manifest = await this.fetchManifest(url);
+                return { url, version: manifest?.version || null };
+            } catch (error) {
+                return { url, version: null, error: String(error?.message || error) };
             }
         }));
-        return pickHighestVersion(versions);
+        const okVersions = results.filter((item) => item.version).map((item) => item.version);
+        return {
+            best: pickHighestVersion(okVersions),
+            results,
+            okCount: okVersions.length,
+            total: urls.length,
+        };
+    },
+
+    async remoteVersion() {
+        return (await this.remoteVersions()).best;
     },
 
     async check() {
-        const [local, remote] = await Promise.all([this.localVersion(), this.remoteVersion()]);
+        const [local, remoteInfo] = await Promise.all([this.localVersion(), this.remoteVersions()]);
+        const remote = remoteInfo.best;
         return {
             local,
             remote,
             hasUpdate: Boolean(local && remote && isNewer(remote, local)),
             unknown: !local || !remote,
+            sources: remoteInfo.results,
+            okCount: remoteInfo.okCount,
+            total: remoteInfo.total,
         };
     },
 
