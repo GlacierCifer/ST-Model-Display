@@ -140,19 +140,31 @@ export const BETA_FEATURES = [
         id: 'avatar',
         title: '角色卡头像优化',
         note: '把角色卡里的展示图剥离成派生小图，页面只加载派生图。需要服务器上的 tavern-avatar 插件（它会自己往页面注入显示逻辑，这里只管状态与重建）。',
-        probePath: '/api/plugins/tavern-avatar/status',
+        probePath: '/api/plugins/tavern-tools/status',
         interpret: (body) => {
-            if (!body || body.ok !== true) return { state: 'bad' };
-            if (body.linked !== true) return { state: 'bad', detail: '符号链接没建好，页面取不到派生图' };
-            const cards = body.cards ?? 0;
-            const display = body.display ?? 0;
-            if (cards >= 0 && display === 0) return { state: 'ready', detail: `${cards} 张卡，但还没有派生图，点「重建」生成一次` };
-            return { state: 'ready', detail: `${display} 张派生图 · 卡 ${cards} 张 · 大图 ${body.big ?? 0} 张` };
+            const info = body?.capabilities?.avatar;
+            if (!info) return { state: 'bad' };
+            if (!info.available) return { state: 'missing' };
+            if (!info.linked) return { state: 'bad', detail: '符号链接没建好，页面取不到派生图' };
+            if (!info.displayCount) return { state: 'ready', detail: `${info.cardCount} 张卡，但还没有派生图，点「重建」生成一次` };
+            return {
+                state: 'ready',
+                detail: `${info.displayCount} 张派生图 · 卡 ${info.cardCount} 张 · 派生 ${info.displayMB} MB（大图 ${info.bigMB} MB）`,
+            };
+        },
+        effect: (body) => {
+            const info = body?.capabilities?.avatar;
+            if (!info?.cardCount || !info.displayCount) return '';
+            const perCard = info.cardsMB / info.cardCount;
+            const perDisplay = info.displayMB / info.displayCount;
+            const firstScreen = Math.max(1, Math.min(24, info.displayCount));
+            const saved = Math.max(0, (perCard - perDisplay) * firstScreen);
+            return `效果：打开角色列表 / 进入角色 / 群聊头像这些位置，头像从卡内原图（均 ${perCard.toFixed(2)} MB）换成派生图（均 ${perDisplay.toFixed(2)} MB）；`
+                + `首屏 ${firstScreen} 张大约少加载 ${saved.toFixed(1)} MB，滚动时也更跟手。`;
         },
         actions: [
-            { label: '刷新状态', path: '/api/plugins/tavern-avatar/status', method: 'GET', refresh: true },
+            { label: '刷新状态', path: '/api/plugins/tavern-tools/status', method: 'GET', refresh: true },
             { label: '检查', path: '/api/plugins/tavern-avatar/check', method: 'GET', refresh: true },
-            { label: '看派生图占用', path: '/api/plugins/tavern-tools/status', method: 'GET', refresh: false },
             { label: '重建派生图', path: '/api/plugins/tavern-avatar/rebuild', method: 'POST', body: {}, refresh: true },
         ],
     },
@@ -164,6 +176,15 @@ export const BETA_FEATURES = [
         interpret: (body) => (body && body.ok === true
             ? { state: 'ready', detail: `${body.overLimit ?? '?'} 张超过上限 · 共 ${body.total ?? '?'} 张 · ${body.totalMB ?? '?'} MB` }
             : { state: 'bad' }),
+        effect: (body) => {
+            if (!body || body.ok !== true || !body.total) return '';
+            const avg = (body.totalMB || 0) / body.total;
+            if (body.overLimit > 0) {
+                return `效果：换背景时每张平均 ${avg.toFixed(2)} MB，其中 ${body.overLimit} 张超过 1 MB——`
+                    + '压缩后大约剩 1/10，换背景的等待主要花在下载这几张大图上。';
+            }
+            return `效果：${body.total} 张全部 ≤ 1 MB（均 ${avg.toFixed(2)} MB），换背景已经是最快的状态，压缩帮不上忙。`;
+        },
         actions: [
             { label: '刷新状态', path: '/api/plugins/tavern-tools/bg-shrink/status', method: 'GET', refresh: true },
             { label: '估算能省多少', path: '/api/plugins/tavern-tools/bg-shrink/estimate', method: 'GET', refresh: false },
@@ -810,6 +831,7 @@ ${rows}
         // 两行：上面是「现在什么情况」，下面是「上一次操作的结果」。
         // 以前只有一行，动作执行完把回执画上去，状态数字就被覆盖成 0 了。
         return `<div class="stmd-beta-line" id="stmd_beta_${feature.id}_detail"></div>
+                            <div class="stmd-beta-line stmd-beta-effect" id="stmd_beta_${feature.id}_effect"></div>
                             <div class="stmd-beta-line stmd-beta-action-line" id="stmd_beta_${feature.id}_line"></div>
                             <div class="stmd-beta-actions">
                                 <button type="button" id="stmd_beta_${feature.id}_reload" style="display: none;">刷新页面</button>
@@ -820,6 +842,21 @@ ${rows}
     renderDetail(feature, text) {
         const el = document.getElementById(`stmd_beta_${feature.id}_detail`);
         if (el) el.textContent = text || '';
+
+        // 「效果」行：告诉用户这个功能到底改善了什么（数字来自后端返回的体积累加）
+        const effectEl = document.getElementById(`stmd_beta_${feature.id}_effect`);
+        if (effectEl) {
+            let line = '';
+            if (typeof feature.effect === 'function') {
+                try {
+                    line = feature.effect(this.stateOf(feature.id).body || {}) || '';
+                } catch {
+                    line = '';
+                }
+            }
+            effectEl.textContent = line;
+            effectEl.style.display = line ? '' : 'none';
+        }
     },
 
     renderLine(feature, text) {

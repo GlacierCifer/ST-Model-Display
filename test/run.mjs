@@ -423,12 +423,38 @@ test('HTTP 层分类：没有后端不等于后端坏了', () => {
 
 test('头像：符号链接没建好要说出来，不能当成可用', () => {
     const avatar = BETA_FEATURES.find((f) => f.id === 'avatar');
-    assert.equal(avatar.interpret({ ok: true, cards: 107, display: 107, linked: false }).state, 'bad');
-    assert.equal(avatar.interpret({ ok: true, cards: 107, display: 107, linked: true }).state, 'ready');
+    // 探测改成 /status 后，数据在 capabilities.avatar 里
+    const body = (over = {}) => ({
+        capabilities: {
+            avatar: {
+                available: true, linked: true, cardCount: 107, displayCount: 107,
+                displayMB: 40, bigMB: 33, cardsMB: 87, ...over,
+            },
+        },
+    });
+    assert.equal(avatar.interpret(body({ linked: false })).state, 'bad');
+    assert.equal(avatar.interpret(body()).state, 'ready');
+    assert.equal(avatar.interpret(body({ available: false })).state, 'missing');
     // 有卡但一张派生图都没有：可用，但提示先重建
-    const empty = avatar.interpret({ ok: true, cards: 107, display: 0, linked: true });
+    const empty = avatar.interpret(body({ displayCount: 0 }));
     assert.equal(empty.state, 'ready');
     assert.match(empty.detail, /重建/);
+});
+
+test('效果：头像与背景都要说清改善了什么', () => {
+    const avatar = BETA_FEATURES.find((f) => f.id === 'avatar');
+    const shrink = BETA_FEATURES.find((f) => f.id === 'bgShrink');
+    const avatarLine = avatar.effect({
+        capabilities: {
+            avatar: { cardCount: 110, displayCount: 108, displayMB: 40, bigMB: 33, cardsMB: 87 },
+        },
+    });
+    assert.match(avatarLine, /少加载/);
+    assert.match(avatarLine, /MB/);
+    // 有超限图：说明换背景慢在大图
+    assert.match(shrink.effect({ ok: true, total: 17, totalMB: 20, overLimit: 3 }), /大图/);
+    // 全部达标：老实说帮不上忙
+    assert.match(shrink.effect({ ok: true, total: 17, totalMB: 4.1, overLimit: 0 }), /帮不上忙/);
 });
 
 test('背景压缩：接口没建时走「不认识」，不会误开', () => {

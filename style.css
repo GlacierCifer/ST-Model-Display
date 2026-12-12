@@ -1595,3 +1595,10 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     margin: 4px 0 6px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+/* 「效果」行：说明这个功能改善了什么 */
+.stmd-beta-effect {
+    font-size: 0.8em;
+    line-height: 1.65;
+    opacity: 0.72;
+}
