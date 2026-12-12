@@ -1,0 +1,21 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 语法检查（不装依赖，避免为静态检查增加 node_modules）
+        run: |
+          set -e
+          node --check script.js
+          for f in modules/*.js modules/*/*.js; do node --check "$f"; done
+      - name: 单元测试
+        run: npm test

@@ -1622,3 +1622,60 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     line-height: 1.7;
     border-left: 2px solid color-mix(in srgb, currentColor 12%, transparent);
 }
+
+/* ── 测试中：标题行 + 行内「?」说明 ── */
+.stmd-beta-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.stmd-beta-head .checkbox_label {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.stmd-beta-helpbtn {
+    flex: 0 0 auto;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    line-height: 1;
+    opacity: 0.55;
+    cursor: pointer;
+}
+
+.stmd-beta-helpbtn:hover,
+.stmd-beta-helpbtn[data-open="1"] {
+    opacity: 1;
+}
+
+.stmd-beta-note {
+    font-size: 0.78em;
+    line-height: 1.65;
+    opacity: 0.72;
+    padding: 3px 0 3px 22px;
+}
+
+.stmd-beta-guide summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.stmd-beta-guide summary::-webkit-details-marker {
+    display: none;
+}
+
+.stmd-beta-guide summary::before {
+    content: '▸ ';
+    opacity: 0.6;
+}
+
+.stmd-beta-guide[open] summary::before {
+    content: '▾ ';
+}

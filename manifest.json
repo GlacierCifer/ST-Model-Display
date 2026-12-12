@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.16.4",
+  "version": "1.16.5",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.16.4：测试中面板收起说明——默认只显示状态、关键数据、效果和按钮，详细解释收进「查看说明」。"
+    "message": "版本 1.16.5：代码重构（Beta 拆成四块）+ 面板调整——说明收到标题旁的「?」，后端更新置顶，装好后端后安装教程默认折叠。"
   }
 }
