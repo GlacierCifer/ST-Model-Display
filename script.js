@@ -46,6 +46,7 @@ function setDetailsFoldEnabled(enabled) {
  * 而防重入标志已经置位，用户连「关掉坏模块」的入口都没有。
  */
 function runModule(name, fn) {
+    const startedAt = performance.now();
     try {
         const result = fn();
         if (result && typeof result.catch === 'function') {
@@ -55,6 +56,13 @@ function runModule(name, fn) {
     } catch (error) {
         console.error(`[小美化集] ${name} 初始化失败:`, error);
         return false;
+    } finally {
+        // 启动测速（性能优化页）从这里取每个模块的耗时。异步模块只算同步那一段，
+        // 记账本身出错绝不拖累初始化，所以还是包一层 try。
+        try {
+            const boot = (globalThis.__stmdBoot ||= {});
+            (boot.modules ||= []).push({ name, ms: performance.now() - startedAt });
+        } catch { /* 计时失败不影响原有流程 */ }
     }
 }
 

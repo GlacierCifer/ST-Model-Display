@@ -1275,6 +1275,54 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     text-decoration: underline;
 }
 
+/* ── 测试中：内部三标签（常驻 DOM，只切 hidden/active） ──
+   不复用 .stmd-seg-btn：那个是 flex:1 1 auto，三个中文标签在手机上会被撑破。
+   三栏均分用 flex:1 1 0 + min-width:0，颜色全走 currentColor，深浅主题都跟着变。 */
+.stmd-tabs {
+    display: flex;
+    gap: 4px;
+    margin: 6px 0 0;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.stmd-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 7px 4px;
+    font-size: 0.86em;
+    white-space: nowrap;
+    text-align: center;
+    border: 1px solid transparent !important;
+    border-bottom: 2px solid transparent !important;
+    background: transparent !important;
+    color: inherit !important;
+    cursor: pointer;
+    opacity: 0.7;
+}
+
+.stmd-tab.active {
+    opacity: 1;
+    font-weight: 600;
+    border-bottom-color: currentColor !important;
+    background: color-mix(in srgb, currentColor 16%, transparent) !important;
+}
+
+.stmd-tab-panel[hidden] {
+    display: none;
+}
+
+/* 每页第一条上面没有兄弟行可依靠（.stmd-beta-row + .stmd-beta-row 跨页会断），补一条顶线 */
+.stmd-tab-panel > .stmd-beta-row:first-child {
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.stmd-beta-placeholder {
+    font-size: 0.82em;
+    opacity: 0.6;
+    line-height: 1.6;
+    margin: 10px 0;
+}
+
 .stmd-beta-row {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -1440,6 +1488,143 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     letter-spacing: 0.04em;
     background: color-mix(in srgb, currentColor 6%, transparent);
     border-radius: 6px;
+}
+
+/* ── 启动测速（性能优化页） ─────────────────────────────
+   窄屏 280–320px 也不能横向溢出：数字列用 em 定宽 + nowrap，
+   名称列 minmax(0,1fr) + 省略号；体积全靠字号与列宽，不靠媒体查询。 */
+.stmd-boot {
+    font-size: 0.9em;
+}
+
+.stmd-boot-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0 2px;
+}
+
+.stmd-boot-total {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 1.12em;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.stmd-boot-actions {
+    display: flex;
+    gap: 4px;
+    flex: 0 0 auto;
+}
+
+.stmd-boot-actions button {
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, currentColor 35%, transparent) !important;
+    background: transparent !important;
+    color: inherit !important;
+    font-size: 0.8em;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.stmd-boot-sub {
+    font-size: 0.8em;
+    opacity: 0.7;
+    margin-bottom: 8px;
+    line-height: 1.5;
+}
+
+.stmd-boot-detail {
+    margin-bottom: 4px;
+}
+
+.stmd-boot-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 3em 3.2em 3.2em 3.8em;
+    gap: 0 4px;
+    align-items: center;
+    padding: 3px 0;
+    font-size: 0.78em;
+    border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* 只给数字列 nowrap：名称列要能省略号截断 */
+.stmd-boot-row > span:not(:first-child) {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.stmd-boot-row-head {
+    border-top: 0;
+    opacity: 0.55;
+    font-size: 0.72em;
+}
+
+.stmd-boot-name {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+.stmd-boot-kind {
+    flex: 0 0 auto;
+    font-size: 0.9em;
+    font-style: normal;
+    padding: 0 4px;
+    border-radius: 4px;
+    border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+    opacity: 0.65;
+}
+
+.stmd-boot-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.stmd-boot-empty,
+.stmd-boot-parts {
+    font-size: 0.8em;
+    opacity: 0.6;
+    line-height: 1.6;
+    padding: 4px 0;
+}
+
+.stmd-boot-unused {
+    font-size: 0.78em;
+    opacity: 0.6;
+    line-height: 1.6;
+    margin-top: 6px;
+    word-break: break-word;
+}
+
+.stmd-boot-history {
+    margin-top: 10px;
+}
+
+.stmd-boot-history-title {
+    font-size: 0.82em;
+    opacity: 0.7;
+    margin-bottom: 2px;
+}
+
+.stmd-boot-history-row {
+    font-size: 0.8em;
+    opacity: 0.65;
+    line-height: 1.7;
+    white-space: nowrap;
+}
+
+.stmd-boot-note {
+    font-size: 0.74em;
+    opacity: 0.5;
+    line-height: 1.6;
+    margin: 10px 0 0;
 }
 
 /* ── 扩展体积清理面板 ── */

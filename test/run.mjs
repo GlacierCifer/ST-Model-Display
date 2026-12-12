@@ -11,6 +11,7 @@ import {
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '../modules/shared/day-night.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule } from '../modules/Beta.js';
+import { BootModule, extensionDir } from '../modules/Boot.js';
 
 let passed = 0;
 const queue = [];
@@ -488,6 +489,61 @@ test('背景压缩：接口没建时走「不认识」，不会误开', () => {
     assert.equal(shrink.interpret(null).state, 'bad');
     assert.equal(shrink.interpret({ ok: false }).state, 'bad');
     assert.equal(shrink.interpret({ ok: true, overLimit: 3, total: 42 }).state, 'ready');
+});
+
+console.log('Boot.js');
+
+test('测试中的页签：只有后端更新固定顶部，其余都在内存优化页', () => {
+    for (const feature of BETA_FEATURES) {
+        assert.ok(['memory', 'perf', 'display', 'pinned'].includes(feature.page), `${feature.id} 的 page 不合法`);
+    }
+    assert.deepEqual(
+        BETA_FEATURES.filter((feature) => feature.page === 'pinned').map((feature) => feature.id),
+        ['selfUpdate'],
+    );
+    for (const feature of BETA_FEATURES) {
+        if (feature.id !== 'selfUpdate') assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
+    }
+});
+
+test('启动测速：从资源 URL 认扩展目录，不误伤普通资源', () => {
+    assert.equal(extensionDir('http://h/scripts/extensions/third-party/ST-Model-Display/modules/Boot.js?v=1'), 'ST-Model-Display');
+    assert.equal(extensionDir('/scripts/extensions/third-party/Other%20Ext/index.js'), 'Other Ext');
+    assert.equal(extensionDir('http://h/scripts/extensions/regex/index.js'), 'regex');
+    assert.equal(extensionDir('http://h/scripts/extensions/third-party/x/style.css'), '');
+    assert.equal(extensionDir('http://h/script.js'), '');
+});
+
+test('启动测速：同扩展分包合并，初始化算到下一个扩展开始', () => {
+    const originalActivated = BootModule.activatedDirs;
+    const originalEndedAt = BootModule.endedAt;
+    const originalBoot = globalThis.__stmdBoot;
+    BootModule.endedAt = 10000;
+    BootModule.activatedDirs = () => ({ dirs: new Set(['A', 'B']), crossCheckable: true });
+    globalThis.__stmdBoot = { modules: [{ name: '某功能', ms: 5 }] };
+    try {
+        const { rows } = BootModule.rank([
+            { name: 'http://h/scripts/extensions/third-party/A/a1.js', startTime: 100, responseEnd: 200, transferSize: 1000 },
+            { name: 'http://h/scripts/extensions/third-party/A/modules/a2.js', startTime: 210, responseEnd: 300, transferSize: 2000 },
+            { name: 'http://h/scripts/extensions/third-party/B/b.js', startTime: 800, responseEnd: 900, transferSize: 3000 },
+        ]);
+        const a = rows.find((row) => row.name === 'A');
+        assert.equal(a.download, 200);          // 100 → 300，两个分包取并集
+        assert.equal(a.init, 500);              // 下一个扩展 B 从 800 开始
+        assert.equal(a.size, 3000);             // 两个分包大小相加
+        assert.equal(a.total, 700);
+        const b = rows.find((row) => row.name === 'B');
+        assert.equal(b.init, 9100);             // 最后一个：本扩展初始化完成时刻倒推
+        assert.equal(b.approx, true);
+        const feature = rows.find((row) => row.kind === 'module');
+        assert.equal(feature.name, '某功能');
+        assert.equal(feature.total, 5);
+    } finally {
+        BootModule.activatedDirs = originalActivated;
+        BootModule.endedAt = originalEndedAt;
+        if (originalBoot === undefined) delete globalThis.__stmdBoot;
+        else globalThis.__stmdBoot = originalBoot;
+    }
 });
 
 for (const item of queue) {

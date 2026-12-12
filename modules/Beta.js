@@ -22,6 +22,7 @@ import {
 } from './beta/constants.js';
 import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
 import { BETA_FEATURES } from './beta/features.js';
+import { BootModule } from './Boot.js';
 
 export { versionAtLeast, classifyHttp, classifyProbe, PROBE_TIMEOUT_MS, parseVersion } from './beta/classify.js';
 export { BETA_FEATURES } from './beta/features.js';
@@ -64,24 +65,18 @@ export const BetaModule = {
     // ── 渲染 ──────────────────────────────────────────────
 
     renderSettingsHtml() {
-        // 「后端更新」永远排第一：它是唯一需要经常点的；
-        // 其余保持声明顺序（声明顺序 = 建议的顺序）。
-        const ordered = [...BETA_FEATURES].sort((a, b) => Number(b.id === 'selfUpdate') - Number(a.id === 'selfUpdate'));
-        const rows = ordered.map((feature) => `
-                        <div class="stmd-beta-row" data-beta="${feature.id}">
-                            <div class="stmd-beta-head">
-                                <label class="checkbox_label" title="未检测到后端时不可用">
-                                    <input type="checkbox" id="stmd_beta_${feature.id}_toggle" disabled>
-                                    <span>${feature.title}</span>
-                                </label>
-                                <button type="button" class="stmd-beta-helpbtn" data-help="${feature.id}"
-                                    title="查看说明" aria-label="查看说明">?</button>
-                                <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
-                            </div>
-                            <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
-                            <div class="stmd-beta-panel" id="stmd_beta_${feature.id}_panel" style="display: none;"></div>
-                        </div>`).join('');
+        // 「后端更新」固定在顶部：它是唯一需要经常点的；其余按声明顺序分进三个页签。
+        const pinnedRows = BETA_FEATURES
+            .filter((feature) => feature.page === 'pinned')
+            .map((feature) => this.featureRowHtml(feature))
+            .join('');
 
+        // 启动测速：本面板渲染完，script.js 还会同步跑完各模块 init，
+        // Boot 用一个 0ms 定时器把「结束时刻」定在那之后，不需要改 script.js 的流程。
+        BootModule.init();
+
+        // 三个 page 一次性生成、常驻 DOM，之后只切 hidden/active。
+        // 不能切页时重建 innerHTML：那样展开的「?」、开关状态、已挂载的面板都会丢。
         return `
                     <div class="stmd-group" data-group="beta">
                         <div class="stmd-group-head" role="button" tabindex="0">
@@ -94,15 +89,74 @@ export const BetaModule = {
                                 依赖你自建的后端，没有就整块置灰、不发请求；
                                 <a href="#" id="stmd_beta_recheck">重新检测</a>
                             </div>
-                            <!-- 只在「已经装了后端」时才显示：没有后端的人看不到安装指引，
-                                 免得还没调好就被手快的用户照着装。 -->
-                            <details class="stmd-beta-guide" id="stmd_beta_guide" style="display: none;">
-                                <summary class="stmd-beta-guide-title">怎么装后端（只做一次）</summary>
-                                ${this.guideHtml()}
-                            </details>
-${rows}
+                            <div class="stmd-beta-pinned">
+${pinnedRows}
+                                <!-- 只在「已经装了后端」时才显示：没有后端的人看不到安装指引，
+                                     免得还没调好就被手快的用户照着装。 -->
+                                <details class="stmd-beta-guide" id="stmd_beta_guide" style="display: none;">
+                                    <summary class="stmd-beta-guide-title">怎么装后端（只做一次）</summary>
+                                    ${this.guideHtml()}
+                                </details>
+                            </div>
+                            ${this.tabsHtml()}
+                            ${this.pageHtml('memory')}
+                            ${this.pageHtml('perf')}
+                            ${this.pageHtml('display')}
                         </div>
                     </div>`;
+    },
+
+    /** 单条功能的 HTML；顶部固定行与三个页签共用，避免把同一段模板复制两遍。 */
+    featureRowHtml(feature) {
+        return `
+                                <div class="stmd-beta-row" data-beta="${feature.id}">
+                                    <div class="stmd-beta-head">
+                                        <label class="checkbox_label" title="未检测到后端时不可用">
+                                            <input type="checkbox" id="stmd_beta_${feature.id}_toggle" disabled>
+                                            <span>${feature.title}</span>
+                                        </label>
+                                        <button type="button" class="stmd-beta-helpbtn" data-help="${feature.id}"
+                                            title="查看说明" aria-label="查看说明">?</button>
+                                        <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
+                                    </div>
+                                    <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
+                                    <div class="stmd-beta-panel" id="stmd_beta_${feature.id}_panel" style="display: none;"></div>
+                                </div>`;
+    },
+
+    tabsHtml() {
+        const tabs = [['memory', '内存优化'], ['perf', '性能优化'], ['display', '显示优化']];
+        return `
+                            <div class="stmd-tabs" role="tablist">
+                                ${tabs.map(([id, label]) => `<button type="button" class="stmd-tab" role="tab" data-tab="${id}" aria-selected="false">${label}</button>`).join('')}
+                            </div>`;
+    },
+
+    /**
+     * 一个页签的内容。memory 放后端功能；perf 是启动测速（独立模块）；
+     * display 暂时只有一句占位——不写点东西会让人以为页签坏了。
+     */
+    pageHtml(page) {
+        if (page === 'perf') {
+            return `
+                            <div class="stmd-tab-panel" data-page="perf" hidden>
+                                ${BootModule.renderHtml()}
+                            </div>`;
+        }
+        if (page === 'display') {
+            return `
+                            <div class="stmd-tab-panel" data-page="display" hidden>
+                                <div class="stmd-beta-placeholder">显示相关设置仍在上面各组（聊天显示 / 外观 / 隐私 / 主页 / 渲染器）；这里预留。</div>
+                            </div>`;
+        }
+        const rows = BETA_FEATURES
+            .filter((feature) => feature.page === 'memory')
+            .map((feature) => this.featureRowHtml(feature))
+            .join('');
+        return `
+                            <div class="stmd-tab-panel" data-page="memory">
+${rows}
+                            </div>`;
     },
 
     guideHtml() {
@@ -136,6 +190,43 @@ ${rows}
             guide.open = false;
             guide.dataset.autoCollapsed = '1';
         }
+    },
+
+    // ── 内部页签 ──────────────────────────────────────────
+
+    /**
+     * 页签栏用事件委托只挂一次；按 DOM 节点上的标记防重复绑定
+     * （热重载会重新生成整块 HTML，新节点没有标记就会重新绑）。
+     */
+    bindTabs() {
+        const bar = document.querySelector('.stmd-group[data-group="beta"] .stmd-tabs');
+        if (!bar || bar.dataset.bound === '1') return;
+        bar.dataset.bound = '1';
+        bar.addEventListener('click', (event) => {
+            const tab = event.target.closest('.stmd-tab');
+            if (tab) this.setTab(tab.dataset.tab);
+        });
+        let saved = 'memory';
+        try { saved = localStorage.getItem('stmd.beta.tab') || 'memory'; } catch { /* 隐私模式 */ }
+        this.setTab(saved);
+    },
+
+    /** 只切 active/hidden，绝不重建 innerHTML；记住用户上次看的页。 */
+    setTab(name) {
+        const group = document.querySelector('.stmd-group[data-group="beta"]');
+        if (!group) return;
+        const valid = ['memory', 'perf', 'display'].includes(name) ? name : 'memory';
+        group.querySelectorAll('.stmd-tab').forEach((tab) => {
+            const on = tab.dataset.tab === valid;
+            tab.classList.toggle('active', on);
+            tab.setAttribute('aria-selected', String(on));
+        });
+        group.querySelectorAll('.stmd-tab-panel').forEach((panel) => {
+            panel.hidden = panel.dataset.page !== valid;
+        });
+        try { localStorage.setItem('stmd.beta.tab', valid); } catch { /* 隐私模式 */ }
+        // 原有约定：只有展开「测试中」才探测。启动时页面可能还收着，别在这时发请求。
+        if (valid === 'memory' && group.classList.contains('open')) this.ensureProbed();
     },
 
     bindSettingsEvents() {
@@ -193,6 +284,10 @@ ${rows}
                     else this.unmount(feature);
                 });
         }
+
+        this.bindTabs();
+        // 启动测速（性能优化页）：测量在 Boot 内部完成，这里只挂「详情 / 清空记录」。
+        BootModule.bind(document.getElementById('stmd_boot_panel'));
     },
 
     /** 一次会话只探测一次；面板重新展开不会重复发请求。 */

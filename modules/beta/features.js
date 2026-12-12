@@ -7,6 +7,7 @@ import {
 
 /**
  * 测试中的功能清单。新增一个后端功能就加一条：
+ *   page       面板里的页签：memory / perf / display；只有后端更新是 pinned（固定顶部）
  *   probePath  同源只读接口（GET），返回 JSON 就行
  *   interpret  把 200 的响应体翻译成 { state, detail }；只关心「能不能用」和「说一句人话」
  *   actions    面板上的按钮（path/method/label），全部同源、用酒馆的 CSRF 头
@@ -14,6 +15,7 @@ import {
 export const BETA_FEATURES = [
     {
         id: 'dedupe',
+        page: 'memory',
         title: '角色卡去重',
         note: '酒馆会把同一份角色卡数据存两遍（chara = V2，ccv3 = V3）。'
             + '先「对比两份数据」：内容完全相同的才清，内容有差异的跳过并列出来（走插件路由，直连 8000 也能用）。'
@@ -49,6 +51,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'avatar',
+        page: 'memory',
         title: '角色卡头像优化',
         note: '把角色卡里的展示图剥离成派生小图，页面只加载派生图。需要服务器上的 tavern-avatar 插件（它会自己往页面注入显示逻辑，这里只管状态与重建）。',
         probePath: '/api/plugins/tavern-tools/status',
@@ -87,6 +90,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'bgShrink',
+        page: 'memory',
         title: '背景图自动压缩',
         note: '背景目录里超过 1MB 的图压到长边 2400 / JPEG q85，原件备份。想先知道能省多少，点「估算能省多少」。',
         probePath: '/api/plugins/tavern-tools/bg-shrink/status',
@@ -118,6 +122,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'backupPrune',
+        page: 'memory',
         title: '聊天备份清理',
         note: '酒馆每个聊天留 20 份备份，同长度的重复份会挤掉历史。这里只保留最新 5 个不同长度，其余删掉。需要 tavern-tools 插件。',
         probePath: '/api/plugins/tavern-tools/backups/status',
@@ -137,6 +142,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'extClean',
+        page: 'memory',
         title: '扩展体积清理',
         note: '第三方扩展是 git clone 进来的，历史、依赖、备份文件会越攒越大。这里能按扩展看清体积构成，再决定清哪些。需要 tavern-tools 插件。',
         probePath: '/api/plugins/tavern-tools/extensions',
@@ -149,6 +155,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'selfUpdate',
+        page: 'pinned',
         title: '后端更新',
         note: '把 stmd-server 拉到最新并重跑安装脚本（只更新程序与服务，不动 nginx 与酒馆配置）。更新完需要重启一次酒馆才会加载新插件。',
         probePath: '/api/plugins/tavern-tools/update/check',
@@ -178,6 +185,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'iosPatches',
+        page: 'memory',
         title: 'iOS 专属修复',
         note: '酒馆前端在 iOS / Safari 上的两个 bug：角色卡「替换 / 更新」没反应、换壁纸菜单点不动（重命名 / 删除）。补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。',
         probePath: '/api/plugins/tavern-tools/patches',
