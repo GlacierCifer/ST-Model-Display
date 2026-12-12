@@ -174,6 +174,31 @@ test('更新检查：多一个不走 CDN 的 GitHub API 源', () => {
     assert.ok(!UpdaterModule.manifestSources.includes(api), 'API 源是单独一条，不该混进纯 manifest 列表');
 });
 
+test('更新说明切片：只取「本地 → 最新」之间的段落', () => {
+    const text = [
+        '# 更新日志',
+        '',
+        '## 1.3.0 — 最新',
+        '- c 新功能',
+        '',
+        '## 1.2.0 — 中间',
+        '- b 修复',
+        '',
+        '## 1.1.0 — 本地',
+        '- a 旧内容',
+        '',
+    ].join('\n');
+    const section = UpdaterModule.parseChangelog(text, '1.1.0', '1.3.0');
+    assert.match(section, /1\.3\.0/);
+    assert.match(section, /1\.2\.0/);
+    assert.doesNotMatch(section, /1\.1\.0/);
+    // 本地就是最新：没有可展示的段落
+    assert.equal(UpdaterModule.parseChangelog(text, '1.3.0', '1.3.0'), '');
+    // 找不到远端版本 / 没有版本标题：返回空，由调用方退回兜底话术
+    assert.equal(UpdaterModule.parseChangelog(text, '1.2.0', '9.9.9'), '');
+    assert.equal(UpdaterModule.parseChangelog('没有任何标题', '1.0.0', '1.1.0'), '');
+});
+
 console.log('Updater.js · 写接口的 CSRF（1.10.2 修的 bug）');
 
 const testAsync = async (name, fn) => {

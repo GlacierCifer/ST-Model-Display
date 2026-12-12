@@ -342,8 +342,8 @@ function initializeCombinedExtension() {
         // 昼夜模式要能换壁纸/换主题：等酒馆把主题下拉和壁纸列表准备好之后再跑，
         // 同时排在上面几个之后——换壁纸会让壁纸取色重算，先让它们都就位。
         runModule('昼夜模式', () => DayNightModule.init());
-        // 版本变了就轻提示一次：扩展管理器更新时酒馆不读 manifest.postUpdate
-        runModule('更新提示', () => UpdaterModule.notifyIfUpdated());
+        // 更新说明改在「更新前的弹窗」里展示（抄酒馆助手的做法），
+        // 更新完不再补一条提示，免得同一条内容说两次。
 
         if (getDetailsFoldEnabled()) {
             runModule('折叠框收起', () => DetailsFoldModule.init());
@@ -495,8 +495,8 @@ function bindMainSettingsEvents() {
             await UpdaterModule.reinstall();
         }
         UpdaterModule.cleanupLocalState();
-        toast.success('更新完成');
-        await UpdaterModule.promptAfterUpdate();
+        // 更新说明在「更新前」的弹窗里已经展示过了，这里不再弹第二次。
+        toast.success('更新完成，刷新页面后生效', '', { timeOut: 6000 });
     };
 
     $(document).on('click.miscBeautify', '#misc_update_btn', async () => {
@@ -525,7 +525,17 @@ function bindMainSettingsEvents() {
                 return;
             }
             const confirmed = confirm(
-                `发现新版本：${result.local} → ${result.remote}\n\n是否更新？\n（更新会丢弃扩展目录内的本地改动，扩展设置不受影响）`
+                `发现新版本：${result.local} → ${result.remote}\n\n` +
+                `${await (async () => {
+                    try {
+                        const preview = await UpdaterModule.changelogPreview(result.local, result.remote);
+                        return preview || '（没能取到更新说明，可在仓库 CHANGELOG.md 里看）';
+                    } catch (error) {
+                        debug('取更新说明失败', error?.message);
+                        return '（没能取到更新说明，可在仓库 CHANGELOG.md 里看）';
+                    }
+                })()}\n\n` +
+                `是否更新？\n（更新会丢弃扩展目录内的本地改动，扩展设置不受影响）`,
             );
             if (!confirmed) return;
             await runUpdate(toast);

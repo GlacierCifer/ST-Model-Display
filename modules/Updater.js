@@ -5,7 +5,7 @@
 // fails (usually because the folder has local edits), "clean reinstall" deletes
 // the folder and clones it again, which also throws away any accumulated junk.
 
-import { escapeHtml, debug } from './util.js';
+import { debug } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
 
 const OWNER = 'GlacierCifer';
@@ -181,6 +181,59 @@ export const UpdaterModule = {
         };
     },
 
+    /**
+     * 拉仓库里的纯文本文件（CHANGELOG 等）：先 GitHub API（无 CDN、永远新鲜），
+     * 失败再退回 raw。抄酒馆助手的思路——它用 GitLab 的仓库接口拿 manifest/CHANGELOG，
+     * 所以我们用 GitHub 对应的接口。
+     */
+    async fetchText(path) {
+        const { owner, repo, branch } = this;
+        try {
+            const response = await fetch(
+                `https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${branch}`,
+                { cache: 'no-store' },
+            );
+            if (response.ok) {
+                const body = await response.json();
+                if (body && body.encoding === 'base64' && typeof body.content === 'string') {
+                    const binary = atob(body.content.replace(/\s/g, ''));
+                    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+                    return new TextDecoder().decode(bytes);
+                }
+            }
+        } catch { /* 落 raw */ }
+        const response = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${path}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return await response.text();
+    },
+
+    /**
+     * 从 CHANGELOG 里切出「本地版本 → 最新版本」之间的段落。
+     * 约定：每个版本标题是 `## x.y.z`。切不出来就返回空串，由调用方退回兜底话术。
+     */
+    parseChangelog(text, local, remote) {
+        if (!text) return '';
+        const marks = [...String(text).matchAll(/^##\s+(\d+\.\d+\.\d+)/gm)]
+            .map((match) => ({ version: match[1], index: match.index }));
+        if (!marks.length) return '';
+        const startIdx = marks.findIndex((item) => item.version === remote);
+        if (startIdx < 0) return '';
+        const endIdx = marks.findIndex((item) => item.version === local);
+        // 本地就是最新：没有「之间」的段落可展示
+        if (endIdx === startIdx) return '';
+        const start = marks[startIdx].index;
+        const end = endIdx > startIdx ? marks[endIdx].index : text.length;
+        return String(text).slice(start, end).trim();
+    },
+
+    /** 更新前展示用：切出来的段落，太长就截断。 */
+    async changelogPreview(local, remote, maxChars = 1400) {
+        const text = await this.fetchText('CHANGELOG.md');
+        const section = this.parseChangelog(text, local, remote);
+        if (!section) return '';
+        return section.length > maxChars ? `${section.slice(0, maxChars)}\n…（还有更多，见仓库 CHANGELOG.md）` : section;
+    },
+
     async post(path, body) {
         const response = await fetch(`/api/extensions/${path}`, {
             method: 'POST',
@@ -222,57 +275,6 @@ export const UpdaterModule = {
         return true;
     },
 
-    /**
-     * After a successful update: optionally ask the user whether to reload now.
-     * The manifest decides — releases that need a refresh set `postUpdate`.
-     */
-    async promptAfterUpdate() {
-        let manifest = null;
-        try {
-            const response = await fetch(this.localManifestUrl, { cache: 'no-store' });
-            manifest = await response.json();
-        } catch {
-            // no manifest: just reload like before
-        }
-        const version = manifest?.version || '';
-        const info = manifest?.postUpdate;
-
-        if (!info || info.notify === false) {
-            location.reload();
-            return;
-        }
-
-        const seenKey = `stmd.updateNotice.${version}`;
-        if (version && localStorage.getItem(seenKey) === '1') {
-            location.reload();
-            return;
-        }
-
-        const lines = [
-            info.message || '更新已完成。',
-            info.reload === false ? '' : '刷新页面后新功能才会生效。',
-            '如果刷新后界面仍是旧的，请强制刷新页面，或在 App 里点「清缓存」再试。',
-        ].filter(Boolean);
-        const html = `<h3>已更新到 v${version}</h3><p>${lines.map(line => escapeHtml(line)).join('<br>')}</p>`;
-
-        let result = null;
-        try {
-            const popup = await import('../../../../popup.js');
-            result = await popup.callGenericPopup(html, popup.POPUP_TYPE.CONFIRM, '', {
-                okButton: '立即刷新',
-                cancelButton: '稍后',
-            });
-        } catch {
-            result = window.confirm(`已更新到 v${version}\n\n${lines.join('\n')}\n\n现在刷新吗？`) ? 1 : 0;
-        }
-
-        if (version) {
-            localStorage.setItem(seenKey, '1');
-            // 已经在这里看过说明了：刷新后别再让 notifyIfUpdated 弹一遍同样的内容
-            localStorage.setItem('stmd.seenVersion', version);
-        }
-        if (result === 1) location.reload();
-    },
 
     /** Removes small per-session leftovers this extension keeps. */
     cleanupLocalState() {
@@ -281,33 +283,5 @@ export const UpdaterModule = {
                 .filter(key => key.startsWith('stmd.'))
                 .forEach(key => sessionStorage.removeItem(key));
         } catch { /* ignore */ }
-    },
-
-    /**
-     * 更新提示的兜底。
-     * manifest 里的 postUpdate 不是酒馆的标准字段：从「扩展管理器」更新时酒馆不会读它，
-     * 于是面板里那段更新说明就没人看了。这里用「记住上次看到的版本」补一次轻提示；
-     * 首次安装只记版本、不打扰。
-     */
-    async notifyIfUpdated() {
-        try {
-            const response = await fetch(this.localManifestUrl, { cache: 'no-store' });
-            if (!response.ok) return;
-            const manifest = await response.json();
-            const version = manifest?.version;
-            if (!version) return;
-            const key = 'stmd.seenVersion';
-            const seen = localStorage.getItem(key);
-            if (!seen) { localStorage.setItem(key, version); return; }   // 首次安装
-            if (seen === version) return;
-            localStorage.setItem(key, version);
-            const text = manifest?.postUpdate?.message || `已更新到 v${version}`;
-            const toast = window.toastr;
-            if (toast && typeof toast.info === 'function') {
-                toast.info(text, '小美化集已更新', { timeOut: 8000, extendedTimeOut: 4000 });
-            } else {
-                debug('', text);
-            }
-        } catch { /* 拿不到 manifest 就算了，不打扰 */ }
     },
 };

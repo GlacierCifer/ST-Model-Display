@@ -1,6 +1,6 @@
 {
   "display_name": "小美化集",
-  "version": "1.12.1",
+  "version": "1.12.2",
   "minimum_client_version": "1.12.0",
   "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
   "author": "竺笋(三天两顿)",
@@ -11,6 +11,6 @@
   "postUpdate": {
     "reload": true,
     "notify": true,
-    "message": "版本 1.12.1：更新检查多了一个不走 CDN 的 GitHub API 源（jsDelivr 会把 @main 缓存很久），并且在「说已是最新 / 探测不到」时提供「强制更新」入口——真下载走的是服务器 git pull，不受浏览器那条网影响。"
+    "message": "版本 1.12.2：更新前会先给你看「本地 → 最新」之间的更新日志（从仓库直接拉），更新后不再弹第二遍提示。"
   }
 }
