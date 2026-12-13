@@ -436,7 +436,12 @@ export const WorldInfoUI = {
                 clearTimeout(state.reflowTimer);
                 state.reflowTimer = setTimeout(() => this.syncAllEntries(), 120);
             });
-            observer.observe(list, { childList: true });
+            observer.observe(list, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'style'],
+            });
             state.observers.push(observer);
         }
 
@@ -530,6 +535,7 @@ export const WorldInfoUI = {
         content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node));
     },
 };
+
 
 
 
