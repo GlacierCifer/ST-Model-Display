@@ -613,7 +613,7 @@ ${rows}
                 // （用户要的是「登录时查一次，查到就一直保持」，不是每次切回来都刷一遍状态）
                 if (BETA_FEATURES.some((feature) => this.stateOf(feature.id).state === 'ready')) return;
                 this._retry = 0;
-                void this.probeAll();
+                void this.probeAll({ force: true });
             });
         }
     },
@@ -638,6 +638,7 @@ ${rows}
             }
             this.renderBackendMode();
             this.updateGuide();
+            this._probeRound = null;
             return;
         }
         // 先用最便宜的 /status 确认后端在不在：不在就停下，别让每一条功能各撞一个 404
@@ -648,7 +649,13 @@ ${rows}
                     ? { state: 'missing', detail: '插件没有挂载（/api/plugins/tavern-tools 404）' }
                     : { state: 'offline', detail: '后端不可达（网络错误 / 超时）' });
             }
+            // 不能把运行环境行留在「检测中…」：后端没连上时它也得有个结论
+            this._env = null;
+            this.renderEnvLine();
             this.updateGuide();
+            this._probeRound = null;
+            // 启动时插件可能比页面晚挂载：这里必须继续强制重试，否则「不存在」缓存会压 5 分钟
+            this.scheduleProbeRetry();
             return;
         }
         await this.ensureEnv();
@@ -658,21 +665,26 @@ ${rows}
             this._probeRound = null;
         }
         this.updateGuide();
-        // 首次探测可能赶在会话/CSRF 就绪之前（表现为“连不上后端”），自动补几次；
-        // 每次重试前先确认页面在前台，后台不计数。
+        this.scheduleProbeRetry();
+    },
+
+    /**
+     * 首次探测可能赶在会话/CSRF 就绪之前（表现为“连不上后端”），自动补几次。
+     * 重试必须 `force`：否则 Backend 会直接返回「不存在」的 5 分钟缓存，重试等于空转。
+     */
+    scheduleProbeRetry() {
         const anyReady = BETA_FEATURES.some((f) => this.stateOf(f.id).state === 'ready');
         this._retry = anyReady ? 0 : (this._retry || 0) + 1;
-        if (!anyReady && this._retry <= 4) {
-            const delay = 2000 * Math.min(this._retry, 4);
-            setTimeout(() => {
-                if (document.hidden) {
-                    // 回到前台时 visibilitychange 会把 _retry 清零并重新探测
-                    this._retry = 0;
-                    return;
-                }
-                void this.probeAll();
-            }, delay);
-        }
+        if (anyReady || this._retry > 4) return;
+        const delay = 2000 * Math.min(this._retry, 4);
+        setTimeout(() => {
+            if (document.hidden) {
+                // 回到前台时 visibilitychange 会把 _retry 清零并重新探测
+                this._retry = 0;
+                return;
+            }
+            void this.probeAll({ force: true });
+        }, delay);
     },
 
     /**
@@ -754,7 +766,10 @@ ${rows}
         // 404 = 插件路由不存在（没装后端）；但「能力接口自己返回的 JSON 404」不算——
         // 例如没有备份目录时 /backups/status 就是 404 + {ok:false}，不能把整个后端拉黑 5 分钟。
         const capability404 = result.status === 404 && result.body && result.body.ok === false;
-        if (result.status === 404 && !capability404) Backend.noteAbsent();
+        // 只有「插件自己的探测路径」404 才算没装后端；自定义 probe（例如保存压缩打 /api/ping）
+        // 拿到 404 不能把整个后端标成不存在。
+        const pluginProbe = !feature.probe && String(feature.probePath || '').startsWith('/api/plugins/tavern-tools/');
+        if (result.status === 404 && !capability404 && pluginProbe) Backend.noteAbsent();
         else if (result.status === 200 && result.body?.version) {
             // 保留已发现的能力表：以前只传版本会把 caps 清空，cap() 门控就形同虚设
             Backend.note(result.body.version, result.body.capabilities || Backend.state().caps || {});

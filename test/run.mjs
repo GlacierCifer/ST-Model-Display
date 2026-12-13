@@ -958,6 +958,26 @@ test('探测：能力接口返回 JSON 404 不能把整个后端标成不存在'
     });
 });
 
+test('探测：自定义 probe 返回 404 不能把整个后端标成不存在', async () => {
+    const documentStub = { querySelector: () => null, getElementById: () => null };
+    await withGlobals({ localStorage: fakeStorage(), document: documentStub }, async () => {
+        Backend.setMode('installed');
+        BetaModule._env = { viaProxy: true };
+        try {
+            await BetaModule.probe({
+                id: 'custom404',
+                title: 'x',
+                probePath: '/api/ping',
+                probe: async () => ({ status: 404, body: {} }),
+                interpret: () => ({ state: 'bad' }),
+            });
+            assert.equal(Backend.knownAbsent(), false, '只是自定义探测失败，不是没装后端');
+        } finally {
+            BetaModule._env = null;
+        }
+    });
+});
+
 test('探测：记版本时不能清掉已发现的能力表', async () => {
     const documentStub = { querySelector: () => null, getElementById: () => null };
     await withGlobals({ localStorage: fakeStorage(), document: documentStub }, async () => {
