@@ -457,7 +457,26 @@ export const ResumeGen = {
             if (last && last.is_user !== true && (shown.length === 0 || data.text.startsWith(shown))) {
                 last.mes = data.text;
                 const lastEl = document.querySelector('#chat .mes.last_mes .mes_text');
-                if (lastEl) lastEl.textContent = data.text;
+                if (lastEl) {
+                    // 不能直接 textContent：那会把 Markdown / 代码围栏 / 前端卡的 HTML 全拍成纯文本，
+                    // 表现就是最新一条「以前好好的、后台回来变成一堆 <div>」。按酒馆自己的
+                    // messageFormatting 重渲染，渲染器才能继续把代码块变成卡。
+                    let formatted = '';
+                    try {
+                        if (typeof ctx.messageFormatting === 'function') {
+                            formatted = ctx.messageFormatting(
+                                data.text, last.name, last.is_system, last.is_user, chat.length - 1,
+                            );
+                        }
+                    } catch { /* 回退纯文本 */ }
+                    if (formatted) lastEl.innerHTML = formatted;
+                    else lastEl.textContent = data.text;
+                }
+                // 让渲染器重新扫这条（MESSAGE_UPDATED 会作废旧的流式视图并重算）
+                try {
+                    const updated = ctx.eventTypes?.MESSAGE_UPDATED || 'message_updated';
+                    void ctx.eventSource?.emit?.(updated, chat.length - 1);
+                } catch { /* ignore */ }
                 try { await ctx.saveChat?.(); } catch { /* ignore */ }
                 writePending(null);
                 markRecovered(data.id);
