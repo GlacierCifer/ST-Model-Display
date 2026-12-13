@@ -73,7 +73,7 @@ ${actions}
     }).length;
     const enabledItems = applied + enabledChildren;
     const childRows = children.length
-        ? `<div class="stmd-beta-line stmd-fold-divider">其余后端优化</div>${children.map((child) => module.featureRowHtml(child)).join('')}`
+        ? children.map((child) => module.featureRowHtml(child)).join('')
         : '';
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">

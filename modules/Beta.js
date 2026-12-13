@@ -690,6 +690,9 @@ ${rows}
             // 只有「可用」才允许勾选；其余一律置灰，界面上不给操作入口。
             toggle.disabled = pureFrontend || !ready;
             toggle.checked = !pureFrontend && ready && enabled;
+            // 折叠里的子项和补丁条目一样，用「已启用 / 已关闭」而不是「开启」
+            const label = toggle.closest('.stmd-patch-toggle')?.querySelector('span');
+            if (label) label.textContent = toggle.checked ? '已启用' : '已关闭';
         }
 
         if (!ready) {
