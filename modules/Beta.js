@@ -295,6 +295,15 @@ ${rows}
         if (recheck) recheck.style.display = installed ? '' : 'none';
         const banner = document.getElementById('stmd_backend_pure_banner');
         if (banner) banner.style.display = installed ? 'none' : '';
+        const env = document.getElementById('stmd_beta_env');
+        if (env && !installed) {
+            const state = Backend.state();
+            const detected = state.result === 'ok' && state.version;
+            env.textContent = detected
+                ? `运行环境：检测到后端 v${state.version}（未启用）`
+                : '运行环境：纯前端模式（未启用后端）';
+            env.dataset.tone = 'idle';
+        }
     },
 
     /** 后端在不在决定安装指引的显隐：没装 -> 显示教程；装好 -> 收起。 */
@@ -1035,6 +1044,7 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
+
 
 
 
