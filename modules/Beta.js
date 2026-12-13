@@ -166,6 +166,7 @@ ${pinnedRows}
                                 ${BootModule.renderHtml()}
 ${PerfLog.renderHtml()}
 ${perfRows}
+${PerfLog.renderRecoverHtml()}
                             </div>`;
         }
         if (page === 'display') {
@@ -663,5 +664,6 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
+
 
 

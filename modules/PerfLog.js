@@ -7,8 +7,6 @@
  * 没有上下文就记「其他」。面板可看排行榜，也可一键关闭。
  */
 import { eventSource, event_types } from '../../../../../script.js';
-import { SaveGzip } from './SaveGzip.js';
-import { AvatarOptimize } from './AvatarOptimize.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
 const API = '/api/plugins/tavern-tools/telemetry/event';
@@ -234,56 +232,49 @@ export const PerfLog = {
         if (!state.started) this.init();
     },
 
-    renderHtml() {
-        const recoverBlock = `
+    /** 后台生成恢复：单独一块，放在性能页最下面（原来和卡顿排行挤在一起）。 */
+    renderRecoverHtml() {
+        return `
                             <div class="stmd-patch" id="stmd_genproxy" style="margin-top: 10px;">
                                 <div class="stmd-patch-head"><span class="stmd-patch-title">后台生成恢复</span></div>
                                 <div class="stmd-beta-line">切后台时由服务端接住生成内容；回来补全或从聊天记录重载。关闭后生成完全不走代理。</div>
                                 <label class="checkbox_label"><input type="checkbox" id="stmd_genproxy_toggle"><span>开启（生成请求经插件代理）</span></label>
                                 <div class="stmd-beta-line" id="stmd_genproxy_note"></div>
                             </div>`;
-        const saveGzipBlock = `
-                            <div class="stmd-patch" id="stmd_savegzip" style="margin-top: 10px;">
-                                <div class="stmd-patch-head"><span class="stmd-patch-title">保存设置压缩</span></div>
-                                <div class="stmd-beta-line">保存设置原本是 ~4.5 MB 整包上传（实测一次 4~30 秒），gzip 后约 400 KB。失败会自动退回明文重发。</div>
-                                <label class="checkbox_label"><input type="checkbox" id="stmd_savegzip_toggle"><span>开启（gzip 上传）</span></label>
-                                <div class="stmd-beta-line" id="stmd_savegzip_note"></div>
-                            </div>`;
-        const avatarBlock = `
-                            <div class="stmd-patch" id="stmd_avataropt" style="margin-top: 10px;">
-                                <div class="stmd-patch-head"><span class="stmd-patch-title">用户头像优化</span></div>
-                                <div class="stmd-beta-line">人设列表里的头像是 512px 原图（16 张约 9 MB），首屏看不到却每次都会下。开启后：列表头像懒加载 + 换成 256px WebP（单张约 25 KB）。原图与导出流程不受影响。</div>
-                                <label class="checkbox_label"><input type="checkbox" id="stmd_avataropt_toggle"><span>开启（手机默认开，电脑默认关）</span></label>
-                                <div class="stmd-beta-line" id="stmd_avataropt_note"></div>
-                            </div>`;
-        return `${recoverBlock}${saveGzipBlock}${avatarBlock}
+    },
+
+    /**
+     * 卡顿排行：默认只露一个「记录卡顿日志」开关，详情（时间范围、排行表、导出）折叠起来。
+     * 这一块排在「启动速度」下面。
+     */
+    renderHtml() {
+        return `
                             <div class="stmd-patch" id="stmd_perflog" style="margin-top: 10px;">
                                 <div class="stmd-patch-head">
                                     <span class="stmd-patch-title">卡顿排行（长线记录）</span>
                                     <span class="stmd-beta-chip" data-tone="idle" id="stmd_perflog_state">—</span>
                                 </div>
-                                <div class="stmd-beta-line">
-                                    只记录慢事件（卡顿 ≥120ms、慢请求 ≥1.5s、启动耗时），20 秒批量上报，平时不占 CPU。
-                                    按「总耗时」排名，越慢越靠前；每行带出现的功能。
-                                </div>
-                                <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                                    <label class="checkbox_label">
-                                        <input type="checkbox" id="stmd_perflog_toggle" checked>
-                                        <span>记录卡顿日志</span>
-                                    </label>
-                                    <select id="stmd_perflog_days" class="text_pole" style="width: auto;">
-                                        <option value="7">最近 7 天</option>
-                                        <option value="14">最近 14 天</option>
-                                        <option value="30" selected>最近 30 天</option>
-                                    </select>
-                                    <button type="button" id="stmd_perflog_refresh">刷新排行</button>
-                                </div>
-                                <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
-                                    <button type="button" id="stmd_perflog_copy_rank">复制排行</button>
-                                    <button type="button" id="stmd_perflog_copy_raw">复制最近事件</button>
-                                    <button type="button" id="stmd_perflog_export">导出 JSON</button>
-                                </div>
-                                <div id="stmd_perflog_table" class="stmd-beta-line">打开面板时加载…</div>
+                                <label class="checkbox_label">
+                                    <input type="checkbox" id="stmd_perflog_toggle" checked>
+                                    <span>记录卡顿日志（只记慢事件，20 秒批量上报，平时不占 CPU）</span>
+                                </label>
+                                <details class="stmd-perflog-details" id="stmd_perflog_details">
+                                    <summary>详情：按「总耗时」排行，越慢越靠前</summary>
+                                    <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
+                                        <select id="stmd_perflog_days" class="text_pole" style="width: auto;">
+                                            <option value="7">最近 7 天</option>
+                                            <option value="14">最近 14 天</option>
+                                            <option value="30" selected>最近 30 天</option>
+                                        </select>
+                                        <button type="button" id="stmd_perflog_refresh">刷新排行</button>
+                                    </div>
+                                    <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
+                                        <button type="button" id="stmd_perflog_copy_rank">复制排行</button>
+                                        <button type="button" id="stmd_perflog_copy_raw">复制最近事件</button>
+                                        <button type="button" id="stmd_perflog_export">导出 JSON</button>
+                                    </div>
+                                    <div id="stmd_perflog_table" class="stmd-beta-line">展开后加载…</div>
+                                </details>
                             </div>`;
     },
 
@@ -331,60 +322,6 @@ export const PerfLog = {
         }
         syncNote();
 
-        const gzipToggle = document.getElementById('stmd_savegzip_toggle');
-        const gzipNote = document.getElementById('stmd_savegzip_note');
-        const syncGzipNote = () => {
-            if (!gzipNote) return;
-            gzipNote.textContent = gzipToggle?.checked
-                ? '开启中：保存设置先压缩再上传（失败自动回退明文）'
-                : '已关闭：每次保存都是 4.5 MB 明文上传';
-        };
-        if (gzipToggle) {
-            gzipToggle.checked = SaveGzip.enabled();
-            gzipToggle.addEventListener('change', () => {
-                SaveGzip.setEnabled(gzipToggle.checked);
-                syncGzipNote();
-
-        const avatarToggle = document.getElementById('stmd_avataropt_toggle');
-        const avatarNote = document.getElementById('stmd_avataropt_note');
-        const syncAvatarNote = () => {
-            if (!avatarNote) return;
-            const follow = AvatarOptimize.hasChoice() ? '' : '（当前跟随设备默认）';
-            avatarNote.textContent = (avatarToggle?.checked
-                ? '开启中：列表头像懒加载 + 256px 缩图'
-                : '已关闭：头像用原图（更清晰、更费流量）') + follow;
-        };
-        if (avatarToggle) {
-            avatarToggle.checked = AvatarOptimize.enabled();
-            avatarToggle.addEventListener('change', () => {
-                AvatarOptimize.setEnabled(avatarToggle.checked);
-                AvatarOptimize.refresh();
-                syncAvatarNote();
-            });
-        }
-        syncAvatarNote();
-            });
-        }
-        syncGzipNote();
-
-        const avatarToggle = document.getElementById('stmd_avataropt_toggle');
-        const avatarNote = document.getElementById('stmd_avataropt_note');
-        const syncAvatarNote = () => {
-            if (!avatarNote) return;
-            const follow = AvatarOptimize.hasChoice() ? '' : '（当前跟随设备默认）';
-            avatarNote.textContent = (avatarToggle?.checked
-                ? '开启中：列表头像懒加载 + 256px 缩图'
-                : '已关闭：头像用原图（更清晰、更费流量）') + follow;
-        };
-        if (avatarToggle) {
-            avatarToggle.checked = AvatarOptimize.enabled();
-            avatarToggle.addEventListener('change', () => {
-                AvatarOptimize.setEnabled(avatarToggle.checked);
-                AvatarOptimize.refresh();
-                syncAvatarNote();
-            });
-        }
-        syncAvatarNote();
 
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');
         const copyRaw = root.querySelector('#stmd_perflog_copy_raw');
@@ -453,6 +390,8 @@ export const PerfLog = {
         }
     },
 };
+
+
 
 
 

@@ -1,4 +1,6 @@
 /** 「测试中」的功能清单。新增一个后端功能：只需在这里加一条。 */
+import { AvatarOptimize } from '../AvatarOptimize.js';
+import { SaveGzip } from '../SaveGzip.js';
 import {
     renderPatchesPanel, bindPatchesPanel,
     renderDedupePanel, bindDedupePanel,
@@ -163,6 +165,48 @@ export const BETA_FEATURES = [
             { label: '检查', path: '/api/plugins/tavern-avatar/check', method: 'GET', refresh: true },
             { label: '重建派生图', path: '/api/plugins/tavern-avatar/rebuild', method: 'POST', body: {}, refresh: true },
         ],
+    },
+    {
+        // 用户（人设）头像优化：原来挂在性能页的卡顿面板里，和「角色卡头像优化」是一类，搬到这里。
+        id: 'avatarOptimize',
+        page: 'memory',
+        title: '人设头像优化',
+        note: '人设列表里的头像是 512×768 的原图 PNG（实测 16 张共 9 MB），而这个列表在设置面板里、首屏根本看不到。'
+            + '开启后：列表头像懒加载 + 换成 256px WebP（单张约 7 KB）。原图、导出、聊天里的大头像都不受影响。'
+            + '手机默认开、电脑默认关（电脑上带宽不紧张，原图更清楚）。',
+        probePath: '/api/plugins/tavern-tools/status',
+        interpret: (body) => (body && body.ok !== false
+            ? { state: 'ready', detail: AvatarOptimize.enabled() ? '已开启：列表头像懒加载 + 缩图' : '已关闭：头像用原图' }
+            : { state: 'bad' }),
+        renderPanel: (feature) => `
+                            <div class="stmd-beta-line" id="stmd_avataropt_line"></div>
+                            <label class="checkbox_label"><input type="checkbox" id="stmd_avataropt_toggle"><span>开启（懒加载 + 256px 缩图）</span></label>
+                            <div class="stmd-beta-line" id="stmd_avataropt_note"></div>`,
+        bindPanel: (feature, module, panel) => {
+            const toggle = panel.querySelector('#stmd_avataropt_toggle');
+            const note = panel.querySelector('#stmd_avataropt_note');
+            const line = panel.querySelector('#stmd_avataropt_line');
+            const sync = () => {
+                const follow = AvatarOptimize.hasChoice() ? '' : '（当前跟随设备默认）';
+                if (toggle) toggle.checked = AvatarOptimize.enabled();
+                if (line) line.textContent = AvatarOptimize.enabled() ? '状态：已开启' : '状态：已关闭';
+                if (note) {
+                    note.textContent = (toggle?.checked
+                        ? '列表头像懒加载 + 256px WebP；首次打开人设列表时才下载'
+                        : '头像用原图：更清晰、更费流量') + follow;
+                }
+            };
+            if (toggle) {
+                toggle.addEventListener('change', () => {
+                    // 手动改过就记住用户的选择，不再跟随设备默认
+                    AvatarOptimize.setEnabled(toggle.checked);
+                    AvatarOptimize.refresh();
+                    sync();
+                });
+            }
+            sync();
+        },
+        needsBackend: 'tavern-tools',
     },
     {
         id: 'bgShrink',
@@ -350,6 +394,45 @@ export const BETA_FEATURES = [
         bindPanel: (feature, module, panel) => bindPatchesPanel(feature, module, panel),
         needsBackend: 'tavern-tools',
     },
+    {
+        // 保存设置压缩：从「卡顿面板」里搬出来，放到启动加速补丁下面。
+        id: 'saveGzip',
+        page: 'perf',
+        title: '保存设置压缩',
+        note: '保存设置是整包上传（实测一次 ~3.5 MB，跨境链路上 4~30 秒）。开启后先 gzip 再传（约 1 MB），失败自动退回明文重发。注意：酒馆 1.19.1 自己也会压缩保存请求，这个开关主要是给老版本用的。',
+        probePath: '/api/plugins/tavern-tools/status',
+        interpret: (body) => (body && body.ok !== false
+            ? { state: 'ready', detail: SaveGzip.enabled() ? '已开启：先压缩再上传' : '已关闭：整包明文上传' }
+            : { state: 'bad' }),
+        renderPanel: () => `
+                            <div class="stmd-beta-line" id="stmd_savegzip_line"></div>
+                            <label class="checkbox_label"><input type="checkbox" id="stmd_savegzip_toggle"><span>开启（gzip 上传）</span></label>
+                            <div class="stmd-beta-line" id="stmd_savegzip_note"></div>`,
+        bindPanel: (feature, module, panel) => {
+            const toggle = panel.querySelector('#stmd_savegzip_toggle');
+            const note = panel.querySelector('#stmd_savegzip_note');
+            const line = panel.querySelector('#stmd_savegzip_line');
+            const sync = () => {
+                if (toggle) toggle.checked = SaveGzip.enabled();
+                if (line) line.textContent = SaveGzip.enabled() ? '状态：已开启' : '状态：已关闭';
+                if (note) {
+                    note.textContent = toggle?.checked
+                        ? '开启中：保存设置先压缩再上传（服务端不认会自动退回明文）'
+                        : '已关闭：每次保存都是整包明文上传';
+                }
+            };
+            if (toggle) {
+                toggle.addEventListener('change', () => {
+                    SaveGzip.setEnabled(toggle.checked);
+                    sync();
+                });
+            }
+            sync();
+        },
+        needsBackend: 'tavern-tools',
+    },
 ];
+
+
 
 
