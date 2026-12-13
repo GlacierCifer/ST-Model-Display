@@ -2265,12 +2265,6 @@ body[data-theme="dark"] .stmd-beta-warn {
     min-height: 0;
 }
 
-/* 折叠时也收起移动 / 复制 / 删除；展开后原样出现 */
-#WorldInfo.stmd-wi-compact .world_entry:not(.stmd-wi-open) .move_entry_button,
-#WorldInfo.stmd-wi-compact .world_entry:not(.stmd-wi-open) .duplicate_entry_button,
-#WorldInfo.stmd-wi-compact .world_entry:not(.stmd-wi-open) .delete_entry_button {
-    display: none !important;
-}
 
 #WorldInfo .stmd-wi-item:focus-visible,
 #WorldInfo .stmd-wi-add:focus-visible,
@@ -3494,6 +3488,7 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     opacity: 0.5;
     font-size: 10px;
 }
+
 
 
 

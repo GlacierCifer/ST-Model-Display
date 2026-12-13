@@ -481,23 +481,15 @@ export const WorldInfoUI = {
         const header = entry.querySelector('.inline-drawer-header');
         if (!header) return;
 
-        const controls = header.querySelector('.WIEnteryHeaderControls');
-        const actions = [...header.querySelectorAll(':scope > .move_entry_button, :scope > .duplicate_entry_button, :scope > .delete_entry_button')];
-
-        let actionsWrap = content.querySelector(':scope > .stmd-wi-header-actions-body');
-        if (actions.length) {
-            if (!actionsWrap) {
-                actionsWrap = document.createElement('div');
-                actionsWrap.className = 'stmd-wi-header-actions-body';
-                content.prepend(actionsWrap);
-            }
-            for (const action of actions) {
-                if (action.parentElement === actionsWrap) continue;
-                MOVED_HOMES.set(action, { parent: action.parentElement, next: action.nextSibling });
-                actionsWrap.append(action);
-            }
+        // 移动/复制/删除保留在头部，所有条目一致显示；
+        // 上一版曾把它们移到正文顶部，这里顺手搬回头部。
+        const actionsWrap = content.querySelector(':scope > .stmd-wi-header-actions-body');
+        if (actionsWrap) {
+            for (const action of [...actionsWrap.children]) header.append(action);
+            actionsWrap.remove();
         }
 
+        const controls = header.querySelector('.WIEnteryHeaderControls');
         if (controls) {
             if (controls.parentElement !== content) {
                 MOVED_HOMES.set(controls, { parent: controls.parentElement, next: controls.nextSibling });
@@ -530,4 +522,5 @@ export const WorldInfoUI = {
         content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node));
     },
 };
+
 

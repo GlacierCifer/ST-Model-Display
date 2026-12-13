@@ -321,6 +321,7 @@ export const WorldInfoFold = {
         this.closePanel();
         const popup = document.getElementById('world_popup');
         if (!popup) return;
+        const host = document.getElementById('WorldInfo') || popup;
 
         const panel = document.createElement('div');
         panel.className = PANEL_CLASS;
@@ -347,7 +348,7 @@ export const WorldInfoFold = {
                 <button type="button" class="menu_button" data-fold-action="none">全不选</button>
                 <button type="button" class="menu_button" data-fold-action="close">关闭</button>
             </div>`;
-        popup.append(panel);
+        host.append(panel);
         this._state.panel = panel;
         this.positionAt(panel, anchor, anchorRect);
 
@@ -426,6 +427,7 @@ export const WorldInfoFold = {
         }
     },
 };
+
 
 
 
