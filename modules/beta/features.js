@@ -662,8 +662,19 @@ export const BETA_FEATURES = [
         isEnabled: () => Boolean(globalThis.__stmdRegexDrag?.isEnabled()),
         onToggle: (enabled) => globalThis.__stmdRegexDrag?.setEnabled(enabled),
     },
+    {
+        id: 'chatLongRender',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '聊天：长对话离屏跳过',
+        benefit: '楼层很多时，屏幕外的旧消息跳过绘制，打开和滚动更轻',
+        note: '只在聊天稳定后应用一次 content-visibility（不加 contain），最近 8 楼保持正常；'
+            + '不改消息内容/顺序。检测到柏宝箱同类优化时自动让位，关掉立即恢复。',
+        isEnabled: () => Boolean(globalThis.__stmdLongChat?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdLongChat?.setEnabled(enabled),
+    },
 ];
-
 
 
 
