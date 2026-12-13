@@ -125,7 +125,8 @@ async function askOne(endpoint) {
         if (!body || typeof body.version !== 'string') return { kind: 'error' };
         return { kind: 'ok', version: body.version, caps: body.capabilities || {}, via: endpoint.path };
     } catch {
-        return { kind: 'error' };
+        // 网络层错误（断网 / 超时 / abort）：和「这条路由 404」不是一回事
+        return { kind: 'error', network: true };
     } finally {
         clearTimeout(timer);
     }
@@ -137,7 +138,11 @@ async function askRound() {
     for (const endpoint of ENDPOINTS) {
         const outcome = await askOne(endpoint);
         if (outcome.kind === 'ok') return outcome;
-        if (outcome.kind === 'error') sawError = true;
+        if (outcome.kind === 'error') {
+            sawError = true;
+            // 网络层错误：后面的端点必然也是同一个结果，再挨个等超时只会让首屏多等十几秒
+            if (outcome.network) break;
+        }
     }
     return { kind: sawError ? 'error' : 'missing' };
 }

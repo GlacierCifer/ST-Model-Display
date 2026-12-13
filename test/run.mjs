@@ -918,6 +918,55 @@ test('后端发现：网络错 = 暂时不可用，但要 15 分钟后才重试�
     });
 });
 
+test('后端发现：网络错不再依次试完所有端点（弱网别干等）', async () => {
+    let calls = 0;
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => { calls += 1; throw new Error('offline'); },
+    }, async () => {
+        const state = await Backend.discover({ retries: 0 });
+        assert.equal(state.result, 'error');
+        assert.equal(calls, 1, '第一个端点网络错就停，不要每个端点各等一次超时');
+    });
+});
+
+test('探测：能力接口返回 JSON 404 不能把整个后端标成不存在', async () => {
+    const documentStub = { querySelector: () => null, getElementById: () => null };
+    await withGlobals({ localStorage: fakeStorage(), document: documentStub }, async () => {
+        Backend.setMode('installed');
+        const saved = BetaModule.fetchJson;
+        BetaModule._env = { viaProxy: true };
+        BetaModule.fetchJson = async () => ({ status: 404, body: { ok: false, reason: 'no-backup-dir' } });
+        try {
+            await BetaModule.probe({ id: 'backupPrune', title: '备份', probePath: '/backups/status' });
+            assert.equal(Backend.knownAbsent(), false, '只是这个能力不可用，不是没装后端');
+        } finally {
+            BetaModule.fetchJson = saved;
+            BetaModule._env = null;
+        }
+    });
+});
+
+test('探测：记版本时不能清掉已发现的能力表', async () => {
+    const documentStub = { querySelector: () => null, getElementById: () => null };
+    await withGlobals({ localStorage: fakeStorage(), document: documentStub }, async () => {
+        Backend.setMode('installed');
+        Backend.note('0.8.18', { settingsCache: { available: false } });
+        assert.equal(Backend.cap('settingsCache'), false);
+        const saved = BetaModule.fetchJson;
+        BetaModule._env = { viaProxy: true };
+        BetaModule.fetchJson = async () => ({ status: 200, body: { ok: true, version: '0.8.19' } });
+        try {
+            await BetaModule.probe({ id: 'probeOnly', title: 'x', probePath: '/health' });
+            assert.equal(Backend.version(), '0.8.19');
+            assert.equal(Backend.cap('settingsCache'), false, 'caps 不能被清空成「全都可用」');
+        } finally {
+            BetaModule.fetchJson = saved;
+            BetaModule._env = null;
+        }
+    });
+});
+
 test('后端发现：便宜端点 404 时自动换下一个（/env → /health）', async () => {
     const seen = [];
     await withGlobals({

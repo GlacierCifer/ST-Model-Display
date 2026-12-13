@@ -60,6 +60,8 @@ export const BetaModule = {
     _probed: false,
     /** 运行环境：{ viaProxy }；null = 还没探测 */
     _env: null,
+    _envPromise: null,
+    _lastProbeAt: 0,
 
     getSettings() {
         const ext = this.deps.extensionSettings;
@@ -415,7 +417,7 @@ ${rows}
                                 return;
                             }
                         }
-                        await this.probe(feature);
+                        // runAction 里 refresh:true 已经探过；这里不再重复打一轮
                     }
                 });
     },
@@ -509,21 +511,28 @@ ${rows}
             this._visBound = true;
             document.addEventListener('visibilitychange', () => {
                 if (document.visibilityState === 'visible') {
-                    // 切回前台：重试预算清零，重新探一轮（否则后台耗尽的次数会让它一直显示连不上）
+                    // 切回前台：重试预算清零，重新探一轮（否则后台耗尽的次数会让它一直显示连不上）。
+                    // 但已经探到「可用」的话 2 分钟内不重复（手机来回切 App 会变成请求风暴）。
                     this._retry = 0;
-                    void this.probeAll();
+                    void this.probeAll({ throttled: true });
                 }
             });
         }
     },
 
-    async probeAll({ force = false } = {}) {
+    async probeAll({ force = false, throttled = false } = {}) {
         // 页面在后台时（iOS 会冻结网络请求）探测必然是超时：别白白花掉重试次数，
         // 等回到前台由 visibilitychange 再探。
         if (document.hidden) {
             for (const feature of BETA_FEATURES) this.setState(feature, { state: 'unknown' });
             return;
         }
+        // 切回前台的重复探测：后端已经确认可用就别整轮重打（15 个请求里还有 git fetch）
+        if (throttled && Date.now() - (this._lastProbeAt || 0) < 120000
+            && BETA_FEATURES.some((feature) => this.stateOf(feature.id).state === 'ready')) {
+            return;
+        }
+        this._lastProbeAt = Date.now();
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
         // 用户声明「没装后端」：不探测、不发请求，整组按「未检测到后端」显示
         if (Backend.mode() !== 'installed') {
@@ -584,15 +593,23 @@ ${rows}
         return 'offline';
     },
 
-    /** 只探一次运行环境（反代/直连），失败就按 null 处理（不拦功能）。 */
+    /**
+     * 只探一次运行环境（反代/直连），失败就按 null 处理（不拦功能）。
+     * 15 个功能会并发调到这里：没有 in-flight 去重时首轮会同时打十几个 /env。
+     */
     async ensureEnv() {
         if (this._env !== null) return this._env;
-        try {
-            const result = await this.fetchJson('/api/plugins/tavern-tools/env', { method: 'GET' });
-            if (result.status === 200 && result.body) this._env = result.body;
-        } catch { /* 没后端就保持 null */ }
-        this.renderEnvLine();
-        return this._env;
+        if (!this._envPromise) {
+            this._envPromise = (async () => {
+                try {
+                    const result = await this.fetchJson('/api/plugins/tavern-tools/env', { method: 'GET' });
+                    if (result.status === 200 && result.body) this._env = result.body;
+                } catch { /* 没后端就保持 null */ }
+                this.renderEnvLine();
+                return this._env;
+            })().finally(() => { this._envPromise = null; });
+        }
+        return this._envPromise;
     },
 
     renderEnvLine() {
@@ -626,9 +643,14 @@ ${rows}
             result = { status: 0, body: { error: error?.message || String(error) } };
         }
         // 记住「后端在不在 / 什么版本」：其它模块（SW 注册、卡顿上报、头像缩图）只在这里确认后才发请求。
-        // 404 = 插件路由不存在（没装后端）；网络错/超时不算，避免一次抖动就把后端拉黑 6 小时。
-        if (result.status === 404) Backend.noteAbsent();
-        else if (result.status === 200 && result.body?.version) Backend.note(result.body.version);
+        // 404 = 插件路由不存在（没装后端）；但「能力接口自己返回的 JSON 404」不算——
+        // 例如没有备份目录时 /backups/status 就是 404 + {ok:false}，不能把整个后端拉黑 5 分钟。
+        const capability404 = result.status === 404 && result.body && result.body.ok === false;
+        if (result.status === 404 && !capability404) Backend.noteAbsent();
+        else if (result.status === 200 && result.body?.version) {
+            // 保留已发现的能力表：以前只传版本会把 caps 清空，cap() 门控就形同虚设
+            Backend.note(result.body.version, result.body.capabilities || Backend.state().caps || {});
+        }
         const http = classifyHttp(result.status);
         let classified = result.status === 0
             ? { ...http, detail: '请求超时 / 网络不可达（8 秒）：后端可能慢、或被反代/CDN 拦住' }
@@ -698,7 +720,6 @@ ${rows}
 
     /** 更新一行：标签档位 + 开关可用性 + 已开功能的挂载状态。 */
     setState(feature, state) {
-        const previous = this.stateOf(feature.id);
         this._state[feature.id] = state;
         if (state.body) this._bodies[feature.id] = state.body;
 
@@ -743,8 +764,7 @@ ${rows}
         }
 
         if (!ready) {
-            // 后端不在了：如果原来开着，就地收起来，别让面板停在一个不工作的状态。
-            if (previous.state === 'ready') this.unmount(feature);
+            // 后端不在了：就地收起来，别让面板停在一个不工作的状态。
             this.unmount(feature);
             return;
         }

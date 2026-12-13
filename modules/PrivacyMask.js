@@ -297,6 +297,11 @@ export const PrivacyMaskModule = {
 
     maskText(settings, rules, root = document.body) {
         if (!root || !root.isConnected) return;
+        // 重渲会不断产生新的文本节点；已经离开文档的旧节点不需要再恢复，
+        // 清掉它们，避免长会话里 Map 只涨不降（只在量比较大时顺手扫一遍）
+        if (originalText.size > 200) {
+            for (const [node] of originalText) if (!node.isConnected) originalText.delete(node);
+        }
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
             acceptNode: (node) => {
                 const parent = node.parentElement;
