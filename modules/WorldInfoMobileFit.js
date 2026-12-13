@@ -67,6 +67,45 @@ const STYLE_TEXT = `
         overflow-wrap: anywhere !important;
     }
 
+    /* 柏宝箱的「全局世界书」选择器（不在 ST 原生 DOM 里）也要吃同一套窄屏约束 */
+    #WorldInfo.${CLASS} #wi-holder {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    #WorldInfo.${CLASS} #WIMultiSelector .bai-bai-wi-global-selector-display {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+        overflow-x: hidden !important;
+    }
+
+    #WorldInfo.${CLASS} #WIMultiSelector .bai-bai-wi-global-selector-chip {
+        max-width: 100% !important;
+        min-width: 0 !important;
+    }
+
+    #WorldInfo.${CLASS} #WIMultiSelector .bai-bai-wi-global-selector-chip-label {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: anywhere !important;
+    }
+
+    .bai-bai-wi-global-selector-dropdown {
+        left: 8px !important;
+        right: 8px !important;
+        width: auto !important;
+        max-width: calc(100vw - 16px) !important;
+        box-sizing: border-box !important;
+    }
+
+    .bai-bai-wi-global-selector-dropdown .bai-bai-wi-global-selector-option {
+        white-space: normal !important;
+        overflow-wrap: anywhere !important;
+    }
+
     #WorldInfo.${CLASS} .stmd-wi-chips {
         flex-wrap: wrap !important;
         overflow-x: visible !important;
