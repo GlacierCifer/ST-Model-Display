@@ -12,7 +12,82 @@ import {
  *   interpret  把 200 的响应体翻译成 { state, detail }；只关心「能不能用」和「说一句人话」
  *   actions    面板上的按钮（path/method/label），全部同源、用酒馆的 CSRF 头
  */
+/**
+ * 总开关的两个动作：面板顶部那个开关，和面板里的两个按钮，用的是同一份定义。
+ * 放这里是因为「开」和「关」的文案/确认语要一模一样，避免两处走样。
+ */
+const PATCH_MODE_ON = {
+    label: '开启（物化全部）',
+    path: '/api/plugins/tavern-tools/patches/mode',
+    method: 'POST',
+    body: { mode: 'materialized' },
+    refresh: true,
+    confirm: '开启 = 把「已启用」的补丁写进酒馆源码（磁盘上真改，可一键还原）。\n\n'
+        + '前端部分刷新页面生效；改到 src/** 的需要重启酒馆。\n确定现在开启吗？',
+};
+
+const PATCH_MODE_OFF = {
+    label: '关闭（还原原版）',
+    path: '/api/plugins/tavern-tools/patches/mode',
+    method: 'POST',
+    body: { mode: 'off' },
+    refresh: true,
+    confirm: '关闭 = 用备份把酒馆源码还原成原版（会校验 sha1）。\n\n'
+        + '升级酒馆之前必须先做这一步；做完刷新页面，改到 src/** 的还要重启酒馆。\n确定现在关闭吗？',
+};
+
 export const BETA_FEATURES = [
+    {
+        // 所有后端优化的总闸，固定在顶部：因为「升级酒馆前必须先关掉」，这件事最常被忘。
+        id: 'patchMode',
+        page: 'pinned',
+        title: '补丁总开关（源码物化）',
+        warning: '<b>升级酒馆前必须先关掉这里</b>：先把酒馆源码还原成原版再升级，否则 git pull 会冲突。<br>'
+            + '酒馆升级到最新版之后，会有一段时间用不了这些优化——要在新版上重新适配。'
+            + '多久？看竺笋有没有在偷懒。',
+        note: '开着 = 启用中的补丁已经写进酒馆源码（磁盘上真改）：前端部分刷新页面生效，服务端部分（src/**）要重启酒馆。'
+            + '关掉 = 用备份把文件复制回原版并校验，酒馆就像没装过这些优化。'
+            + '每个补丁的单独开关在「内存优化 / 性能优化」页签里，这里是总闸。',
+        probePath: '/api/plugins/tavern-tools/patches/mode',
+        syncToggleFromBackend: true,
+        actions: [PATCH_MODE_OFF, PATCH_MODE_ON],
+        // 顶部那个勾选框本身就是总闸：勾上 = 物化全部，取消 = 全部还原
+        toggleAction: (enabled) => (enabled ? PATCH_MODE_ON : PATCH_MODE_OFF),
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            const summary = body.summary || {};
+            if (summary.unmanaged) {
+                return { state: 'bad', detail: `${summary.unmanaged} 个文件被改过但找不到备份：先手工还原再动开关`, body };
+            }
+            if (summary.modified) {
+                return { state: 'bad', detail: `${summary.modified} 个文件被外部改过（可能升级过酒馆）：要人工确认`, body };
+            }
+            if (body.mode === 'materialized') {
+                return {
+                    state: 'ready',
+                    detail: `已开启：${summary.patched || 0} 个文件已物化（酒馆 ${body.stVersion || '?'}）`,
+                    body,
+                };
+            }
+            return { state: 'ready', detail: `已关闭：全部原版（酒馆 ${body.stVersion || '?'}）`, body };
+        },
+        formatResult: (body) => {
+            if (!body) return '';
+            if (body.ok === false) {
+                if (body.reason === 'version-gate') return `没动：酒馆版本不在已审计区间（${(body.unsupported || []).join('、')}）`;
+                if (body.reason === 'requires-disabled') return `没动：前置补丁没开（${(body.blocked || []).map((item) => item.id).join('、')}）`;
+                if (body.reason === 'st-version-unknown') return '没动：读不到酒馆版本，检查后端路径';
+                if (body.reason === 'unmanaged-files') return `有 ${(body.unmanaged || []).length} 个文件找不到备份，需要手工还原`;
+                const first = (body.errors || [])[0];
+                return `没动：${first?.reason || body.reason || '未知原因'}${first?.target ? `（${first.target}）` : ''}`;
+            }
+            const list = (body.mode === 'off' ? body.restored : body.changed) || [];
+            const verb = body.mode === 'off' ? '已还原' : '已物化';
+            const names = list.slice(0, 2).join('、');
+            return `${verb} ${list.length} 个文件${names ? `（${names}${list.length > 2 ? ' 等' : ''}）` : ''} · 刷新页面生效，改到 src/** 要重启酒馆`;
+        },
+        needsBackend: 'tavern-tools',
+    },
     {
         id: 'dedupe',
         page: 'memory',

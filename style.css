@@ -1379,6 +1379,26 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     line-height: 1.55;
 }
 
+/* 总开关的常驻提醒：不折叠、不点开也看得见。
+   为什么不用 .stmd-beta-note：那个要点问号才展开，用户升级前想不到点。 */
+.stmd-beta-warn {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    font-size: 0.8em;
+    line-height: 1.6;
+    color: #b4641a;
+    background: color-mix(in srgb, #b4641a 10%, transparent);
+    border: 1px solid color-mix(in srgb, #b4641a 35%, transparent);
+}
+
+body[data-theme="dark"] .stmd-beta-warn {
+    color: #f0b26b;
+    background: color-mix(in srgb, #f0b26b 12%, transparent);
+    border-color: color-mix(in srgb, #f0b26b 32%, transparent);
+}
+
 .stmd-beta-panel {
     grid-column: 1 / -1;
     margin-top: 4px;

@@ -120,6 +120,7 @@ ${pinnedRows}
                                             title="查看说明" aria-label="查看说明">?</button>
                                         <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
                                     </div>
+                                    ${feature.warning ? `<div class="stmd-beta-warn">${feature.warning}</div>` : ''}
                                     <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
                                     <div class="stmd-beta-panel" id="stmd_beta_${feature.id}_panel" style="display: none;"></div>
                                 </div>`;
@@ -287,7 +288,7 @@ ${rows}
 
         for (const feature of BETA_FEATURES) {
             document.getElementById(`stmd_beta_${feature.id}_toggle`)
-                ?.addEventListener('change', (event) => {
+                ?.addEventListener('change', async (event) => {
                     const enabled = Boolean(event.target.checked);
                     const store = this.getSettings();
                     if (!store[feature.id]) return;
@@ -295,6 +296,11 @@ ${rows}
                     this.saveSettings();
                     if (enabled) this.mount(feature);
                     else this.unmount(feature);
+                    // 开关直接驱动后端的功能（比如补丁总开关）：点开关就执行，执行完再按服务端实际状态回正
+                    if (typeof feature.toggleAction === 'function') {
+                        await this.runAction(feature, feature.toggleAction(enabled));
+                        await this.probe(feature);
+                    }
                 });
         }
 
@@ -373,6 +379,11 @@ ${rows}
         }
         debug(`探测 ${feature.id}:`, classified.state);
         this.setState(feature, classified);
+        // 有些开关的状态由后端说了算（补丁总开关）：刷新页面/换设备后以服务端为准，别信 localStorage
+        if (feature.syncToggleFromBackend && classified.body) {
+            const toggle = document.getElementById(`stmd_beta_${feature.id}_toggle`);
+            if (toggle) toggle.checked = classified.body.mode === 'materialized';
+        }
     },
 
     /**
