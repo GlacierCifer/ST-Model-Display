@@ -21,6 +21,7 @@
  * 兜底：缓存没命中、响应非 2xx、任何异常 → 一律走原始请求。
  */
 import { isLocalPage } from './shared/net.js';
+import { Backend } from './Backend.js';
 
 const GET_RE = /\/api\/settings\/get(\?|$)/;
 const SAVE_RE = /\/api\/settings\/save(\?|$)/;
@@ -54,7 +55,12 @@ function bodyOf(init) {
  *   startupHoldMs：页面加载后这段时间内的保存先「压住」，到点只发最后一份（冷启动实测会连发 5 份
  *   内容完全相同的 3.5 MB 快照，等于白传 4 份；压住后只发 1 份）。测试默认 0 = 不压。
  */
-export function reuseFetch(original, { startupHoldMs = 0, now = () => performance.now(), timer = realTimer } = {}) {
+export function reuseFetch(original, {
+    startupHoldMs = 0,
+    now = () => performance.now(),
+    timer = realTimer,
+    canDefer = () => true,
+} = {}) {
     let cache = null; // { key, status, statusText, headers, text, at }
     let shared = null; // { key, promise }：同 key 的并发调用等这一个
     let lastSavedBody = null;
@@ -157,6 +163,10 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
 
             if (SAVE_RE.test(url)) {
                 if (localHost) return original(input, init);
+                // 没有后端时不要 defer：页面上已经回了 {"ok":true,"deferred":true}，
+                // 一旦延迟队列没发出去（用户马上关页/刷新），就只剩「设置没保存」的体感。
+                // 纯前端用户保存必须直连 ST 的保存接口。
+                if (!canDefer()) return original(input, init);
                 stats.seen += 1;
                 // 酒馆 1.19.1 自己会先把 body gzip 成 Blob（compressRequest），所以这里不能只看字符串：
                 // 冷启动那几十秒里各扩展激活会挨个整包保存，每次都只是「当前设置的快照」，
@@ -232,10 +242,12 @@ export const SettingsCache = {
         const original = globalThis.fetch.bind(globalThis);
         // 冷启动 25 秒内的保存先压住：实测一次冷启动会连发 5 份 3.5 MB 的设置快照（后一份覆盖前一份）
         const holdMs = Number(globalThis.localStorage?.getItem('stmd.savesync.holdMs') ?? 25000);
-        globalThis.fetch = reuseFetch(original, { startupHoldMs: Number.isFinite(holdMs) ? holdMs : 25000 });
+        globalThis.fetch = reuseFetch(original, {
+            startupHoldMs: Number.isFinite(holdMs) ? holdMs : 25000,
+            canDefer: () => Backend.mode() === 'installed' && Backend.available(),
+        });
     },
 };
-
 
 
 
