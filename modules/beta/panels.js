@@ -79,7 +79,7 @@ ${actions}
         : '';
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">
-                                <summary id="stmd_patch_summary">逐项开关（${enabledItems}/${totalItems} 已启用）</summary>
+                                <summary id="stmd_patch_summary_${feature.id}">逐项开关（${enabledItems}/${totalItems} 已启用）</summary>
                                 ${rows}
                                 ${childRows}
                             </details>`;

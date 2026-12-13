@@ -324,7 +324,7 @@ ${rows}
 
     /** 重新计算并刷新「逐项开关（x/15 已启用）」：不可用的子项不算启用。 */
     updateFoldSummary(parentId) {
-        const el = document.getElementById('stmd_patch_summary');
+        const el = document.getElementById(`stmd_patch_summary_${parentId}`);
         if (!el) return;
         const patches = this.stateOf(parentId).body?.patches || [];
         const applied = patches.filter((item) => item.status === 'applied').length;
