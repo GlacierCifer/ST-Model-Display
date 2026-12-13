@@ -581,7 +581,31 @@ export const BETA_FEATURES = [
         isEnabled: () => Boolean(globalThis.__stmdWorldInfoGroups?.isEnabled()),
         onToggle: (enabled) => globalThis.__stmdWorldInfoGroups?.setEnabled(enabled),
     },
+    {
+        id: 'presetGroups',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：分组开关',
+        benefit: '提示词列表可折叠分组；组开关只让这一组不参与生成，不动每条自己的开关',
+        note: '在提示词列表里拖条目到组头下面归组；分组存在扩展设置（按预设名分），不写进预设文件。'
+            + '组开关只过滤生成，不改 prompt_order。',
+        isEnabled: () => Boolean(globalThis.__stmdPresetGroups?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdPresetGroups?.setEnabled(enabled),
+    },
+    {
+        id: 'presetCollapse',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：界面折叠',
+        benefit: '采样 / 上下文 / Logit 收进「预设设置」，提示词列表保持展开',
+        note: '只搬设置块、不删事件；关掉开关按原位放回。',
+        isEnabled: () => Boolean(globalThis.__stmdPresetCollapse?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdPresetCollapse?.setEnabled(enabled),
+    },
 ];
+
 
 
 

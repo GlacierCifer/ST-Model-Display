@@ -25,6 +25,8 @@ import { WorldInfoUI } from './modules/WorldInfoUI.js';
 import { WorldInfoDrag } from './modules/WorldInfoDrag.js';
 import { WorldInfoToolbar } from './modules/WorldInfoToolbar.js';
 import { WorldInfoGroups } from './modules/WorldInfoGroups.js';
+import { PresetGroups } from './modules/PresetGroups.js';
+import { PresetCollapse } from './modules/PresetCollapse.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -178,6 +180,8 @@ function runIncidentInits() {
     runModule('世界书拖拽', () => WorldInfoDrag.init());
     runModule('世界书工具栏', () => WorldInfoToolbar.init());
     runModule('世界书分组', () => WorldInfoGroups.init());
+    runModule('预设分组', () => PresetGroups.init());
+    runModule('预设折叠', () => PresetCollapse.init());
     // 头像优化要后端缩图接口：启动时不接管，等 FeatureHost 查到后端再挂（见上）
     runModule('全局字体', () => GlobalFontModule.init());
     runModule('标语注入', () => SloganInjectionModule.init());
@@ -915,6 +919,7 @@ $(document).ready(() => {
     };
     requestAnimationFrame(tick);
 });
+
 
 
 

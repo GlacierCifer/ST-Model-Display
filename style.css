@@ -2665,3 +2665,272 @@ body[data-theme="dark"] .stmd-beta-warn {
     opacity: 0.5;
 }
 
+
+/* ============================================================
+   显示优化 · 预设分组 / 预设界面折叠
+   ============================================================ */
+
+#completion_prompt_manager .stmd-pm-new-group {
+    margin-left: auto;
+    padding: 1px 7px;
+    font-size: 0.78em;
+    opacity: 0.82;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+#completion_prompt_manager .stmd-pm-new-group:hover {
+    opacity: 1;
+}
+
+#completion_prompt_manager_list > li.stmd-pm-group-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 5px 0 2px;
+    padding: 5px 6px;
+    border-top: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.10));
+    background: rgba(127, 160, 145, 0.08);
+    color: var(--SmartThemeBodyColor, #ddd);
+    font-size: 0.86em;
+    list-style: none;
+}
+
+#completion_prompt_manager_list > li.stmd-pm-group-head.off {
+    opacity: 0.62;
+}
+
+.stmd-pm-group-chevron {
+    flex: 0 0 auto;
+    width: 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: transform 0.15s;
+    transform: rotate(0deg);
+    opacity: 0.7;
+}
+
+.stmd-pm-group-head.collapsed .stmd-pm-group-chevron {
+    transform: rotate(-90deg);
+}
+
+.stmd-pm-group-dot {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    opacity: 0.9;
+}
+
+.stmd-pm-group-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: text;
+    font-weight: 600;
+}
+
+.stmd-pm-group-name:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.stmd-pm-group-count,
+.stmd-pm-group-tokens {
+    flex: 0 0 auto;
+    opacity: 0.55;
+    font-size: 0.92em;
+    font-variant-numeric: tabular-nums;
+}
+
+.stmd-pm-group-actions {
+    flex: 0 0 auto;
+    display: inline-flex;
+    gap: 2px;
+    margin-left: auto;
+}
+
+.stmd-pm-group-power,
+.stmd-pm-group-del {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0.72;
+    font-size: 0.95em;
+}
+
+.stmd-pm-group-power:hover,
+.stmd-pm-group-del:hover {
+    background: rgba(127, 160, 145, 0.18);
+    opacity: 1;
+}
+
+.stmd-pm-group-head.collapsed .stmd-pm-group-count,
+.stmd-pm-group-head.collapsed .stmd-pm-group-tokens {
+    display: none;
+}
+
+#completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-hidden {
+    display: none !important;
+}
+
+#completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-group-disabled {
+    opacity: 0.45;
+}
+
+/* 预设设置折叠 */
+details.stmd-preset-fold {
+    margin: 6px 0 10px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+    border-radius: 8px;
+    background: rgba(127, 160, 145, 0.05);
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+details.stmd-preset-fold > summary {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 7px 9px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+details.stmd-preset-fold > summary::-webkit-details-marker {
+    display: none;
+}
+
+details.stmd-preset-fold > summary::before {
+    content: "▸";
+    flex: 0 0 auto;
+    font-size: 0.8em;
+    opacity: 0.7;
+    transition: transform 0.15s;
+}
+
+details.stmd-preset-fold[open] > summary::before {
+    transform: rotate(90deg);
+}
+
+.stmd-preset-fold-title {
+    font-weight: 600;
+    font-size: 0.95em;
+}
+
+details.stmd-preset-fold > summary small {
+    opacity: 0.55;
+    font-size: 0.8em;
+}
+
+.stmd-preset-fold-hint {
+    margin-left: auto;
+    opacity: 0.45;
+    font-size: 0.78em;
+}
+
+details.stmd-preset-fold > .stmd-preset-fold-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 2px 9px 9px;
+}
+
+details.stmd-preset-fold > .stmd-preset-fold-body > * {
+    min-width: 0;
+}
+
+/* 预设分组：行首圆点 + 分组菜单 */
+#completion_prompt_manager .stmd-pm-row-group {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 9px;
+    height: 9px;
+    margin-right: 4px;
+    border: 1px dashed rgba(150, 170, 160, 0.55);
+    border-radius: 50%;
+    background: var(--stmd-pm-group-color, transparent);
+    vertical-align: middle;
+    opacity: 0.55;
+    cursor: pointer;
+}
+
+#completion_prompt_manager .stmd-pm-row-group.has {
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.22);
+    opacity: 1;
+}
+
+#completion_prompt_manager .stmd-pm-row-group:hover {
+    opacity: 1;
+    transform: scale(1.18);
+}
+
+.stmd-pm-group-menu {
+    position: fixed;
+    z-index: 30002;
+    min-width: 200px;
+    max-width: min(280px, 92vw);
+    padding: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 8px;
+    background: rgba(24, 26, 28, 0.98);
+    color: #eaeaea;
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.45);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.stmd-pm-group-menu.stmd-wi-light {
+    border-color: rgba(0, 0, 0, 0.14);
+    background: rgba(252, 252, 250, 0.99);
+    color: #202020;
+}
+
+.stmd-pm-group-option {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    margin: 0;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.stmd-pm-group-option:hover,
+.stmd-pm-group-option.on {
+    background: rgba(127, 160, 145, 0.16);
+}
+
+.stmd-pm-group-new-plus {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 8px;
+    opacity: 0.65;
+}
+
+#completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-member {
+    background: rgba(127, 160, 145, 0.07);
+    box-shadow: inset 2px 0 0 var(--stmd-pm-group-color, transparent);
+}
+
+#completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-member.stmd-pm-group-disabled {
+    opacity: 0.45;
+}
