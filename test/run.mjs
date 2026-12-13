@@ -526,6 +526,12 @@ test('测试中的页签：后端更新固定顶部，启动加速补丁在性�
         assert.equal(typeof feature.isEnabled, 'function', id + ' 应该由模块状态决定开关');
         assert.equal(typeof feature.onToggle, 'function', id + ' 应该直接驱动模块，不再套一层面板');
         assert.equal(feature.renderPanel, undefined, id + ' 不该再渲染一个带重复勾选框的面板');
+        assert.equal(feature.directToggle, true, id + ' 是行开关，不该挂空面板');
+    }
+    // 保存压缩 / 设置复用收进「启动加速补丁」的逐项折叠
+    for (const id of ['saveGzip', 'settingsPersist']) {
+        const feature = BETA_FEATURES.find((item) => item.id === id);
+        assert.equal(feature.inFold, 'perfPatches', id + ' 应该收进逐项开关折叠');
     }
     const ios = BETA_FEATURES.find((feature) => feature.id === 'iosPatches');
     const perf = BETA_FEATURES.find((feature) => feature.id === 'perfPatches');

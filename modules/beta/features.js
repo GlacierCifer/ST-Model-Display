@@ -183,6 +183,7 @@ export const BETA_FEATURES = [
         // 用户（人设）头像优化：原来挂在性能页的卡顿面板里，和「角色卡头像优化」是一类，搬到这里。
         id: 'avatarOptimize',
         backend: true,
+        directToggle: true,
         page: 'memory',
         title: '人设头像优化',
         note: '人设列表里的头像是 512×768 的原图 PNG（实测 16 张共 9 MB），而这个列表在设置面板里、首屏根本看不到。'
@@ -409,6 +410,8 @@ export const BETA_FEATURES = [
         // 保存设置压缩：只保留这一个开关（不再在里面套一个重复的勾选框）。
         id: 'saveGzip',
         backend: true,
+        directToggle: true,
+        inFold: 'perfPatches',
         page: 'perf',
         title: '保存设置压缩',
         note: '保存设置是整包上传。开启后先 gzip 再传（约 1 MB），失败自动退回明文；本机/内网地址不压缩。'
@@ -425,6 +428,8 @@ export const BETA_FEATURES = [
         // 设置跨会话复用：同样只保留这一个开关（原来是页面上单独一张卡片，已收进逐项开关）。
         id: 'settingsPersist',
         backend: true,
+        directToggle: true,
+        inFold: 'perfPatches',
         page: 'perf',
         title: '设置跨会话复用',
         note: '酒馆每次冷启动都整包拉一次设置（线上 gzip 后约 0.92 MB）。开启后由 Service Worker 先核对内容指纹，'

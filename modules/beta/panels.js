@@ -65,6 +65,11 @@ ${actions}
     const applied = patches.filter((item) => item.status === 'applied').length;
     const allOn = patches.length > 0 && applied === patches.length;
     const noneOn = applied === 0;
+    // 「保存设置压缩」「设置跨会话复用」也收进同一个折叠：外面不再单独占行
+    const children = typeof module.foldChildren === 'function' ? module.foldChildren(feature.id) : [];
+    const childRows = children.length
+        ? `<div class="stmd-beta-line stmd-fold-divider">其余后端优化</div>${children.map((child) => module.featureRowHtml(child)).join('')}`
+        : '';
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <label class="checkbox_label">
                                 <input type="checkbox" id="stmd_patch_master"${allOn ? ' checked' : ''}>
@@ -72,8 +77,9 @@ ${actions}
                             </label>
                             <div class="stmd-beta-line" id="stmd_patch_master_note">${allOn ? '全部已启用' : noneOn ? '全部已关闭' : `部分启用（${applied}/${patches.length}）`}</div>
                             <details class="stmd-patch-details">
-                                <summary>逐项开关（${applied}/${patches.length} 已启用）</summary>
+                                <summary>逐项开关（补丁 ${applied}/${patches.length} 已启用）</summary>
                                 ${rows}
+                                ${childRows}
                             </details>`;
 }
 

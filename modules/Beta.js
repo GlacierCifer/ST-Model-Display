@@ -173,7 +173,7 @@ ${pinnedRows}
         if (page === 'perf') {
             // 性能优化页：先看启动测速，下面是启动加速补丁（按需应用/还原）
             const perfRows = BETA_FEATURES
-                .filter((feature) => feature.page === 'perf')
+                .filter((feature) => feature.page === 'perf' && !feature.inFold)
                 .map((feature) => this.featureRowHtml(feature))
                 .join('');
             return `
@@ -299,6 +299,68 @@ ${rows}
         if (valid === 'memory' && group.classList.contains('open')) this.ensureProbed();
     },
 
+    /** 折叠里的子项（父功能的 id → 子功能列表）。 */
+    foldChildren(parentId) {
+        return BETA_FEATURES.filter((feature) => feature.inFold === parentId);
+    },
+
+    /** 刚挂载的面板里如果有折叠子项：同步状态、绑开关和问号。 */
+    syncFoldChildren(feature, panel) {
+        for (const child of this.foldChildren(feature.id)) {
+            this.setState(child, this.stateOf(child.id));
+            this.bindFeatureToggle(child);
+            const button = panel.querySelector(`.stmd-beta-helpbtn[data-help="${child.id}"]`);
+            if (button && button.dataset.bound !== '1') {
+                button.dataset.bound = '1';
+                button.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    const note = panel.querySelector(`#stmd_beta_${child.id}_note`);
+                    if (!note) return;
+                    const open = note.style.display !== 'none';
+                    note.style.display = open ? 'none' : '';
+                    button.dataset.open = open ? '' : '1';
+                });
+            }
+        }
+    },
+
+    /** 单条功能开关的绑定（幂等）：初始渲染和后来动态插入的折叠子项共用。 */
+    bindFeatureToggle(feature) {
+        const input = document.getElementById(`stmd_beta_${feature.id}_toggle`);
+        if (!input || input.dataset.bound === '1') return;
+        input.dataset.bound = '1';
+        input.addEventListener('change', async (event) => {
+            const enabled = Boolean(event.target.checked);
+                    if (typeof feature.onToggle === 'function') {
+                        // 只有这一个开关，不再套一层面板
+                        feature.onToggle(enabled);
+                    } else {
+                        const store = this.getSettings();
+                        if (!store[feature.id]) return;
+                        store[feature.id].enabled = enabled;
+                        this.saveSettings();
+                        if (enabled) this.mount(feature);
+                        else this.unmount(feature);
+                    }
+                    // 开关直接驱动后端的功能（比如补丁总开关）：点开关就执行，执行完再按服务端实际状态回正
+                    if (typeof feature.toggleAction === 'function') {
+                        await this.runAction(feature, feature.toggleAction(enabled));
+                        if (feature.id === 'patchMode') {
+                            Backend.setMode(enabled ? 'installed' : 'none');
+                            await FeatureHost.applyFeatures();
+                            this.renderBackendMode();
+                            if (!enabled) {
+                                // 已封存：接口会断开并重启，不能再 probe
+                                this.setState(feature, { state: 'missing', detail: '已还原并封存：酒馆正在重启，稍后刷新页面' });
+                                this.updateGuide();
+                                return;
+                            }
+                        }
+                        await this.probe(feature);
+                    }
+                });
+    },
+
     bindSettingsEvents() {
         const recheck = document.getElementById('stmd_beta_recheck');
         if (recheck) {
@@ -372,40 +434,7 @@ ${rows}
             if (group.classList.contains('open')) this.ensureProbed();
         }
 
-        for (const feature of BETA_FEATURES) {
-            document.getElementById(`stmd_beta_${feature.id}_toggle`)
-                ?.addEventListener('change', async (event) => {
-                    const enabled = Boolean(event.target.checked);
-                    if (typeof feature.onToggle === 'function') {
-                        // 只有这一个开关，不再套一层面板
-                        feature.onToggle(enabled);
-                    } else {
-                        const store = this.getSettings();
-                        if (!store[feature.id]) return;
-                        store[feature.id].enabled = enabled;
-                        this.saveSettings();
-                        if (enabled) this.mount(feature);
-                        else this.unmount(feature);
-                    }
-                    // 开关直接驱动后端的功能（比如补丁总开关）：点开关就执行，执行完再按服务端实际状态回正
-                    if (typeof feature.toggleAction === 'function') {
-                        await this.runAction(feature, feature.toggleAction(enabled));
-                        if (feature.id === 'patchMode') {
-                            Backend.setMode(enabled ? 'installed' : 'none');
-                            await FeatureHost.applyFeatures();
-                            this.renderBackendMode();
-                            if (!enabled) {
-                                // 已封存：接口会断开并重启，不能再 probe
-                                this.setState(feature, { state: 'missing', detail: '已还原并封存：酒馆正在重启，稍后刷新页面' });
-                                this.updateGuide();
-                                return;
-                            }
-                        }
-                        await this.probe(feature);
-                    }
-                });
-        }
-
+        for (const feature of BETA_FEATURES) this.bindFeatureToggle(feature);
         this.bindTabs();
         // 启动测速（性能优化页）：测量在 Boot 内部完成，这里只挂「详情 / 清空记录」。
         BootModule.bind(document.getElementById('stmd_boot_panel'));
@@ -638,7 +667,7 @@ ${rows}
             return;
         }
 
-        if (enabled) {
+        if (enabled && !feature.directToggle) {
             this.mount(feature);
             this.renderDetail(feature, state.detail || '');
         }
@@ -653,6 +682,7 @@ ${rows}
         panel.style.display = '';
         panel.innerHTML = this.panelHtml(feature);
         this.bindPanel(feature);
+        this.syncFoldChildren(feature, panel);
         this.renderDetail(feature, this.stateOf(feature.id).detail || '');
     },
 
