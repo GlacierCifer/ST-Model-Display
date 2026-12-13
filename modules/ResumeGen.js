@@ -6,6 +6,7 @@
  * 代理失败会自动回退到原地址，生成不受影响。
  */
 import { Backend } from './Backend.js';
+import { FeatureHost } from './FeatureHost.js';
 
 const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
 const PENDING_KEY = 'stmd.gen.pending';
@@ -131,37 +132,18 @@ function putIntoInput(text) {
     return true;
 }
 
-export const ResumeGen = {
-    init() {
-        if (installed) return;
-        installed = true;
-        try { window.__stmdResumeGen = true; window.__stmdGenProxyEnabled = enabled(); } catch { /* ignore */ }
-        // 上线探针：服务端日志能确认「页面加载了哪个版本、代理开没开」
-        try {
-            if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?version=' + encodeURIComponent(window.__STMD_VERSION__ || '?')
-                + '&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {});
-        } catch { /* ignore */ }
+let originalFetch = null;
 
-        // 自愈：旧版本绑定丢失导致开关被卡在关闭，这里只修一次
-        try {
-            if (localStorage.getItem(ENABLED_KEY) === '0' && !localStorage.getItem('stmd.genproxy.healed')) {
-                localStorage.setItem(ENABLED_KEY, '1');
-                localStorage.setItem('stmd.genproxy.healed', '1');
-            }
-        } catch { /* ignore */ }
-
-        // 开关被关掉时明确提示一次：否则切后台会静默丢内容
-        if (!enabled()) {
-            try {
-                if (!sessionStorage.getItem('stmd.genproxy.notice')) {
-                    sessionStorage.setItem('stmd.genproxy.notice', '1');
-                    toast('后台生成恢复已关闭：切后台会丢失生成内容', [['开启', () => { localStorage.setItem(ENABLED_KEY, '1'); location.reload(); }]]);
-                }
-            } catch { /* ignore */ }
-        }
-
-        const original = window.fetch.bind(window);
-        window.fetch = async (input, init = {}) => {
+/**
+ * 把生成请求转到插件代理的 fetch 包装。
+ * **只有 FeatureHost 在「有后端 + 用户开启」时才会调用**；没装后端的人永远不会被接管。
+ */
+export function installFetchWrapper() {
+    if (originalFetch) return;
+    try { window.__stmdGenProxyMounted = true; } catch { /* ignore */ }
+    const original = window.fetch.bind(window);
+    originalFetch = original;
+    window.fetch = async (input, init = {}) => {
             const url = typeof input === 'string' ? input : input?.url;
             if (!url || !GEN_RE.test(url)) return original(input, init);
             // 已经确认过没有后端：直接走原地址，不再每次都撞一个 404
@@ -215,7 +197,48 @@ export const ResumeGen = {
                 writePending(null);
                 return original(input, init);
             }
-        };
+    };
+}
+
+/** 摘掉包装，恢复原生 fetch（关功能 / 后端消失时调用）。 */
+export function unmountFetchWrapper() {
+    if (!originalFetch) return;
+    try { window.__stmdGenProxyMounted = false; } catch { /* ignore */ }
+    try { window.fetch = originalFetch; } catch { /* ignore */ }
+    originalFetch = null;
+}
+
+export const ResumeGen = {
+    init() {
+        if (installed) return;
+        installed = true;
+        try { window.__stmdResumeGen = true; window.__stmdGenProxyEnabled = enabled(); } catch { /* ignore */ }
+        // 上线探针：服务端日志能确认「页面加载了哪个版本、代理开没开」
+        try {
+            if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?version=' + encodeURIComponent(window.__STMD_VERSION__ || '?')
+                + '&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {});
+        } catch { /* ignore */ }
+
+        // 自愈：旧版本绑定丢失导致开关被卡在关闭，这里只修一次
+        try {
+            if (localStorage.getItem(ENABLED_KEY) === '0' && !localStorage.getItem('stmd.genproxy.healed')) {
+                localStorage.setItem(ENABLED_KEY, '1');
+                localStorage.setItem('stmd.genproxy.healed', '1');
+            }
+        } catch { /* ignore */ }
+
+        // 开关被关掉时明确提示一次：否则切后台会静默丢内容
+        if (!enabled()) {
+            try {
+                if (!sessionStorage.getItem('stmd.genproxy.notice')) {
+                    sessionStorage.setItem('stmd.genproxy.notice', '1');
+                    toast('后台生成恢复已关闭：切后台会丢失生成内容', [['开启', () => { localStorage.setItem(ENABLED_KEY, '1'); location.reload(); }]]);
+                }
+            } catch { /* ignore */ }
+        }
+
+        // 真正的 fetch 接管交给 FeatureHost：确认有后端、并且用户开着「后台生成恢复」时才挂上。
+        // 没装后端时这里什么都不做 —— 前端照常，生成请求走原生 fetch。
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
@@ -257,6 +280,7 @@ export const ResumeGen = {
      * 前端卡在「生成中」时再点停止会谁也救不回来。捕获结束时 recover() 会自己清理。
      */
     async stopServer() {
+        if (!Backend.available('0.8.2')) return;
         const pending = readPending();
         if (!pending?.id) return;
         try {
@@ -274,6 +298,7 @@ export const ResumeGen = {
      * 连续两次都不是 running 才动手，避免误伤真实生成。
      */
     async watchdog(force = false) {
+        if (!Backend.available('0.8.2')) return;
         try {
             if (!document.body.dataset.generating) return;
             const pending = readPending();
@@ -314,6 +339,8 @@ export const ResumeGen = {
 
     /** 回来时检查：后台那次生成有没有内容。 */
     async recover() {
+        // 没确认有后端就不查：这些接口都不存在，只会白打 404
+        if (!Backend.available('0.8.2')) return;
         // 并发锁：recover 有 5 个入口（init / 切回前台 / 换聊天 / 看门狗 / 自己的 3s 重试），
         // 同一瞬间进来两次会各自读到「还没恢复过」，于是同一条回复被 push 两遍、saveChat 两次。
         if (this._recovering) return;
@@ -460,3 +487,11 @@ export const ResumeGen = {
     },
 };
 
+// 设为可挂载模块：有后端（>=0.8.2）且用户开启「后台生成恢复」时，才挂 fetch 包装。
+FeatureHost.registerFeature({
+    id: 'resumeGen',
+    needs: { minVersion: '0.8.2', cap: 'generation' },
+    isEnabled: () => enabled(),
+    mount: installFetchWrapper,
+    unmount: unmountFetchWrapper,
+});

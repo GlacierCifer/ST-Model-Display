@@ -19,6 +19,7 @@
  * - 关掉开关 = 注销这个 Service Worker + 删缓存，酒馆立刻回到「每次真下载」。
  */
 import { Backend } from './Backend.js';
+import { FeatureHost } from './FeatureHost.js';
 
 const SW_PATH = '/api/plugins/tavern-tools/sw.js';
 const HASH_PATH = '/api/plugins/tavern-tools/settings/hash';
@@ -166,7 +167,8 @@ function setEnabled(on) {
     try {
         localStorage.setItem(ENABLED_KEY, on ? '1' : '0');
     } catch { /* 隐私模式 */ }
-    return on ? ensureRegistered() : removeAll();
+    // 开关只改「用户意愿」，真正挂载/卸载由 FeatureHost 统一决定（没后端就不注册）
+    return FeatureHost.applyFeatures();
 }
 
 async function status() {
@@ -224,7 +226,7 @@ function bind() {
         }
         if (chip) {
             const text = !info.supported ? '不可用'
-                : (!backendOk ? '需要后端'
+                : (!backendOk ? '后端不可用'
                     : (!info.enabled ? '已关闭'
                         : (info.registered ? '已开启' : '注册中…')));
             chip.textContent = text;
@@ -242,9 +244,16 @@ function bind() {
         if (!info.supported) {
             note.textContent = '当前不是安全上下文（需要 https 或 localhost），浏览器不允许注册 Service Worker，这个功能在本页不可用。';
         } else if (!backendOk) {
-            note.textContent = info.backendVersion
-                ? `后端版本过旧（${info.backendVersion}）：这个功能需要 0.8.14 起。更新后端后打开「测试中」点一次「重新检测」即可。`
-                : '需要后端（0.8.14 起）才会启用：装好后打开「测试中」点一次「重新检测」，之后本浏览器会自动记住，不必每次开面板。';
+            const state = Backend.state();
+            if (info.backendVersion) {
+                note.textContent = `后端版本过旧（${info.backendVersion}）：这个功能需要 0.8.14 起。更新后端后刷新一次即可。`;
+            } else if (state.result === 'missing') {
+                note.textContent = '后端不可用（没装，或插件没挂载）。这个功能需要后端 0.8.14 起：装好后打开「测试中」点一次「重新检测」即可（不点的话最多一天后自动发现）。';
+            } else if (state.result === 'error') {
+                note.textContent = '后端暂时不可达（网络或服务没起来）：不影响前端使用，恢复后刷新一次即可。';
+            } else {
+                note.textContent = '还没查过后端：稍等或打开「测试中」点一次「重新检测」。';
+            }
         } else if (!info.enabled) {
             note.textContent = '已关闭：每次启动都会真下载整份设置。';
         } else if (!info.registered) {
@@ -269,3 +278,12 @@ function bind() {
     });
     void sync();
 }
+
+// 有后端（>=0.8.14，提供 /settings/hash 与 /sw.js）且用户开启时，才注册 Service Worker。
+FeatureHost.registerFeature({
+    id: 'settingsPersist',
+    needs: { minVersion: MIN_BACKEND, cap: 'settingsCache' },
+    isEnabled: () => enabled(),
+    mount: () => ensureRegistered(),
+    unmount: () => removeAll(),
+});

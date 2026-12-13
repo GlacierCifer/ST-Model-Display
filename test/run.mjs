@@ -17,6 +17,7 @@ import { reuseFetch } from '../modules/SettingsCache.js';
 import { AvatarOptimize } from '../modules/AvatarOptimize.js';
 import { SettingsPersist } from '../modules/SettingsPersist.js';
 import { Backend } from '../modules/Backend.js';
+import { FeatureHost } from '../modules/FeatureHost.js';
 
 let passed = 0;
 const queue = [];
@@ -580,7 +581,7 @@ const tavernGlobal = { getContext: () => ({ getRequestHeaders: () => ({ 'x-csrf-
 test('停止通知：有 pending 时按 id POST 到插件的 /generation/stop', async () => {
     const calls = [];
     await withGlobals({
-        localStorage: fakeStorage({ 'stmd.gen.pending': JSON.stringify({ id: 'g-1', startedAt: 1 }) }),
+        localStorage: fakeStorage({ 'stmd.gen.pending': JSON.stringify({ id: 'g-1', startedAt: 1 }), 'stmd.backend.v2': JSON.stringify({ version: '0.8.14', caps: {}, checkedAt: 1, absentUntil: 0, result: 'ok' }) }),
         SillyTavern: tavernGlobal,
         fetch: async (url, init) => { calls.push({ url: String(url), init }); return { ok: true, status: 200 }; },
     }, () => ResumeGen.stopServer());
@@ -812,6 +813,110 @@ test('后端记忆：标记不存在后不再可用，探测成功会清掉标�
         assert.equal(Backend.knownAbsent(), false, '面板探测成功要清掉「不存在」标记');
         assert.equal(Backend.available('0.8.14'), true);
     });
+});
+
+test('后端发现：404 = 没有后端，记 7 天不再问', async () => {
+    let calls = 0;
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => { calls += 1; return { ok: false, status: 404, json: async () => ({}) }; },
+    }, async () => {
+        const state = await Backend.discover();
+        assert.equal(state.result, 'missing');
+        assert.equal(Backend.available(), false);
+        assert.equal(Backend.knownAbsent(), true);
+        await Backend.discover();
+        assert.equal(calls, 1, '缓存期内不该再发请求');
+        await Backend.discover({ force: true });
+        assert.equal(calls, 2, 'force 必须真查');
+    });
+});
+
+test('后端发现：200 记下版本与能力，cap 只认「明确不可用」', async () => {
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => ({
+            ok: true, status: 200,
+            json: async () => ({ ok: true, version: '0.8.15', capabilities: { settingsCache: { available: false }, avatar: { available: true } } }),
+        }),
+    }, async () => {
+        const state = await Backend.discover();
+        assert.equal(state.result, 'ok');
+        assert.equal(Backend.version(), '0.8.15');
+        assert.equal(Backend.available('0.8.14'), true);
+        assert.equal(Backend.cap('settingsCache'), false, '明确 available:false 才判死');
+        assert.equal(Backend.cap('avatar'), true);
+        assert.equal(Backend.cap('no-such-cap'), true, '老后端没这个字段时不能误伤');
+    });
+});
+
+test('后端发现：网络错 = 暂时不可用，但要 15 分钟后才重试（不是 7 天）', async () => {
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => { throw new Error('offline'); },
+    }, async () => {
+        const state = await Backend.discover();
+        assert.equal(state.result, 'error');
+        assert.equal(Backend.available(), false);
+        assert.equal(Backend.knownAbsent(), false, '网络抖动不能当成「没装后端」');
+    });
+});
+
+console.log('FeatureHost.js');
+
+test('模块挂载：没后端时前端模块照常，后端模块不接管', async () => {
+    FeatureHost.resetFeatures();
+    const calls = [];
+    FeatureHost.registerFeature({ id: 'front', isEnabled: () => true, mount: () => calls.push('front+'), unmount: () => calls.push('front-') });
+    FeatureHost.registerFeature({
+        id: 'back', needs: { minVersion: '0.8.14', cap: 'settingsCache' }, isEnabled: () => true,
+        mount: () => calls.push('back+'), unmount: () => calls.push('back-'),
+    });
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    }, async () => {
+        await FeatureHost.applyFeatures();
+        assert.deepEqual(calls, ['front+'], '没后端时后端模块一次都不能挂');
+        assert.deepEqual(FeatureHost.mountedIds(), ['front']);
+    });
+});
+
+test('模块挂载：有后端且能力可用时，挂上后端模块', async () => {
+    FeatureHost.resetFeatures();
+    const calls = [];
+    FeatureHost.registerFeature({
+        id: 'back', needs: { minVersion: '0.8.14', cap: 'settingsCache' }, isEnabled: () => true,
+        mount: () => calls.push('back+'), unmount: () => calls.push('back-'),
+    });
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => ({ ok: true, status: 200, json: async () => ({ version: '0.8.15', capabilities: { settingsCache: { available: true } } }) }),
+    }, async () => {
+        await FeatureHost.applyFeatures();
+        assert.deepEqual(calls, ['back+']);
+    });
+});
+
+test('模块挂载：用户关掉 / 能力被后端标为不可用 → 卸载', async () => {
+    FeatureHost.resetFeatures();
+    const calls = [];
+    let on = true;
+    FeatureHost.registerFeature({
+        id: 'back', needs: { minVersion: '0.8.14', cap: 'settingsCache' }, isEnabled: () => on,
+        mount: () => calls.push('+'), unmount: () => calls.push('-'),
+    });
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => ({ ok: true, status: 200, json: async () => ({ version: '0.8.15', capabilities: { settingsCache: { available: true } } }) }),
+    }, async () => {
+        await FeatureHost.applyFeatures();
+        assert.deepEqual(calls, ['+']);
+        on = false;
+        await FeatureHost.applyFeatures();
+        assert.deepEqual(calls, ['+', '-'], '用户关掉要真的摘掉');
+    });
+    FeatureHost.resetFeatures();
 });
 
 console.log('SettingsPersist.js');

@@ -22,6 +22,7 @@ const AVATAR_SRC_RE = /User(?:%20| )Avatars\//;
 // （酒馆的缩略图更小，换成 256px 反而更大）。
 const PERSONA_THUMB_RE = /\/thumbnail\?type=persona\b/;
 import { Backend } from './Backend.js';
+import { FeatureHost } from './FeatureHost.js';
 
 const CONTAINERS = '#user_avatar_block, #persona_management, #persona_management_list, #user_avatar';
 
@@ -143,6 +144,23 @@ export const AvatarOptimize = {
         } catch { /* 没有 MutationObserver 就只在启动时扫一次 */ }
     },
 
+    /** 摘掉：停观察器 + 把缩图换回原图（后端不可用 / 用户关掉时由 FeatureHost 调用）。 */
+    cleanup() {
+        try { observer?.disconnect(); } catch { /* ignore */ }
+        observer = null;
+        if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
+        try {
+            for (const img of document.querySelectorAll('img[data-stmd-thumb="1"]')) {
+                const original = img.dataset.stmdOrigin;
+                img.dataset.stmdThumb = "0";
+                img.dataset.stmdAvatar = "0";
+                img.dataset.stmdTried = "0";
+                if (original) img.setAttribute("src", original);
+            }
+        } catch { /* ignore */ }
+        installed = false;
+    },
+
     /** 开关变化后重新扫一遍（已经换成缩图的会保持缩图，关掉时把原图换回去）。 */
     refresh() {
         try {
@@ -165,3 +183,12 @@ export const AvatarOptimize = {
         } catch { /* ignore */ }
     },
 };
+
+// 有后端（>=0.8.11，提供 /avatar-thumb）且用户开启时才接管图片地址。
+FeatureHost.registerFeature({
+    id: 'avatarOptimize',
+    needs: { minVersion: '0.8.11', cap: 'avatar' },
+    isEnabled: () => AvatarOptimize.enabled(),
+    mount: () => AvatarOptimize.init(),
+    unmount: () => AvatarOptimize.cleanup(),
+});

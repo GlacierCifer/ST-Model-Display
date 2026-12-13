@@ -39,7 +39,7 @@ export const STATE_TEXT = {
     checking: { text: '检测中…', tone: 'idle' },
     ready: { text: '可用', tone: 'ok' },
     missing: { text: '未检测到后端', tone: 'off' },
-    offline: { text: '连不上后端', tone: 'off' },
+    offline: { text: '后端不可用', tone: 'off' },
     auth: { text: '后端无权限', tone: 'off' },
     error: { text: '后端报错', tone: 'warn' },
     unavailable: { text: '后端不可用', tone: 'off' },

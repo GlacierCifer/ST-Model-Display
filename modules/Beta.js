@@ -269,7 +269,7 @@ ${rows}
             recheck.addEventListener('click', (event) => {
                 event.preventDefault();
                 this._probed = false;
-                Backend.clearAbsent();
+                Backend.clear();
                 this.probeAll({ force: true });
             });
         }
@@ -356,17 +356,8 @@ ${rows}
             return;
         }
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
-        // 已知这台机器没有后端：一个请求都不发，直接显示「未检测到后端」。
-        // 想重新确认就点「重新检测」（会清掉这个记忆再真探一次）。
-        if (!force && Backend.knownAbsent()) {
-            for (const feature of BETA_FEATURES) {
-                this.setState(feature, { state: 'missing', detail: '本浏览器上次探测没找到后端；装好后点「重新检测」' });
-            }
-            this.updateGuide();
-            return;
-        }
         // 先用最便宜的 /status 确认后端在不在：不在就停下，别让每一条功能各撞一个 404
-        const backendState = await this.probeBackend();
+        const backendState = await this.probeBackend(force);
         if (backendState !== 'ok') {
             for (const feature of BETA_FEATURES) {
                 this.setState(feature, backendState === 'missing'
@@ -402,15 +393,15 @@ ${rows}
      * - 404：插件路由不存在 → 记「不存在」，返回 false（不标成网络错误，避免误导）；
      * - 0/5xx：网络或后端异常 → 返回 false，但**不**记「不存在」（可能只是抖了一下）。
      */
-    async probeBackend() {
-        const result = await this.fetchJson('/api/plugins/tavern-tools/status', { method: 'GET' });
-        if (result.status === 404) {
-            Backend.noteAbsent();
-            return 'missing';
-        }
-        if (result.status !== 200) return 'offline';
-        if (result.body?.version) Backend.note(result.body.version);
-        return 'ok';
+    /**
+     * 确认后端在不在：统一走 Backend.discover（带缓存；force 才会真发请求）。
+     * 返回 'ok' / 'missing' / 'offline'，只用于面板文案，不决定任何挂载。
+     */
+    async probeBackend(force = false) {
+        const state = await Backend.discover({ force });
+        if (state.result === 'ok' && state.version) return 'ok';
+        if (state.result === 'missing') return 'missing';
+        return 'offline';
     },
 
     /** 只探一次运行环境（反代/直连），失败就按 null 处理（不拦功能）。 */

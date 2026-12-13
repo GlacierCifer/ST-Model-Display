@@ -20,6 +20,7 @@ import { SaveGzip } from './modules/SaveGzip.js';
 import { AvatarOptimize } from './modules/AvatarOptimize.js';
 import { SettingsCache } from './modules/SettingsCache.js';
 import { SettingsPersist } from './modules/SettingsPersist.js';
+import { FeatureHost } from './modules/FeatureHost.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -154,17 +155,21 @@ function initializeCombinedExtension() {
 function runIncidentInits() {
     runModule('启动测速', () => BootModule.init());
     runModule('卡顿日志', () => PerfLog.init());
-    runModule('后台生成恢复', () => ResumeGen.init());
+    runModule('后台生成恢复', () => ResumeGen.init());   // 只挂事件监听；fetch 接管由 FeatureHost 决定
     runModule('保存压缩', () => SaveGzip.init());
     // 必须在 SaveGzip 之后装：套成最外层，被去重跳过的保存根本不会进压缩那一层
     runModule('设置复用', () => SettingsCache.init());
-    // 跨会话复用走 Service Worker：注册本身先确认后端在，没后端/非 https 时静默跳过
-    runModule('设置跨会话复用', () => SettingsPersist.init());
+    // 设置跨会话复用 / 头像缩图 / 生成代理的 fetch 接管：统一由 FeatureHost 在「查到后端 + 用户开着」时挂载
+    runModule('后端能力发现', () => {
+        const run = () => void FeatureHost.applyFeatures();
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 3000 });
+        else setTimeout(run, 1200);
+    });
     runModule('苹果渲染器', () => RendererModule.init());
     runModule('打码模式', () => PrivacyMaskModule.init());
     runModule('模型显示', () => ModelDisplayModule.init());
     runModule('输入框', () => PlaceholderModule.init());
-    runModule('头像优化', () => AvatarOptimize.init());
+    // 头像优化要后端缩图接口：启动时不接管，等 FeatureHost 查到后端再挂（见上）
     runModule('全局字体', () => GlobalFontModule.init());
     runModule('标语注入', () => SloganInjectionModule.init());
     runModule('主页分组', () => RecentFoldersModule.init());
