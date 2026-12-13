@@ -152,6 +152,7 @@ ${pinnedRows}
                                         <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
                                     </div>
                                     ${feature.warning ? `<div class="stmd-beta-warn">${feature.warning}</div>` : ''}
+                                    <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${feature.id}_reason" style="display: none;"></div>
                                     <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
                                     <div class="stmd-beta-panel" id="stmd_beta_${feature.id}_panel" style="display: none;"></div>
                                 </div>`;
@@ -637,6 +638,13 @@ ${rows}
         const row = document.querySelector(`.stmd-beta-row[data-beta="${feature.id}"]`);
         if (row) row.dataset.state = state.state;
 
+        const reason = document.getElementById(`stmd_beta_${feature.id}_reason`);
+        if (reason) {
+            // 「用不了」的时候把原因直接写出来（不是只放在 chip 的 title 里让人猜）
+            const show = ['unavailable', 'bad', 'error'].includes(state.state);
+            reason.style.display = show ? '' : 'none';
+            reason.textContent = show ? String(state.detail || '') : '';
+        }
         const chip = document.getElementById(`stmd_beta_${feature.id}_state`);
         if (chip) {
             const info = STATE_TEXT[state.state] || STATE_TEXT.error;
