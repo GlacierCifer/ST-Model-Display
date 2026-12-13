@@ -3000,8 +3000,13 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 
 .stmd-backend-detect {
     margin-left: 8px;
-    padding: 2px 9px;
+    padding: 3px 10px;
+    border: 1px solid rgba(127, 160, 145, 0.45) !important;
+    border-radius: 5px;
+    background: rgba(127, 160, 145, 0.18) !important;
+    color: var(--SmartThemeBodyColor, #eee) !important;
     font-size: 0.86em;
+    font-weight: 600;
     white-space: nowrap;
 }
 
@@ -3033,3 +3038,4 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 #completion_prompt_manager .stmd-pm-drag-handle:active {
     cursor: grabbing;
 }
+
