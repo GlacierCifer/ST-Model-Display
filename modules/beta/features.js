@@ -388,12 +388,13 @@ export const BETA_FEATURES = [
         needsBackend: 'tavern-tools',
     },
     {
-        // 启动加速补丁：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
+        // 启动加速：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
+        // 组里既有「改源码的补丁」，也有「不改源码、只改请求/缓存」的两项，说明写在各自的问号里。
         id: 'perfPatches',
         backend: true,
         group: 'perf',
         page: 'perf',
-        title: '启动加速补丁',
+        title: '启动加速',
         note: '这些都是改酒馆前端/服务端文件来加快启动的（复用设置响应、预设与主题按需加载、扩展并行激活、首屏初始化并行）。标「需重启」的改的是服务端文件，应用后要重启酒馆；其余刷新页面即可。酒馆升级会覆盖，回来重新应用。',
         probePath: '/api/plugins/tavern-tools/patches?group=perf',
         interpret: (body) => {
@@ -423,7 +424,9 @@ export const BETA_FEATURES = [
         page: 'perf',
         title: '保存设置压缩',
         note: '保存设置是整包上传。开启后先 gzip 再传（约 1 MB），失败自动退回明文；本机/内网地址不压缩。'
-            + '酒馆 1.19.1 自己也会压缩保存请求，这个开关主要是给老版本用的。',
+            + '酒馆 1.19.1 自己也会压缩保存请求，这个开关主要是给老版本用的。'
+            + '<br><br>它和上面的源码补丁不同：不改酒馆任何文件、不需要重启，只是把浏览器发出去的保存请求压缩一下；'
+            + '服务端不收 gzip 时会自动关闭自己。',
         probePath: '/api/plugins/tavern-tools/status',
         isEnabled: () => SaveGzip.enabled(),
         onToggle: (on) => SaveGzip.setEnabled(on),
@@ -441,7 +444,9 @@ export const BETA_FEATURES = [
         page: 'perf',
         title: '设置跨会话复用',
         note: '酒馆每次冷启动都整包拉一次设置（线上 gzip 后约 0.92 MB）。开启后由 Service Worker 先核对内容指纹，'
-            + '没变就直接用上次缓存，变了才重新下载。需要后端 0.8.14 起、https 或 localhost。',
+            + '没变就直接用上次缓存，变了才重新下载。需要后端 0.8.14 起、https 或 localhost。'
+            + '<br><br>它和上面的源码补丁不同：不改酒馆任何文件、不需要重启，缓存只存在当前浏览器里；'
+            + '指纹不一致或后端不可达时会自动退回正常下载。',
         probePath: '/api/plugins/tavern-tools/settings/hash',
         isEnabled: () => SettingsPersist.enabled(),
         onToggle: (on) => SettingsPersist.setEnabled(on),
