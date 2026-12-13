@@ -1345,6 +1345,14 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     grid-column: 1 / -1;
 }
 
+/* 行内说明/原因/收益都跨满整行：.stmd-beta-row 是两列 grid，
+   否则这些文字会被挤进第二列和标题并排（字全挤在一起）。 */
+.stmd-beta-row .stmd-beta-line,
+.stmd-beta-row .stmd-beta-reason,
+.stmd-beta-row .stmd-beta-benefit {
+    grid-column: 1 / -1;
+}
+
 .stmd-beta-chip {
     flex: 0 0 auto;
     /* 徽章永远靠右：问号紧跟在标题后面 */
