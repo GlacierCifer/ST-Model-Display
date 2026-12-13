@@ -2774,8 +2774,7 @@ body[data-theme="dark"] .stmd-beta-warn {
 }
 
 .stmd-pm-group-name:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    text-decoration: none;
 }
 
 .stmd-pm-group-count {
@@ -2798,6 +2797,7 @@ body[data-theme="dark"] .stmd-beta-warn {
 }
 
 .stmd-pm-group-power,
+.stmd-pm-group-rename,
 .stmd-pm-group-del {
     display: inline-flex;
     align-items: center;
@@ -2811,6 +2811,7 @@ body[data-theme="dark"] .stmd-beta-warn {
 }
 
 .stmd-pm-group-power:hover,
+.stmd-pm-group-rename:hover,
 .stmd-pm-group-del:hover {
     background: rgba(127, 160, 145, 0.18);
     opacity: 1;
@@ -3356,3 +3357,19 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 }
 
 
+
+
+
+/* ============================================================
+   世界书：移动端防横向溢出（WorldInfoMobileFit.js）
+   参考 iOS 玻璃主题：窄屏 #world_popup 固定 92vw + border-box
+   ============================================================ */
+
+@media screen and (max-width: 768px) {
+    #world_popup.stmd-wi-mobile-fit {
+        width: 92vw;
+        max-width: 92vw;
+        box-sizing: border-box;
+        margin: 0;
+    }
+}

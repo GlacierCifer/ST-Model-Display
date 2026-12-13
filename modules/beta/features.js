@@ -594,6 +594,17 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdWorldInfoFold?.setEnabled(enabled),
     },
     {
+        id: 'wiMobileFit',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '世界书：移动端防横向溢出',
+        benefit: 'iOS 窄屏下世界书面板不再超出视口，页面不会左右划',
+        note: '参考云酒馆 iOS 玻璃主题的修法：窄屏把 #world_popup 固定为 92vw + border-box；桌面不生效。',
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoMobileFit?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoMobileFit?.setEnabled(enabled),
+    },
+    {
         id: 'presetGroups',
         backend: false,
         directToggle: true,
@@ -639,6 +650,7 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdRegexDrag?.setEnabled(enabled),
     },
 ];
+
 
 
 

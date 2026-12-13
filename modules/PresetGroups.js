@@ -355,10 +355,11 @@ export const PresetGroups = {
         li.innerHTML = `
             <span class="stmd-pm-group-chevron" data-pm-group-action="collapse" title="折叠分组">▾</span>
             <span class="stmd-pm-group-dot" style="background:${group.color}"></span>
-            <span class="stmd-pm-group-name" data-pm-group-action="rename" title="点击改名">${escapeHtml(group.name)}</span>
+            <span class="stmd-pm-group-name" title="${escapeHtml(group.name)}">${escapeHtml(group.name)}</span>
             <span class="stmd-pm-group-count">0 条</span>
             <span class="stmd-pm-group-actions">
                 <span class="stmd-pm-group-power" data-pm-group-action="power" title="组开关">◉</span>
+                <span class="stmd-pm-group-rename" data-pm-group-action="rename" title="改名">✎</span>
                 <span class="stmd-pm-group-del" data-pm-group-action="delete" title="删除分组">×</span>
             </span>`;
         return li;
@@ -758,5 +759,6 @@ document.addEventListener('click', (event) => {
     if (!event.target.closest(`.${HEAD_CLASS}`)) return;
     globalThis.__stmdPresetGroups.onClick(event);
 });
+
 
 
