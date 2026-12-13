@@ -20,6 +20,7 @@ export function renderPatchesPanel(feature, module) {
     const body = module.stateOf(feature.id).body || {};
     const patches = body.patches || [];
     const runtime = body.runtime === true;
+    const materialized = body.materialized === true;
     if (!patches.length) return '<div class="stmd-beta-line">后端没有找到补丁</div>';
     const rows = patches.map((item) => {
         const status = PATCH_STATUS[item.status] || { text: item.status, tone: 'idle' };
@@ -55,7 +56,9 @@ ${actions}
     }).join('');
     const hint = runtime
         ? '运行时补丁：开关只改内存、不落盘。前端补丁刷新页面生效；服务端补丁要重启酒馆。全部关闭 = 酒馆原版。'
-        : '改的是酒馆前端文件：应用后刷新页面生效。';
+        : (materialized
+            ? '物化模式：关掉一个补丁 = 该文件还原原版 → 按当前开关全量重放（同文件上的其它补丁不会丢）。改完刷新页面生效，改到 src/** 的要重启酒馆。'
+            : '改的是酒馆前端文件：应用后刷新页面生效。');
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>${rows}`;
 }
 
@@ -74,16 +77,30 @@ export function bindPatchesPanel(feature, module, panel) {
             body: JSON.stringify({ id }),
         });
         if (result.status !== 200) {
-            const reason = result.body?.reason === 'conflict'
-                ? '冲突：酒馆这段代码和补丁不匹配（可能升级过），未做任何修改'
-                : (result.body?.reason || `HTTP ${result.status}`);
+            const reasonMap = {
+                conflict: '冲突：酒馆这段代码和补丁不匹配（可能升级过），未做任何修改',
+                'version-gate': '酒馆版本不在已审计区间，整次拒绝（一个文件都没动）',
+                'requires-disabled': '前置补丁没开，先打开它再试',
+                'modified-externally': '有文件被外部改过（可能升级过酒馆），要人工确认',
+                'missing-backup': '备份缺失，拒绝替换',
+            };
+            const key = result.body?.reason;
+            const extra = key === 'requires-disabled'
+                ? `（${(result.body?.blocked || []).map((item) => item.id).join('、')}）`
+                : (result.body?.errors?.length ? `（${result.body.errors[0].reason || ''} ${result.body.errors[0].target || ''}）` : '');
+            const reason = reasonMap[key] || `${key || ''}${extra}` || `HTTP ${result.status}`;
             if (line) line.textContent = `失败：${reason}`;
             return;
         }
         if (line) {
-            line.textContent = direction === 'apply'
-                ? `已应用（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`
-                : `已还原（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`;
+            if (result.body?.materialized) {
+                const list = direction === 'apply' ? (result.body.changed || []) : (result.body.restored || []);
+                line.textContent = `已更新 ${list.length} 个文件，刷新页面生效（改了 src/** 要重启酒馆）`;
+            } else {
+                line.textContent = direction === 'apply'
+                    ? `已应用（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`
+                    : `已还原（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`;
+            }
         }
         await module.probe(feature);
     };
@@ -358,3 +375,4 @@ export function bindExtPanel(feature, module, panel) {
         runBtn.disabled = true;
     });
 }
+
