@@ -478,7 +478,7 @@ export const WorldInfoUI = {
         const content = entry.querySelector('.inline-drawer-content');
         const open = Boolean(content) && getComputedStyle(content).display !== 'none';
         entry.classList.toggle(OPEN_CLASS, open);
-        this.syncHeaderLayout(entry, content);
+        this.syncHeaderLayout(entry, content, open);
     },
 
     /**
@@ -486,10 +486,15 @@ export const WorldInfoUI = {
      * 导致标题变短、整行重排。这里把它们挪到展开内容顶部：
      * 头部始终只保留 拖拽/组/开关/标题/展开，展开只往下长。
      */
-    syncHeaderLayout(entry, content) {
+    syncHeaderLayout(entry, content, open = false) {
         if (!content) return;
         const header = entry.querySelector('.inline-drawer-header');
         if (!header) return;
+        if (!open) {
+            // 收起时把控件还给头部，避免每次翻页/换书都为所有条目搬 DOM。
+            this.restoreHeaderLayout(entry);
+            return;
+        }
         const bookName = document.getElementById('world_editor_select')?.selectedOptions?.[0]?.textContent?.trim() || '';
         const key = `${bookName}::${entry.getAttribute('uid') || ''}`;
 
@@ -560,6 +565,7 @@ export const WorldInfoUI = {
         content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node, header));
     },
 };
+
 
 
 

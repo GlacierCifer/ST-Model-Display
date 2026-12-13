@@ -3251,6 +3251,13 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
    世界书条目：展开时头部保持一行，设置移到正文顶部
    ============================================================ */
 
+/* 收起时操作按钮留在头部也不显示；展开后才在正文顶部出现。 */
+#WorldInfo.stmd-wi-compact .world_entry:not(.stmd-wi-open) .move_entry_button,
+#WorldInfo.stmd-wi-compact .world_entry:not(.stmd-wi-open) .duplicate_entry_button,
+#WorldInfo.stmd-wi-compact .world_entry:not(.stmd-wi-open) .delete_entry_button {
+    display: none !important;
+}
+
 #world_popup_entries_list .stmd-wi-header-actions-body {
     display: flex;
     align-items: center;
@@ -3488,6 +3495,7 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     opacity: 0.5;
     font-size: 10px;
 }
+
 
 
 
