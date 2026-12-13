@@ -12,6 +12,7 @@ import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '../modules/shared/day-night.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
+import { ResumeGen } from '../modules/ResumeGen.js';
 
 let passed = 0;
 const queue = [];
@@ -532,6 +533,75 @@ test('启动测速：面板只报两个时间点，不再出扩展排行', () =>
     assert.equal(typeof BootModule.init, 'function');
     assert.equal(typeof BootModule.bind, 'function');
 });
+console.log('ResumeGen.js');
+
+/** 临时替换全局：用完按原描述符还原（别的用例也会桩 fetch，不能留尾巴）。 */
+async function withGlobals(patch, run) {
+    const saved = Object.keys(patch).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+    for (const [key, value] of Object.entries(patch)) globalThis[key] = value;
+    try {
+        return await run();
+    } finally {
+        for (const [key, descriptor] of saved) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else delete globalThis[key];
+        }
+    }
+}
+
+function fakeStorage(initial = {}) {
+    const store = { ...initial };
+    return {
+        getItem: (key) => store[key] ?? null,
+        setItem: (key, value) => { store[key] = String(value); },
+        removeItem: (key) => { delete store[key]; },
+    };
+}
+
+const tavernGlobal = { getContext: () => ({ getRequestHeaders: () => ({ 'x-csrf-token': 'stmd' }) }) };
+
+test('停止通知：有 pending 时按 id POST 到插件的 /generation/stop', async () => {
+    const calls = [];
+    await withGlobals({
+        localStorage: fakeStorage({ 'stmd.gen.pending': JSON.stringify({ id: 'g-1', startedAt: 1 }) }),
+        SillyTavern: tavernGlobal,
+        fetch: async (url, init) => { calls.push({ url: String(url), init }); return { ok: true, status: 200 }; },
+    }, () => ResumeGen.stopServer());
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/api\/plugins\/tavern-tools\/generation\/stop\?id=g-1$/);
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.headers['x-csrf-token'], 'stmd', '要带酒馆的请求头，否则插件路由 403');
+});
+
+test('停止通知：没有 pending 时一个请求都不发', async () => {
+    const calls = [];
+    await withGlobals({
+        localStorage: fakeStorage(),
+        SillyTavern: tavernGlobal,
+        fetch: async (url) => { calls.push(String(url)); return { ok: true, status: 200 }; },
+    }, () => ResumeGen.stopServer());
+    assert.equal(calls.length, 0);
+});
+
+test('停止通知：接口抛错不能把「停止」本身带崩', async () => {
+    await withGlobals({
+        localStorage: fakeStorage({ 'stmd.gen.pending': JSON.stringify({ id: 'g-2' }) }),
+        SillyTavern: tavernGlobal,
+        fetch: async () => { throw new Error('network down'); },
+    }, () => ResumeGen.stopServer());
+    // 走到这里没抛 = 通过
+});
+
+test('停止通知：不清 pending（清掉看门狗就查不到服务端状态了）', async () => {
+    const storage = fakeStorage({ 'stmd.gen.pending': JSON.stringify({ id: 'g-3', startedAt: 1 }) });
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: tavernGlobal,
+        fetch: async () => ({ ok: true, status: 200 }),
+    }, () => ResumeGen.stopServer());
+    assert.deepEqual(JSON.parse(storage.getItem('stmd.gen.pending')), { id: 'g-3', startedAt: 1 });
+});
+
 for (const item of queue) {
     try {
         await item.fn();

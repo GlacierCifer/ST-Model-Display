@@ -10,7 +10,8 @@ const PENDING_KEY = 'stmd.gen.pending';
 const ENABLED_KEY = 'stmd.genproxy.enabled';
 const RECOVERED_KEY = 'stmd.gen.recovered';
 const RECOVER_WINDOW_MS = 10 * 60 * 1000;
-const PROXY = '/api/plugins/tavern-tools/gen-proxy';
+const PLUGIN_BASE = '/api/plugins/tavern-tools';
+const PROXY = `${PLUGIN_BASE}/gen-proxy`;
 
 let installed = false;
 
@@ -194,10 +195,13 @@ export const ResumeGen = {
                 void this.watchdog();
             }
         });
-        // 点停止没反应时（abortController 已经不在了），1 秒后自己再判断一次
         document.addEventListener('click', (event) => {
             const target = event.target instanceof Element ? event.target.closest('#mes_stop') : null;
-            if (target) setTimeout(() => void this.watchdog(true), 1000);
+            if (!target) return;
+            // 先告诉插件「用户主动停了」：代理那边的上游请求要销毁，否则模型会一直生成到结束
+            void this.stopServer();
+            // 点停止没反应时（abortController 已经不在了），1 秒后自己再判断一次
+            setTimeout(() => void this.watchdog(true), 1000);
         }, false);
         // 生成中每 5 秒对比一次服务端状态：前端可能早就断了，但 UI 还停在「生成中」
         setInterval(() => {
@@ -211,6 +215,26 @@ export const ResumeGen = {
         } catch { /* ignore */ }
         // 上次被系统杀掉、重新打开页面的场景
         void this.recover();
+    },
+
+    /**
+     * 点「停止」时通知插件停掉服务端那条生成。
+     *
+     * 生成请求走了代理后，酒馆的停止只断开浏览器这一端；插件还在替我们收流，
+     * 模型会一直跑到结束（界面看起来「停不下来」，还白花一份额度）。
+     * 只按当前 pending 的 id 发一次，失败一律忽略：拿不到 id / 插件没装时，
+     * 行为与没有这个通知时完全一样。
+     *
+     * 注意：这里**不**清 pending。清掉了看门狗就没有服务端状态可查，
+     * 前端卡在「生成中」时再点停止会谁也救不回来。捕获结束时 recover() 会自己清理。
+     */
+    async stopServer() {
+        const pending = readPending();
+        if (!pending?.id) return;
+        try {
+            const headers = await getHeaders();
+            await fetch(`${PLUGIN_BASE}/generation/stop?id=${encodeURIComponent(pending.id)}`, { method: 'POST', headers });
+        } catch { /* 插件没装 / 网络断了：不影响前端停止 */ }
     },
 
     /**
