@@ -22,6 +22,7 @@ const SELECT_ID = 'world_info';
 const COMPACT_CLASS = 'stmd-wi-compact';
 const OPEN_CLASS = 'stmd-wi-open';
 const MOVED_HOMES = new WeakMap();
+const HEADER_NODES = new Map();
 
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -453,6 +454,7 @@ export const WorldInfoUI = {
         if (!state) return;
         document.querySelectorAll('#world_popup_entries_list .world_entry').forEach((entry) => this.restoreHeaderLayout(entry));
         this._compact = null;
+        HEADER_NODES.clear();
         try { state.wi.removeEventListener('click', state.onClick); } catch { /* ignore */ }
         for (const observer of state.observers) {
             try { observer.disconnect(); } catch { /* ignore */ }
@@ -485,9 +487,27 @@ export const WorldInfoUI = {
         if (!content) return;
         const header = entry.querySelector('.inline-drawer-header');
         if (!header) return;
+        const bookName = document.getElementById('world_editor_select')?.selectedOptions?.[0]?.textContent?.trim() || '';
+        const key = `${bookName}::${entry.getAttribute('uid') || ''}`;
 
         // 移动/复制/删除不常用，不放在标题行；挪到展开内容顶部，收起时自然隐藏。
-        const actions = [...header.querySelectorAll(':scope > .move_entry_button, :scope > .duplicate_entry_button, :scope > .delete_entry_button')];
+        let actions = [...header.querySelectorAll(':scope > .move_entry_button, :scope > .duplicate_entry_button, :scope > .delete_entry_button')];
+        let controls = header.querySelector('.WIEnteryHeaderControls');
+        const cached = HEADER_NODES.get(key);
+
+        // 酒馆在关闭/重开时可能重建 inline-drawer-content，被挪进正文的节点会跟着消失。
+        // 用缓存保住原节点，重开时重新挂回，避免第一个条目被开关一次后永久丢失操作行。
+        if (actions.length || controls) {
+            HEADER_NODES.set(key, {
+                controls: controls || cached?.controls || null,
+                actions: actions.length ? actions : (cached?.actions || []),
+            });
+            if (!controls) controls = cached?.controls || null;
+            if (!actions.length) actions = cached?.actions || [];
+        } else if (cached) {
+            controls = controls || cached.controls || null;
+            actions = actions.length ? actions : (cached.actions || []);
+        }
         let actionsWrap = content.querySelector(':scope > .stmd-wi-header-actions-body');
         if (actions.length) {
             if (!actionsWrap) {
@@ -502,7 +522,6 @@ export const WorldInfoUI = {
             }
         }
 
-        const controls = header.querySelector('.WIEnteryHeaderControls');
         if (controls) {
             if (controls.parentElement !== content) {
                 MOVED_HOMES.set(controls, { parent: controls.parentElement, next: controls.nextSibling });
@@ -515,11 +534,13 @@ export const WorldInfoUI = {
         }
     },
 
-    restoreNode(node) {
+    restoreNode(node, fallbackParent = null) {
         const home = MOVED_HOMES.get(node);
         if (home?.parent?.isConnected) {
             const next = home.next && home.next.parentElement === home.parent ? home.next : null;
             home.parent.insertBefore(node, next);
+        } else if (fallbackParent?.isConnected) {
+            fallbackParent.append(node);
         }
         node.classList.remove('stmd-wi-header-controls-body');
         MOVED_HOMES.delete(node);
@@ -528,13 +549,16 @@ export const WorldInfoUI = {
     restoreHeaderLayout(entry) {
         const content = entry.querySelector('.inline-drawer-content');
         if (!content) return;
+        const header = entry.querySelector('.inline-drawer-header');
         content.querySelectorAll(':scope > .stmd-wi-header-actions-body').forEach((wrap) => {
-            [...wrap.children].forEach((node) => this.restoreNode(node));
+            [...wrap.children].forEach((node) => this.restoreNode(node, header));
             wrap.remove();
         });
-        content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node));
+        content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node, header));
     },
 };
+
+
 
 
 
