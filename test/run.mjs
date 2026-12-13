@@ -412,6 +412,11 @@ test('测试中的功能：探测路径必须同源（免证书、免跨域）',
     assert.ok(BETA_FEATURES.length >= 3, '至少要有去重 / 头像 / 背景压缩三条');
     for (const feature of BETA_FEATURES) {
         assert.ok(feature.id && feature.title, `${feature.id} 缺少 id/title`);
+        if (feature.backend === false) {
+            assert.equal(feature.page, 'display', `${feature.id} 纯前端显示优化应在 display 页`);
+            assert.equal(feature.probePath, undefined, `${feature.id} 纯前端功能不该有探测路径`);
+            continue;
+        }
         assert.match(feature.probePath, /^\/api\/|^\/tt-/, `${feature.id} 的探测路径必须是同源路径`);
         assert.doesNotMatch(feature.probePath, /^https?:/);
         for (const action of feature.actions || []) {
@@ -539,6 +544,7 @@ test('测试中的页签：后端更新固定顶部，启动加速补丁在性�
     assert.ok(perf.probePath.includes('group=perf'), '启动加速应只取 perf 组');
     for (const feature of BETA_FEATURES) {
         if (['selfUpdate', 'perfPatches', 'saveGzip', 'settingsPersist', 'patchMode', 'tavernUpdate'].includes(feature.id)) continue;
+        if (feature.page === 'display') continue;
         assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
     }
 });
@@ -831,9 +837,14 @@ test('内网判定：公网地址/域名 → 正常接管', () => {
 
 console.log('features.js 分类');
 
-test('后端功能分类：「小优化集（测试中）」整组都是后端', () => {
+test('后端功能分类：后端功能标记为 backend:true，显示优化是纯前端', () => {
     for (const feature of BETA_FEATURES) {
-        assert.equal(feature.backend, true, feature.id + ' 整组都应标记为后端功能');
+        if (feature.page === 'display') {
+            assert.equal(feature.backend, false, feature.id + ' 显示优化应为纯前端');
+            assert.equal(typeof feature.onToggle, 'function', feature.id + ' 显示优化要能直接开关');
+        } else {
+            assert.equal(feature.backend, true, feature.id + ' 其余功能应标记为后端功能');
+        }
     }
 });
 

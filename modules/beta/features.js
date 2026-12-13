@@ -521,9 +521,27 @@ export const BETA_FEATURES = [
         },
         needsBackend: 'tavern-tools',
     },
-];
-
-
-
-
+    // ── 显示优化（纯前端，不依赖后端；backend:false 让纯前端模式也能用）──
+    {
+        id: 'wiQuickPick',
+        backend: false,
+        page: 'display',
+        title: '世界书：激活世界快捷选择',
+        benefit: '把原生多选框换成 chips + 搜索，书多时一搜就到；取消激活只要点 ×',
+        note: '只改世界书抽屉顶部的「Active World(s)」显示方式，选中项仍写回酒馆原生多选框，生成逻辑不变。'
+            + '关掉开关会恢复酒馆原生 Select2。',
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoUI?.isEnabled('wiQuickPick')),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoUI?.setEnabled('wiQuickPick', enabled),
+    },
+    {
+        id: 'wiCompact',
+        backend: false,
+        page: 'display',
+        title: '世界书：紧凑条目',
+        benefit: '折叠时只留标题 / 关键词 / 开关，位置、深度、顺序、概率收进展开区；一屏能多看几条',
+        note: '只隐藏折叠状态下的头部控件，不改字段、不改数据；展开后和酒馆原版完全一样。'
+            + '关掉开关会恢复原版行高。',
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoUI?.isEnabled('wiCompact')),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoUI?.setEnabled('wiCompact', enabled),
+    },];
 

@@ -1,0 +1,457 @@
+/**
+ * 显示优化 · 世界书面板（纯前端）
+ *
+ * 挂到「小美化集 → 测试中 → 显示优化」页签，两条独立开关：
+ *   1. wiQuickPick：把「Active World(s)」的原生多选框 / Select2 换成 chips + 可搜索下拉；
+ *   2. wiCompact：折叠时只留标题/关键词/开关，位置/深度/顺序/概率收进展开区。
+ *
+ * 不依赖后端，也不改酒馆源码；关掉开关会把 DOM 和样式恢复原样。
+ */
+
+import * as script from '../../../../../script.js';
+import { extension_settings } from '../../../../extensions.js';
+import { debug } from './util.js';
+
+const SETTINGS_KEY = 'display';
+const DEFAULTS = {
+    wiQuickPick: true,
+    wiCompact: true,
+};
+
+const SELECT_ID = 'world_info';
+const COMPACT_CLASS = 'stmd-wi-compact';
+const OPEN_CLASS = 'stmd-wi-open';
+
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+}
+
+function getDisplaySettings() {
+    const root = extension_settings.misc_beautify || (extension_settings.misc_beautify = {});
+    root[SETTINGS_KEY] ||= {};
+    for (const [key, value] of Object.entries(DEFAULTS)) {
+        if (root[SETTINGS_KEY][key] === undefined) root[SETTINGS_KEY][key] = value;
+    }
+    return root[SETTINGS_KEY];
+}
+
+function saveSettings() {
+    try {
+        script.saveSettingsDebounced?.();
+    } catch (error) {
+        debug('[显示优化] 保存设置失败', error);
+    }
+}
+
+function getSelect() {
+    return document.getElementById(SELECT_ID);
+}
+
+function optionsOf(select) {
+    return Array.from(select?.options || []).filter((option) => option.value !== '');
+}
+
+function selectedOptions(select) {
+    return optionsOf(select).filter((option) => option.selected);
+}
+
+function triggerChange(select) {
+    try {
+        if (globalThis.jQuery) globalThis.jQuery(select).trigger('change');
+        else select.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch (error) {
+        debug('[显示优化] 触发世界书选择失败', error);
+    }
+}
+
+function setOptionSelected(select, value, selected) {
+    const option = optionsOf(select).find((item) => item.value === value);
+    if (!option) return false;
+    if (option.selected === selected) return false;
+    option.selected = selected;
+    triggerChange(select);
+    return true;
+}
+
+/**
+ * 主题可能把 BlurTintColor 设成完全透明（云酒馆主题就是），下拉必须自己给实底。
+ * 用 body 文字色的亮度判断明/暗，给 picker 加一个 light 类。
+ */
+function applyPickerTheme(root) {
+    try {
+        const color = getComputedStyle(document.body).color;
+        const parts = color.match(/\d+(?:\.\d+)?/g);
+        if (!parts || parts.length < 3) return;
+        const [r, g, b] = parts.slice(0, 3).map(Number);
+        const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        root.classList.toggle('stmd-wi-light', luminance < 140);
+    } catch {
+        // 取不到就按暗色处理
+    }
+}
+
+export const WorldInfoUI = {
+    name: 'world_info_ui',
+
+    _picker: null,
+    _compact: null,
+
+    init() {
+        this.apply();
+        // 酒馆会把「测试中」面板晚一点建好；世界书 DOM 是静态的，这里不需要等面板。
+        globalThis.__stmdWorldInfoUI = this;
+    },
+
+    isEnabled(key) {
+        return Boolean(getDisplaySettings()[key]);
+    },
+
+    setEnabled(key, enabled) {
+        const settings = getDisplaySettings();
+        settings[key] = Boolean(enabled);
+        saveSettings();
+        this.apply();
+    },
+
+    apply() {
+        try {
+            this.applyQuickPick();
+        } catch (error) {
+            debug('[显示优化] 激活世界快捷选择挂载失败', error);
+        }
+        try {
+            this.applyCompact();
+        } catch (error) {
+            debug('[显示优化] 紧凑条目挂载失败', error);
+        }
+    },
+
+    // ── 激活世界：chips + 搜索下拉 ─────────────────────────
+
+    applyQuickPick() {
+        if (!this.isEnabled('wiQuickPick')) {
+            this.unmountQuickPick();
+            return;
+        }
+
+        const select = getSelect();
+        if (!select) return;
+
+        if (this._picker?.select === select && this._picker.root?.isConnected) {
+            this.refreshQuickPick();
+            return;
+        }
+
+        this.unmountQuickPick();
+        this.mountQuickPick(select);
+    },
+
+    mountQuickPick(select) {
+        const host = select.closest('.range-block-range') || select.parentElement;
+        if (!host) return;
+
+        const root = document.createElement('div');
+        root.className = 'stmd-wi-picker';
+        applyPickerTheme(root);
+        root.innerHTML = `
+            <div class="stmd-wi-chips" data-role="chips"></div>
+            <div class="stmd-wi-dropdown" data-role="dropdown" hidden>
+                <div class="stmd-wi-search">
+                    <span class="stmd-wi-search-ico">⌕</span>
+                    <input type="search" data-role="search" placeholder="搜索世界书…" autocomplete="off">
+                </div>
+                <div class="stmd-wi-list" data-role="list"></div>
+                <div class="stmd-wi-foot">
+                    <span data-role="count"></span>
+                    <button type="button" data-role="done">完成</button>
+                </div>
+            </div>`;
+
+        // 原生 select 和它旁边的 Select2 容器都藏起来；保留 DOM 给酒馆读写。
+        const hidden = [];
+        const hideNode = (node) => {
+            if (!(node instanceof HTMLElement) || node === root) return;
+            hidden.push({ node, display: node.style.display });
+            node.style.display = 'none';
+        };
+        hideNode(select);
+        host.querySelectorAll(':scope > .select2-container').forEach(hideNode);
+
+        host.append(root);
+
+        const state = {
+            select,
+            host,
+            root,
+            hidden,
+            chips: root.querySelector('[data-role="chips"]'),
+            dropdown: root.querySelector('[data-role="dropdown"]'),
+            list: root.querySelector('[data-role="list"]'),
+            search: root.querySelector('[data-role="search"]'),
+            count: root.querySelector('[data-role="count"]'),
+            open: false,
+            observer: null,
+            onChange: null,
+            onDocumentPointerDown: null,
+            onKeyDown: null,
+        };
+        this._picker = state;
+
+        state.chips.addEventListener('click', (event) => this.handlePickerClick(event));
+        state.dropdown.addEventListener('click', (event) => this.handlePickerClick(event));
+        state.search.addEventListener('input', () => this.renderPickerList());
+
+        state.onChange = () => this.refreshQuickPick();
+        select.addEventListener('change', state.onChange);
+
+        // 酒馆重新列世界书时会换掉 option；Select2 也可能重新插一个容器，跟着藏。
+        // 只盯 select 与 host 的直接子节点，别盯 root 内部：重画 chips 会触发自己。
+        state.observer = new MutationObserver(() => {
+            if (!this._picker || this._picker !== state) return;
+            this.hideNativeNodes();
+            this.refreshQuickPick();
+        });
+        state.observer.observe(select, { childList: true });
+        state.observer.observe(host, { childList: true });
+
+        state.onDocumentPointerDown = (event) => {
+            if (!state.open) return;
+            if (state.root.contains(event.target)) return;
+            this.closePicker();
+        };
+        document.addEventListener('pointerdown', state.onDocumentPointerDown, true);
+
+        state.onKeyDown = (event) => {
+            if (event.key !== 'Escape' || !state.open) return;
+            this.closePicker();
+        };
+        document.addEventListener('keydown', state.onKeyDown);
+
+        this.refreshQuickPick();
+    },
+
+    unmountQuickPick() {
+        const state = this._picker;
+        if (!state) return;
+        this._picker = null;
+
+        try { state.observer?.disconnect(); } catch { /* ignore */ }
+        try { state.select.removeEventListener('change', state.onChange); } catch { /* ignore */ }
+        if (state.onDocumentPointerDown) document.removeEventListener('pointerdown', state.onDocumentPointerDown, true);
+        if (state.onKeyDown) document.removeEventListener('keydown', state.onKeyDown);
+
+        for (const { node, display } of state.hidden) {
+            try { node.style.display = display; } catch { /* ignore */ }
+        }
+        state.root.remove();
+    },
+
+    hideNativeNodes() {
+        const state = this._picker;
+        if (!state) return;
+        for (const item of state.hidden) {
+            if (item.node instanceof HTMLElement && item.node.style.display !== 'none') item.node.style.display = 'none';
+        }
+        state.host.querySelectorAll(':scope > .select2-container').forEach((node) => {
+            if (node === state.root) return;
+            if (!state.hidden.some((item) => item.node === node)) {
+                state.hidden.push({ node, display: node.style.display });
+            }
+            node.style.display = 'none';
+        });
+    },
+
+    refreshQuickPick() {
+        const state = this._picker;
+        if (!state) return;
+        this.hideNativeNodes();
+        this.renderPickerChips();
+        if (state.open) this.renderPickerList();
+    },
+
+    renderPickerChips() {
+        const state = this._picker;
+        if (!state) return;
+        const selected = selectedOptions(state.select);
+        const chips = selected.map((option) => `
+            <span class="stmd-wi-chip" title="${escapeHtml(option.textContent)}">
+                <span class="stmd-wi-chip-label">${escapeHtml(option.textContent)}</span>
+                <button type="button" class="stmd-wi-chip-x" data-remove="${escapeHtml(option.value)}" title="取消激活">×</button>
+            </span>`).join('');
+
+        state.chips.innerHTML = `${selected.length ? chips : '<span class="stmd-wi-empty">未激活世界书</span>'}
+            <button type="button" class="stmd-wi-add" data-role="add" title="激活更多世界书">＋</button>`;
+    },
+
+    renderPickerList() {
+        const state = this._picker;
+        if (!state) return;
+        const keyword = state.search.value.trim().toLowerCase();
+        const options = optionsOf(state.select).filter((option) => {
+            return !keyword || option.textContent.toLowerCase().includes(keyword);
+        });
+
+        state.list.innerHTML = options.length
+            ? options.map((option) => `
+                <button type="button" class="stmd-wi-item ${option.selected ? 'on' : ''}" data-value="${escapeHtml(option.value)}">
+                    <span class="stmd-wi-check">${option.selected ? '✓' : ''}</span>
+                    <span class="stmd-wi-name">${escapeHtml(option.textContent)}</span>
+                </button>`).join('')
+            : '<div class="stmd-wi-noresult">没有匹配的世界书</div>';
+
+        const total = selectedOptions(state.select).length;
+        state.count.textContent = `已激活 ${total} 本 · 生成时全部参与`;
+    },
+
+    handlePickerClick(event) {
+        const state = this._picker;
+        if (!state) return;
+
+        const remove = event.target.closest('[data-remove]');
+        if (remove) {
+            event.preventDefault();
+            event.stopPropagation();
+            setOptionSelected(state.select, remove.dataset.remove, false);
+            this.refreshQuickPick();
+            return;
+        }
+
+        if (event.target.closest('[data-role="add"]')) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.openPicker();
+            return;
+        }
+
+        const item = event.target.closest('[data-value]');
+        if (item) {
+            event.preventDefault();
+            event.stopPropagation();
+            const option = optionsOf(state.select).find((entry) => entry.value === item.dataset.value);
+            if (option) {
+                setOptionSelected(state.select, option.value, !option.selected);
+                this.refreshQuickPick();
+                // 保持搜索框可用：重画列表不碰输入框本身
+                state.search.focus();
+            }
+            return;
+        }
+
+        if (event.target.closest('[data-role="done"]')) {
+            event.preventDefault();
+            this.closePicker();
+        }
+    },
+
+    openPicker() {
+        const state = this._picker;
+        if (!state) return;
+        applyPickerTheme(state.root);
+        state.open = true;
+        state.dropdown.hidden = false;
+        state.root.classList.add('open');
+        state.search.value = '';
+        this.renderPickerList();
+        state.search.focus();
+    },
+
+    closePicker() {
+        const state = this._picker;
+        if (!state) return;
+        state.open = false;
+        state.dropdown.hidden = true;
+        state.root.classList.remove('open');
+    },
+
+    // ── 紧凑条目 ───────────────────────────────────────────
+
+    applyCompact() {
+        const wi = document.getElementById('WorldInfo');
+        if (!wi) return;
+
+        if (!this.isEnabled('wiCompact')) {
+            wi.classList.remove(COMPACT_CLASS);
+            this.teardownCompact();
+            return;
+        }
+
+        wi.classList.add(COMPACT_CLASS);
+
+        if (this._compact?.wi === wi) {
+            this.syncAllEntries();
+            return;
+        }
+
+        this.teardownCompact();
+
+        const state = {
+            wi,
+            onClick: null,
+            observers: [],
+            timers: [],
+        };
+        this._compact = state;
+
+        state.onClick = (event) => {
+            if (!event.target.closest('.inline-drawer-toggle')) return;
+            const entry = event.target.closest('.world_entry');
+            if (!entry) return;
+            for (const delay of [0, 240, 520]) {
+                const timer = setTimeout(() => this.syncEntry(entry), delay);
+                state.timers.push(timer);
+            }
+        };
+        wi.addEventListener('click', state.onClick);
+
+        const openAll = document.getElementById('OpenAllWIEntries');
+        const closeAll = document.getElementById('CloseAllWIEntries');
+        const syncAllSoon = () => {
+            for (const delay of [0, 260, 600]) {
+                const timer = setTimeout(() => this.syncAllEntries(), delay);
+                state.timers.push(timer);
+            }
+        };
+        openAll?.addEventListener('click', syncAllSoon);
+        closeAll?.addEventListener('click', syncAllSoon);
+
+        const list = document.getElementById('world_popup_entries_list');
+        if (list && typeof MutationObserver === 'function') {
+            const observer = new MutationObserver(() => {
+                clearTimeout(state.reflowTimer);
+                state.reflowTimer = setTimeout(() => this.syncAllEntries(), 120);
+            });
+            observer.observe(list, { childList: true });
+            state.observers.push(observer);
+        }
+
+        this.syncAllEntries();
+    },
+
+    teardownCompact() {
+        const state = this._compact;
+        if (!state) return;
+        this._compact = null;
+        try { state.wi.removeEventListener('click', state.onClick); } catch { /* ignore */ }
+        for (const observer of state.observers) {
+            try { observer.disconnect(); } catch { /* ignore */ }
+        }
+        for (const timer of state.timers) clearTimeout(timer);
+        if (state.reflowTimer) clearTimeout(state.reflowTimer);
+        document.querySelectorAll(`.world_entry.${OPEN_CLASS}`).forEach((entry) => entry.classList.remove(OPEN_CLASS));
+    },
+
+    syncAllEntries() {
+        const list = document.getElementById('world_popup_entries_list');
+        if (!list) return;
+        list.querySelectorAll('.world_entry').forEach((entry) => this.syncEntry(entry));
+    },
+
+    syncEntry(entry) {
+        if (!(entry instanceof HTMLElement)) return;
+        const content = entry.querySelector('.inline-drawer-content');
+        const open = Boolean(content) && getComputedStyle(content).display !== 'none';
+        entry.classList.toggle(OPEN_CLASS, open);
+    },
+};

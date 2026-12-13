@@ -214,9 +214,14 @@ ${perfRows}
                             </div>`;
         }
         if (page === 'display') {
+            const displayRows = BETA_FEATURES
+                .filter((feature) => feature.page === 'display' && !feature.inFold)
+                .map((feature) => this.featureRowHtml(feature))
+                .join('');
             return `
                             <div class="stmd-tab-panel" data-page="display" hidden>
-                                <div class="stmd-beta-placeholder">显示相关设置仍在上面各组（聊天显示 / 外观 / 隐私 / 主页 / 渲染器）；这里预留。</div>
+                                <div class="stmd-beta-line stmd-display-intro">纯前端显示优化，不依赖后端；纯前端模式下也能用。关掉开关会恢复酒馆原样。</div>
+${displayRows}
                             </div>`;
         }
         const rows = BETA_FEATURES
