@@ -2,6 +2,7 @@
 import { AvatarOptimize } from '../AvatarOptimize.js';
 import { Backend } from '../Backend.js';
 import { isLocalPage } from '../shared/net.js';
+import { requestHeaders } from '../shared/request-headers.js';
 import { SaveGzip } from '../SaveGzip.js';
 import { SettingsPersist } from '../SettingsPersist.js';
 import {
@@ -443,14 +444,26 @@ export const BETA_FEATURES = [
             // 本机/内网：SaveGzip 设计上就跳过，开着也只是假开——直接判不可用
             if (isLocalPage()) return { status: 200, body: { local: true } };
             if (typeof CompressionStream === 'undefined') return { status: 200, body: { noCompression: true } };
-            // 公网：真发一个 gzip 小请求，服务端能解才算可用
+            // 公网：真发一个 gzip 小请求，服务端能解才算可用。
+            // 注意不能用 fetchJson：酒馆 ping 成功返回 204 空响应，按 JSON 解析会失败并被当成超时。
             const stream = new Blob(['{"ping":1}']).stream().pipeThrough(new CompressionStream('gzip'));
             const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-            return module.fetchJson('/api/ping', {
-                method: 'POST',
-                body: bytes,
-                headers: { 'Content-Encoding': 'gzip', 'Content-Type': 'application/json' },
-            });
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 6000);
+            try {
+                const response = await fetch('/api/ping', {
+                    method: 'POST',
+                    headers: { ...(await requestHeaders()), 'Content-Encoding': 'gzip', 'Content-Type': 'application/json' },
+                    body: bytes,
+                    cache: 'no-store',
+                    signal: controller.signal,
+                });
+                return { status: response.ok ? 200 : response.status, body: { ok: response.ok, httpStatus: response.status } };
+            } catch {
+                return { status: 0, body: {} };
+            } finally {
+                clearTimeout(timer);
+            }
         },
         interpret: (body) => {
             if (body?.local) return { state: 'unavailable', detail: '本机/内网地址不压缩：原生保存已经够快，扩展会跳过' };
