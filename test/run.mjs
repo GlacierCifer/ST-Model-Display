@@ -1135,6 +1135,25 @@ test('模块挂载：mount 异步 reject 也不能算挂上', async () => {
     FeatureHost.resetFeatures();
 });
 
+test('模块挂载：前台重挂不再重新探测后端', async () => {
+    FeatureHost.resetFeatures();
+    let calls = 0;
+    FeatureHost.registerFeature({ id: 'back', needs: { minVersion: '0.8.14' }, isEnabled: () => true, mount: () => {}, unmount: () => {} });
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => { calls += 1; return { ok: true, status: 200, json: async () => ({ version: '0.8.18' }) }; },
+    }, async () => {
+        Backend.setMode('installed');
+        await FeatureHost.applyFeatures();
+        assert.ok(calls >= 1);
+        const first = calls;
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.equal(calls, first, '前台重挂不能重新探测后端');
+        assert.deepEqual(FeatureHost.mountedIds(), ['back']);
+    });
+    FeatureHost.resetFeatures();
+});
+
 test('模块挂载：用户选「未安装」时一个请求都不发，后端模块也不挂', async () => {
     FeatureHost.resetFeatures();
     let calls = 0;

@@ -53,14 +53,15 @@ function wantsBackend(feature) {
  * 没有需要后端的模块开启时，**不会去探测后端**（省掉那一个请求）。
  * @param {{forceDiscover?: boolean}} options
  */
-export async function applyFeatures({ forceDiscover = false } = {}) {
+export async function applyFeatures({ forceDiscover = false, discover = true } = {}) {
     if (applying) return applying;
     applying = (async () => {
         const features = [...registry.values()];
         const installed = Backend.mode() === 'installed';
         const enabledBackend = features.filter((feature) => feature.needs && (() => { try { return feature.isEnabled(); } catch { return false; } })());
         // 纯前端模式：不探测、不挂任何后端模块；前端模块（不声明 needs）不受影响。
-        if (installed && enabledBackend.length) await Backend.discover({ force: forceDiscover });
+        // discover=false：只按已有结论重算挂载（切回前台用），不再为一次前台切换去打后端。
+        if (discover && installed && enabledBackend.length) await Backend.discover({ force: forceDiscover });
 
         for (const feature of features) {
             let want = false;
@@ -135,10 +136,10 @@ try {
     document.addEventListener('stmd:backend', () => { void applyFeatures(); });
 } catch { /* 测试环境没有 document */ }
 
-// 切回前台时重新核对一次（发现结果有 5 分钟缓存，不会打请求风暴）：
-// 后端重启/卸载后，已挂载的模块能及时摘掉，不会一直挂着一个用不了的包装。
+// 切回前台只按已有结论重算挂载，不再重新发现后端：
+// 「登录时查一次、之后保持」比「每次前台都确认一遍」更符合使用习惯；后端真挂了由面板「重新检测」或刷新处理。
 try {
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') void applyFeatures();
+        if (document.visibilityState === 'visible') void applyFeatures({ discover: false });
     });
 } catch { /* 测试环境没有 document */ }

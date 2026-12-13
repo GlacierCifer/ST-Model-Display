@@ -61,7 +61,6 @@ export const BetaModule = {
     /** 运行环境：{ viaProxy }；null = 还没探测 */
     _env: null,
     _envPromise: null,
-    _lastProbeAt: 0,
     /** 本轮探测里「同一路径只请求一次」的缓存；只在 probeAll 期间存在，避免动作刷新读到旧响应 */
     _probeRound: null,
 
@@ -512,29 +511,23 @@ ${rows}
         if (!this._visBound) {
             this._visBound = true;
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible') {
-                    // 切回前台：重试预算清零，重新探一轮（否则后台耗尽的次数会让它一直显示连不上）。
-                    // 但已经探到「可用」的话 2 分钟内不重复（手机来回切 App 会变成请求风暴）。
-                    this._retry = 0;
-                    void this.probeAll({ throttled: true });
-                }
+                if (document.visibilityState !== 'visible') return;
+                // 已经连上就保持结论：切前台不再重查后端，只有从没连上过才自愈重试。
+                // （用户要的是「登录时查一次，查到就一直保持」，不是每次切回来都刷一遍状态）
+                if (BETA_FEATURES.some((feature) => this.stateOf(feature.id).state === 'ready')) return;
+                this._retry = 0;
+                void this.probeAll();
             });
         }
     },
 
-    async probeAll({ force = false, throttled = false } = {}) {
+    async probeAll({ force = false } = {}) {
         // 页面在后台时（iOS 会冻结网络请求）探测必然是超时：别白白花掉重试次数，
         // 等回到前台由 visibilitychange 再探。
         if (document.hidden) {
             for (const feature of BETA_FEATURES) this.setState(feature, { state: 'unknown' });
             return;
         }
-        // 切回前台的重复探测：后端已经确认可用就别整轮重打（15 个请求里还有 git fetch）
-        if (throttled && Date.now() - (this._lastProbeAt || 0) < 120000
-            && BETA_FEATURES.some((feature) => this.stateOf(feature.id).state === 'ready')) {
-            return;
-        }
-        this._lastProbeAt = Date.now();
         // 同一轮里多个功能共用同一个探测接口（例如 avatar / avatarOptimize 都用 /status）：
         // 只发一次，别让首开面板把同一个重接口打两遍
         this._probeRound = new Map();
