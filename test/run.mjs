@@ -611,6 +611,12 @@ test('停止通知：不清 pending（清掉看门狗就查不到服务端状态
 
 console.log('SettingsCache.js');
 
+/** 假的 performance.now：让「启动窗口」能可控地推进 */
+function fakeClock(start = 0) {
+    let t = start;
+    return { now: () => t, advance: (ms) => { t += ms; } };
+}
+
 const jsonOut = (value) => new Response(JSON.stringify(value), {
     status: 200,
     headers: { 'content-type': 'application/json' },
@@ -717,6 +723,34 @@ test('保存去重：保存成功后拉取缓存立即失效（不读过期的�
     assert.equal(saves, 1);
 });
 
+test('冷启动保存合并：窗口内连发 5 次只发最后一份，内容不丢', async () => {
+    const clock = fakeClock(0);
+    const sent = [];
+    const timers = [];
+    const timer = { set: (fn) => { timers.push(fn); return timers.length - 1; }, clear: () => {} };
+    const fetch = reuseFetch(async (url, init) => { sent.push(init.body); return jsonOut({ ok: true }); }, { startupHoldMs: 45000, now: clock.now, timer });
+    const bodies = ['{"n":1}', '{"n":2}', '{"n":3}', '{"n":4}', '{"n":5}'];
+    for (const body of bodies) {
+        const res = await fetch('/api/settings/save', { method: 'POST', body });
+        assert.equal(res.ok, true);
+    }
+    assert.equal(sent.length, 0, '窗口内一份都不该发');
+    assert.equal(timers.length, 1, '只挂一个到点触发器');
+    // 窗口到期：只发最后一份（前面几份必然被它覆盖）
+    timers[0]();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(sent, ['{"n":5}']);
+});
+
+test('冷启动保存合并：窗口外的保存照常立刻发', async () => {
+    const clock = fakeClock(0);
+    const sent = [];
+    const fetch = reuseFetch(async (url, init) => { sent.push(init.body); return jsonOut({ ok: true }); }, { startupHoldMs: 1000, now: clock.now });
+    clock.advance(5000); // 已过窗口
+    await fetch('/api/settings/save', { method: 'POST', body: '{"a":1}' });
+    assert.deepEqual(sent, ['{"a":1}']);
+});
+
 for (const item of queue) {
     try {
         await item.fn();
@@ -729,5 +763,7 @@ for (const item of queue) {
 }
 
 console.log(`\n${passed} 项通过`);
+
+
 
 

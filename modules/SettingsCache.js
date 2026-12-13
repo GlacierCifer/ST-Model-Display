@@ -26,6 +26,12 @@ const TTL_MS = 20 * 1000;
 
 let installed = false;
 
+/** 默认计时器：测试可以换成可控的假计时器。 */
+const realTimer = {
+    set: (fn, ms) => setTimeout(fn, ms),
+    clear: (id) => clearTimeout(id),
+};
+
 /** 请求体的稳定字符串标识：没有 body 当 {}，非字符串退回 String()。 */
 function bodyOf(init) {
     const body = init?.body;
@@ -38,11 +44,60 @@ function bodyOf(init) {
     }
 }
 
-/** 把一层缓存套在 fetch 上。返回新的 fetch —— 测试可以直接拿假 original 调它。 */
-export function reuseFetch(original) {
+/**
+ * 把一层缓存套在 fetch 上。返回新的 fetch —— 测试可以直接拿假 original 调它。
+ *
+ * @param {Function} original 原始 fetch
+ * @param {{startupHoldMs?:number, now?:()=>number}} options
+ *   startupHoldMs：页面加载后这段时间内的保存先「压住」，到点只发最后一份（冷启动实测会连发 5 份
+ *   内容完全相同的 3.5 MB 快照，等于白传 4 份；压住后只发 1 份）。测试默认 0 = 不压。
+ */
+export function reuseFetch(original, { startupHoldMs = 0, now = () => performance.now(), timer = realTimer } = {}) {
     let cache = null; // { key, status, statusText, headers, text, at }
     let shared = null; // { key, promise }：同 key 的并发调用等这一个
     let lastSavedBody = null;
+    let holdUntil = startupHoldMs > 0 ? now() + startupHoldMs : 0;
+    let pendingSave = null; // { body, init }
+    let flushTimer = null;
+    const stats = { seen: 0, deduped: 0, deferred: 0, flushed: 0, sent: 0 };
+    try { globalThis.__stmdSaveStats = stats; } catch { /* 仅诊断用 */ }
+
+    const deferredSave = () => new Response('{"ok":true,"deferred":true}', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+    });
+
+    /** 把压住的那一份真正发出去（用 keepalive：页面正在关也能发完）。 */
+    const flushSave = () => {
+        if (flushTimer !== null) { timer.clear(flushTimer); flushTimer = null; }
+        const pending = pendingSave;
+        pendingSave = null;
+        holdUntil = 0;
+        if (!pending) return;
+        try {
+            lastSavedBody = pending.body;
+            cache = null;
+            stats.flushed += 1;
+            // 不 await：调用方要的是「已经保存了」的答复，真正的请求自己跑
+            void original(pending.url, { ...pending.init, body: pending.body, keepalive: true })
+                .then((response) => { if (!response?.ok) console.warn('[stmd-settings] 延迟保存没成功', response?.status); })
+                .catch((error) => { console.warn('[stmd-settings] 延迟保存失败', error?.message || error); });
+        } catch (error) {
+            console.warn('[stmd-settings] 延迟保存异常', error?.message || error);
+        }
+    };
+
+    const scheduleFlush = () => {
+        if (flushTimer !== null) return;
+        flushTimer = timer.set(flushSave, Math.max(0, holdUntil - now()));
+    };
+
+    const w = globalThis;
+    if (typeof w.addEventListener === 'function') {
+        // 页面被关/切走：把压住的保存立刻发出去（keepalive 保证请求能带出浏览器）
+        w.addEventListener('pagehide', flushSave);
+        w.addEventListener('visibilitychange', () => { if (w.document?.visibilityState === 'hidden') flushSave(); });
+    }
 
     const fromCache = (hit) => new Response(hit.text, {
         status: hit.status || 200,
@@ -74,12 +129,25 @@ export function reuseFetch(original) {
             if (!url || method !== 'POST') return original(input, init);
 
             if (SAVE_RE.test(url)) {
+                stats.seen += 1;
                 const body = typeof init?.body === 'string' ? init.body : null;
-                if (body !== null && body === lastSavedBody) return dedupedSave();
+                // 冷启动这几十秒里，各扩展激活时会挨个整包保存；每次都只是「当前设置的快照」，
+                // 前几份必然被后一份覆盖。压到窗口结束只发最后一份。
+                if (body !== null && holdUntil && now() < holdUntil) {
+                    pendingSave = { url, init, body };
+                    stats.deferred += 1;
+                    scheduleFlush();
+                    return deferredSave();
+                }
+                if (body !== null && body === lastSavedBody) {
+                    stats.deduped += 1;
+                    return dedupedSave();
+                }
                 const response = await original(input, init);
                 if (response.ok && body !== null) {
                     lastSavedBody = body;
                     cache = null; // 设置变了：拉取缓存立刻失效
+                    stats.sent += 1;
                 }
                 return response;
             }
@@ -116,6 +184,11 @@ export const SettingsCache = {
         if (installed) return;
         installed = true;
         const original = globalThis.fetch.bind(globalThis);
-        globalThis.fetch = reuseFetch(original);
+        // 冷启动 45 秒内的保存先压住：实测一次冷启动会连发 5 份内容完全相同的 3.5 MB 快照
+        const holdMs = Number(globalThis.localStorage?.getItem('stmd.savesync.holdMs') ?? 45000);
+        globalThis.fetch = reuseFetch(original, { startupHoldMs: Number.isFinite(holdMs) ? holdMs : 45000 });
     },
 };
+
+
+
