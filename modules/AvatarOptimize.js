@@ -1,0 +1,148 @@
+/**
+ * 用户头像优化：列表里的头像懒加载 + 缩图。
+ *
+ * 背景（实测一次冷启动）：`/User Avatars/` 有 16 张 512px 的 PNG 原图，一共 **9 MB**，
+ * 而它们全部放在「用户设置」里那个**当前不可见**的人设列表里 —— 也就是说首屏一个像素都看不到，
+ * 却把 9 MB 全下完了，每张 240–910 KB。
+ *
+ * 这里做两件事（都不改酒馆源码）：
+ *   1. **懒加载**：给列表里的头像加 `loading=lazy`。容器不可见时浏览器不会加载，
+ *      等用户真的打开人设列表才下 —— 首屏直接省掉这 9 MB。
+ *   2. **缩图**：把列表头像的 src 换成插件的 `/avatar-thumb?w=256`（WebP，单张约 25 KB）。
+ *      默认**手机开、电脑关**（电脑上带宽不紧张，原图更清楚）；面板里可以手动开。
+ *
+ * 原图路径、导出流程、聊天里的大头像都不动：只换「列表里的小图」，失败了自动退回原图。
+ */
+const ENABLED_KEY = 'stmd.avatar.enabled';
+const THUMB_BASE = '/api/plugins/tavern-tools/avatar-thumb';
+const WIDTH = 256;
+const AVATAR_SRC_RE = /User(?:%20| )Avatars\//;
+const CONTAINERS = '#user_avatar_block, #persona_management, #persona_management_list, #user_avatar';
+
+let installed = false;
+let observer = null;
+let scanTimer = null;
+
+function isMobileLike() {
+    try {
+        if (matchMedia('(pointer: coarse)').matches) return true;
+        return window.innerWidth <= 768;
+    } catch {
+        return false;
+    }
+}
+
+function storedValue() {
+    try {
+        return localStorage.getItem(ENABLED_KEY);
+    } catch {
+        return null;
+    }
+}
+
+function fileNameOf(src) {
+    try {
+        const raw = src.split('?')[0].split('/').pop() || '';
+        return decodeURIComponent(raw);
+    } catch {
+        return '';
+    }
+}
+
+function applyToImage(img) {
+    if (!(img instanceof HTMLImageElement)) return;
+    if (img.dataset.stmdAvatar === '1') return;
+    if (!AVATAR_SRC_RE.test(img.getAttribute('src') || '')) return;
+    img.dataset.stmdAvatar = '1';
+    // 懒加载：容器不可见时浏览器干脆不加载
+    if (!img.getAttribute('loading')) img.setAttribute('loading', 'lazy');
+    img.setAttribute('decoding', 'async');
+    if (img.dataset.stmdThumb === '1') return; // 已经是缩图地址，别二次改写
+
+    if (!AvatarOptimize.enabled()) return;
+    const name = fileNameOf(img.getAttribute('src') || '');
+    if (!name || !/\.png$/i.test(name)) return;
+
+    const original = img.getAttribute('src');
+    img.dataset.stmdOrigin = original;
+    img.dataset.stmdThumb = '1';
+    img.dataset.stmdTried = '0';
+    // 缩图拿不到（后端没装/转换失败）就退回原图，绝不把头像变成空白
+    img.addEventListener('error', () => {
+        if (img.dataset.stmdTried === '1') return;
+        img.dataset.stmdTried = '1';
+        img.setAttribute('src', img.dataset.stmdOrigin || original);
+    }, { once: true });
+    img.setAttribute('src', `${THUMB_BASE}?file=${encodeURIComponent(name)}&w=${WIDTH}`);
+}
+
+function scan(root = document) {
+    const list = root.querySelectorAll
+        ? root.querySelectorAll(`${CONTAINERS} img`)
+        : [];
+    for (const img of list) applyToImage(img);
+    if (root.querySelectorAll) {
+        // 有些地方会直接塞进 <img src="…/User Avatars/…">：兜底再扫一遍（数量很少）
+        for (const img of root.querySelectorAll('img[src*="User%20Avatars"], img[src*="User Avatars"]')) applyToImage(img);
+    }
+}
+
+function scheduleScan() {
+    if (scanTimer) return;
+    scanTimer = setTimeout(() => {
+        scanTimer = null;
+        try { scan(document); } catch { /* ignore */ }
+    }, 120);
+}
+
+export const AvatarOptimize = {
+    /** 默认：手机开、电脑关；用户手动选过就按用户的。 */
+    enabled() {
+        const stored = storedValue();
+        if (stored === '0') return false;
+        if (stored === '1') return true;
+        return isMobileLike();
+    },
+
+    /** 手动设置；传 null 表示恢复默认（跟随设备）。 */
+    setEnabled(on) {
+        try {
+            if (on === null) localStorage.removeItem(ENABLED_KEY);
+            else localStorage.setItem(ENABLED_KEY, on ? '1' : '0');
+        } catch { /* ignore */ }
+    },
+
+    /** 用户有没有手动选过（面板显示「跟随设备」时要区分）。 */
+    hasChoice() {
+        const stored = storedValue();
+        return stored === '0' || stored === '1';
+    },
+
+    isMobile: isMobileLike,
+
+    init() {
+        if (installed) return;
+        installed = true;
+        try { scan(document); } catch { /* ignore */ }
+        try {
+            observer = new MutationObserver(() => scheduleScan());
+            observer.observe(document.body, { childList: true, subtree: true });
+        } catch { /* 没有 MutationObserver 就只在启动时扫一次 */ }
+    },
+
+    /** 开关变化后重新扫一遍（已经换成缩图的会保持缩图，关掉时把原图换回去）。 */
+    refresh() {
+        try {
+            if (!AvatarOptimize.enabled()) {
+                for (const img of document.querySelectorAll('img[data-stmd-thumb="1"]')) {
+                    const original = img.dataset.stmdOrigin;
+                    img.dataset.stmdThumb = '0';
+                    img.dataset.stmdAvatar = '0';
+                    img.dataset.stmdTried = '0';
+                    if (original) img.setAttribute('src', original);
+                }
+            }
+            scan(document);
+        } catch { /* ignore */ }
+    },
+};

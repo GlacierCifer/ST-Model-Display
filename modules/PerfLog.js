@@ -8,6 +8,7 @@
  */
 import { eventSource, event_types } from '../../../../../script.js';
 import { SaveGzip } from './SaveGzip.js';
+import { AvatarOptimize } from './AvatarOptimize.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
 const API = '/api/plugins/tavern-tools/telemetry/event';
@@ -248,7 +249,14 @@ export const PerfLog = {
                                 <label class="checkbox_label"><input type="checkbox" id="stmd_savegzip_toggle"><span>开启（gzip 上传）</span></label>
                                 <div class="stmd-beta-line" id="stmd_savegzip_note"></div>
                             </div>`;
-        return `${recoverBlock}${saveGzipBlock}
+        const avatarBlock = `
+                            <div class="stmd-patch" id="stmd_avataropt" style="margin-top: 10px;">
+                                <div class="stmd-patch-head"><span class="stmd-patch-title">用户头像优化</span></div>
+                                <div class="stmd-beta-line">人设列表里的头像是 512px 原图（16 张约 9 MB），首屏看不到却每次都会下。开启后：列表头像懒加载 + 换成 256px WebP（单张约 25 KB）。原图与导出流程不受影响。</div>
+                                <label class="checkbox_label"><input type="checkbox" id="stmd_avataropt_toggle"><span>开启（手机默认开，电脑默认关）</span></label>
+                                <div class="stmd-beta-line" id="stmd_avataropt_note"></div>
+                            </div>`;
+        return `${recoverBlock}${saveGzipBlock}${avatarBlock}
                             <div class="stmd-patch" id="stmd_perflog" style="margin-top: 10px;">
                                 <div class="stmd-patch-head">
                                     <span class="stmd-patch-title">卡顿排行（长线记录）</span>
@@ -336,9 +344,47 @@ export const PerfLog = {
             gzipToggle.addEventListener('change', () => {
                 SaveGzip.setEnabled(gzipToggle.checked);
                 syncGzipNote();
+
+        const avatarToggle = document.getElementById('stmd_avataropt_toggle');
+        const avatarNote = document.getElementById('stmd_avataropt_note');
+        const syncAvatarNote = () => {
+            if (!avatarNote) return;
+            const follow = AvatarOptimize.hasChoice() ? '' : '（当前跟随设备默认）';
+            avatarNote.textContent = (avatarToggle?.checked
+                ? '开启中：列表头像懒加载 + 256px 缩图'
+                : '已关闭：头像用原图（更清晰、更费流量）') + follow;
+        };
+        if (avatarToggle) {
+            avatarToggle.checked = AvatarOptimize.enabled();
+            avatarToggle.addEventListener('change', () => {
+                AvatarOptimize.setEnabled(avatarToggle.checked);
+                AvatarOptimize.refresh();
+                syncAvatarNote();
+            });
+        }
+        syncAvatarNote();
             });
         }
         syncGzipNote();
+
+        const avatarToggle = document.getElementById('stmd_avataropt_toggle');
+        const avatarNote = document.getElementById('stmd_avataropt_note');
+        const syncAvatarNote = () => {
+            if (!avatarNote) return;
+            const follow = AvatarOptimize.hasChoice() ? '' : '（当前跟随设备默认）';
+            avatarNote.textContent = (avatarToggle?.checked
+                ? '开启中：列表头像懒加载 + 256px 缩图'
+                : '已关闭：头像用原图（更清晰、更费流量）') + follow;
+        };
+        if (avatarToggle) {
+            avatarToggle.checked = AvatarOptimize.enabled();
+            avatarToggle.addEventListener('change', () => {
+                AvatarOptimize.setEnabled(avatarToggle.checked);
+                AvatarOptimize.refresh();
+                syncAvatarNote();
+            });
+        }
+        syncAvatarNote();
 
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');
         const copyRaw = root.querySelector('#stmd_perflog_copy_raw');
@@ -407,5 +453,6 @@ export const PerfLog = {
         }
     },
 };
+
 
 

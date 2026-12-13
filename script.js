@@ -17,6 +17,7 @@ import { BootModule } from './modules/Boot.js';
 import { PerfLog } from './modules/PerfLog.js';
 import { ResumeGen } from './modules/ResumeGen.js';
 import { SaveGzip } from './modules/SaveGzip.js';
+import { AvatarOptimize } from './modules/AvatarOptimize.js';
 import { SettingsCache } from './modules/SettingsCache.js';
 import { debug } from './modules/util.js';
 
@@ -160,6 +161,7 @@ function runIncidentInits() {
     runModule('打码模式', () => PrivacyMaskModule.init());
     runModule('模型显示', () => ModelDisplayModule.init());
     runModule('输入框', () => PlaceholderModule.init());
+    runModule('头像优化', () => AvatarOptimize.init());
     runModule('全局字体', () => GlobalFontModule.init());
     runModule('标语注入', () => SloganInjectionModule.init());
     runModule('主页分组', () => RecentFoldersModule.init());
@@ -896,4 +898,5 @@ $(document).ready(() => {
     };
     requestAnimationFrame(tick);
 });
+
 
