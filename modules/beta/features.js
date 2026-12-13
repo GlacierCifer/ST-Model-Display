@@ -259,6 +259,62 @@ export const BETA_FEATURES = [
         needsBackend: 'tavern-tools',
     },
     {
+        // 酒馆本体升级：这台机器多是「按 tag 下载的 detached HEAD」，`git pull` 没有上游，
+        // 只能显式抓 tag / 分支再检出，所以单独给一个入口（后端跑 install.sh --upgrade-tavern）。
+        id: 'tavernUpdate',
+        page: 'pinned',
+        title: '酒馆本体升级',
+        warning: '升级会重启酒馆（页面断几秒）。物化文件会自动先还原；升级完若新版在审计区间会自动重新物化，'
+            + '不在就保持原版等适配。',
+        note: '这里不是 `git pull`：按 tag 装的酒馆没有上游可拉，后端会用「抓取目标 tag / 分支 → 检出 → '
+            + '必要时重装依赖 → 重新物化 → 重启」的方式升级。默认跟官方最新正式版；也可以切到 release 分支跟随。',
+        probePath: '/api/plugins/tavern-tools/update/tavern',
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            const current = body.current || {};
+            const where = current.detached ? `tag ${current.tag || '?'}` : `分支 ${current.branch || '?'}`;
+            const latest = body.latest || '';
+            const newer = latest && current.version && latest !== current.version;
+            const last = body.lastUpgrade;
+            return {
+                state: 'ready',
+                detail: `当前 ${current.version || '?'}（${where} · ${current.commit || '?'}）· 官方最新 ${latest || (body.tagsError ? '查不到' : '未知')}`
+                    + (newer ? ' · 有新版本' : '')
+                    + (last ? ` · 上次升级 ${last.kind} ${last.ref}` : ''),
+                body,
+            };
+        },
+        actions: [
+            { label: '检查版本', path: '/api/plugins/tavern-tools/update/tavern', method: 'GET', refresh: true },
+            {
+                label: '升级到最新正式版',
+                path: '/api/plugins/tavern-tools/update/tavern',
+                method: 'POST',
+                body: { kind: 'tag', ref: 'latest' },
+                refresh: true,
+                confirm: '升级到官方最新正式版？\n\n会先还原物化文件 → 抓取并检出最新 tag → 必要时装依赖 → '
+                    + '新版仍在审计区间就自动重新物化 → 重启酒馆。\n页面会断开几秒，回来刷新即可。',
+            },
+            {
+                label: '切到 release 分支跟随',
+                path: '/api/plugins/tavern-tools/update/tavern',
+                method: 'POST',
+                body: { kind: 'branch', ref: 'release' },
+                refresh: true,
+                confirm: '切到 release 分支（官方稳定线）并跟随更新？\n\n会先还原物化文件 → 检出 release 分支 → '
+                    + '重新物化 → 重启酒馆。以后 release 有新提交，再点一次即可。',
+            },
+        ],
+        formatResult: (body) => {
+            if (!body) return '';
+            if (body.ok === false) return `没做：${body.reason || '未知原因'}`;
+            if (body.busy) return '上一次升级还在跑，等它结束';
+            if (body.tagsError) return `查官方 tag 失败：${body.tagsError}`;
+            return '';
+        },
+        needsBackend: 'tavern-tools',
+    },
+    {
         id: 'iosPatches',
         page: 'memory',
         title: 'iOS 专属修复',
@@ -292,3 +348,4 @@ export const BETA_FEATURES = [
         needsBackend: 'tavern-tools',
     },
 ];
+

@@ -502,7 +502,7 @@ test('测试中的页签：后端更新固定顶部，启动加速补丁在性�
     // 顶部固定：补丁总开关排在后端更新前面（升级酒馆前必须关掉它，所以要最显眼）
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'pinned').map((feature) => feature.id),
-        ['patchMode', 'selfUpdate'],
+        ['patchMode', 'selfUpdate', 'tavernUpdate'],
     );
     const patchMode = BETA_FEATURES.find((feature) => feature.id === 'patchMode');
     assert.ok(patchMode.warning.includes('升级酒馆前必须先关掉'), '总开关必须常驻提醒升级前关掉');
@@ -519,7 +519,7 @@ test('测试中的页签：后端更新固定顶部，启动加速补丁在性�
     assert.ok(ios.probePath.includes('group=ios'), 'iOS 修复应只取 ios 组');
     assert.ok(perf.probePath.includes('group=perf'), '启动加速应只取 perf 组');
     for (const feature of BETA_FEATURES) {
-        if (['selfUpdate', 'perfPatches', 'patchMode'].includes(feature.id)) continue;
+        if (['selfUpdate', 'perfPatches', 'patchMode', 'tavernUpdate'].includes(feature.id)) continue;
         assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
     }
 });
@@ -763,6 +763,7 @@ for (const item of queue) {
 }
 
 console.log(`\n${passed} 项通过`);
+
 
 
 
