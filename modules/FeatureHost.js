@@ -117,3 +117,11 @@ export const FeatureHost = { registerFeature, applyFeatures, mountedIds, feature
 try {
     document.addEventListener('stmd:backend', () => { void applyFeatures(); });
 } catch { /* 测试环境没有 document */ }
+
+// 切回前台时重新核对一次（发现结果有 5 分钟缓存，不会打请求风暴）：
+// 后端重启/卸载后，已挂载的模块能及时摘掉，不会一直挂着一个用不了的包装。
+try {
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void applyFeatures();
+    });
+} catch { /* 测试环境没有 document */ }

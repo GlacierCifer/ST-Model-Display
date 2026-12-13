@@ -825,10 +825,12 @@ test('后端发现：404 = 没有后端，记 7 天不再问', async () => {
         assert.equal(state.result, 'missing');
         assert.equal(Backend.available(), false);
         assert.equal(Backend.knownAbsent(), true);
+        const perRound = Backend.ENDPOINTS.length;
+        assert.equal(calls, perRound, '三个端点都会试一遍（都 404 才算没装）');
         await Backend.discover();
-        assert.equal(calls, 1, '缓存期内不该再发请求');
+        assert.equal(calls, perRound, '缓存期内不该再发请求');
         await Backend.discover({ force: true });
-        assert.equal(calls, 2, 'force 必须真查');
+        assert.equal(calls, perRound * 2, 'force 必须真查');
     });
 });
 
@@ -855,10 +857,28 @@ test('后端发现：网络错 = 暂时不可用，但要 15 分钟后才重试�
         localStorage: fakeStorage(),
         fetch: async () => { throw new Error('offline'); },
     }, async () => {
-        const state = await Backend.discover();
+        const state = await Backend.discover({ retries: 0 });
         assert.equal(state.result, 'error');
         assert.equal(Backend.available(), false);
         assert.equal(Backend.knownAbsent(), false, '网络抖动不能当成「没装后端」');
+    });
+});
+
+test('后端发现：便宜端点 404 时自动换下一个（/env → /health）', async () => {
+    const seen = [];
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async (url) => {
+            seen.push(String(url));
+            if (String(url).includes('/env')) return { ok: false, status: 404, json: async () => ({}) };
+            return { ok: true, status: 200, json: async () => ({ ok: true, version: '0.8.17' }) };
+        },
+    }, async () => {
+        const state = await Backend.discover();
+        assert.equal(state.result, 'ok');
+        assert.equal(state.version, '0.8.17');
+        assert.equal(state.via, '/api/plugins/tavern-tools/health');
+        assert.equal(seen.length, 2);
     });
 });
 
