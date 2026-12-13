@@ -1424,7 +1424,22 @@ body[data-theme="dark"] .stmd-beta-warn {
     flex-wrap: wrap;
 }
 
-.stmd-beta-actions button {
+/* 版本下拉 + 「升级到所选版本」：它不在 .stmd-beta-actions 里，
+   以前没吃到按钮外观，露出的就是主题默认的白底按钮。 */
+.stmd-tavern-pick {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.stmd-tavern-pick select {
+    flex: 1 1 8em;
+    min-width: 0;
+}
+
+.stmd-beta-actions button,
+.stmd-tavern-pick button {
     padding: 4px 10px;
     border-radius: 6px;
     border: 1px solid color-mix(in srgb, currentColor 45%, transparent) !important;
@@ -1434,8 +1449,18 @@ body[data-theme="dark"] .stmd-beta-warn {
     font-size: 0.86em;
 }
 
-.stmd-beta-actions button:hover {
+.stmd-beta-actions button:hover,
+.stmd-tavern-pick button:hover {
     background: color-mix(in srgb, currentColor 10%, transparent) !important;
+}
+
+.stmd-tavern-pick button {
+    white-space: nowrap;
+}
+
+.stmd-tavern-pick button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 /* 开关灰掉时连文字一起淡，避免看起来还能点 */
