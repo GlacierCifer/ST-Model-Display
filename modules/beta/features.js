@@ -193,11 +193,22 @@ export const BETA_FEATURES = [
         probePath: '/api/plugins/tavern-tools/status',
         interpret: (body) => {
             if (!body || body.ok === false) return { state: 'bad' };
-            // 版本/能力不满足时不能允许打开——开关不允许是装饰
-            if (!Backend.available('0.8.11') || !Backend.cap('avatar')) {
-                return { state: 'unavailable', detail: '后端缩图接口不可用（需要 0.8.11 起）' };
+            if (!Backend.available('0.8.11')) {
+                return { state: 'unavailable', detail: '后端低于 0.8.11，缺少人设头像能力' };
             }
-            return { state: 'ready', detail: AvatarOptimize.enabled() ? '已开启：列表头像懒加载 + 缩图' : '已关闭：头像用原图' };
+            // 后端扫 avatars/ 目录给的真实数字：几张、原图多大、缩图后大约多大
+            const info = body.capabilities?.personaAvatar;
+            const count = Number(info?.count || 0);
+            const mb = Number(info?.mb || 0);
+            const estMB = count ? Math.max(0.1, (count * 7) / 1024) : 0;
+            const stats = count > 0
+                ? `${count} 张 · 原图 ${mb.toFixed(1)} MB → 缩图后约 ${estMB.toFixed(1)} MB`
+                : (info?.available ? '还没上传人设头像' : '');
+            return {
+                state: 'ready',
+                detail: stats || '按 256px WebP 缩图 + 懒加载',
+                effect: stats ? `效果：${stats}；首屏不加载看不到的头像` : '',
+            };
         },
         isEnabled: () => AvatarOptimize.enabled(),
         onToggle: (on) => {

@@ -150,7 +150,7 @@ ${pinnedRows}
                                             title="查看说明" aria-label="查看说明">?</button>
                                         <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
                                     </div>
-                                    ${feature.benefit ? `<div class="stmd-beta-line stmd-beta-effect">效果：${feature.benefit}</div>` : ''}
+                                    ${feature.benefit ? `<div class="stmd-beta-line stmd-beta-effect" id="stmd_beta_${feature.id}_benefit">效果：${feature.benefit}</div>` : ''}
                                     <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${feature.id}_reason" style="display: none;"></div>
                                     <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
                                     <div class="stmd-beta-actions">
@@ -340,6 +340,14 @@ ${rows}
             }
         }).length;
         el.textContent = `逐项开关（${applied + enabledChildren}/${patches.length + children.length} 已启用）`;
+        const offNames = [
+            ...patches.filter((item) => item.status !== 'applied').map((item) => item.title),
+            ...children.filter((child) => !(
+                this.stateOf(child.id).state === 'ready'
+                && (typeof child.isEnabled === 'function' ? child.isEnabled() : Boolean(this.getSettings()[child.id]?.enabled))
+            )).map((child) => child.title),
+        ];
+        el.title = `未启用：${offNames.join('、') || '无'}`;
     },
 
     /** 折叠里的子项（父功能的 id → 子功能列表）。 */
@@ -691,6 +699,9 @@ ${rows}
             reason.style.display = show ? '' : 'none';
             reason.textContent = show ? String(state.detail || '') : '';
         }
+        // 有真实统计就替换掉写死的收益文案（比如人设头像：几张 / 多少 MB）
+        const benefitEl = document.getElementById(`stmd_beta_${feature.id}_benefit`);
+        if (benefitEl && state.effect) benefitEl.textContent = state.effect;
         const chip = document.getElementById(`stmd_beta_${feature.id}_state`);
         if (chip) {
             const info = STATE_TEXT[state.state] || STATE_TEXT.error;

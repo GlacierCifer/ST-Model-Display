@@ -77,9 +77,16 @@ ${actions}
     const childRows = children.length
         ? children.map((child) => module.featureRowHtml(child)).join('')
         : '';
+    const offNames = [
+        ...patches.filter((item) => item.status !== 'applied').map((item) => item.title),
+        ...children.filter((child) => !(
+            module.stateOf(child.id).state === 'ready'
+            && (typeof child.isEnabled === 'function' ? child.isEnabled() : Boolean(module.getSettings?.()[child.id]?.enabled))
+        )).map((child) => child.title),
+    ];
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">
-                                <summary id="stmd_patch_summary_${feature.id}">逐项开关（${enabledItems}/${totalItems} 已启用）</summary>
+                                <summary id="stmd_patch_summary_${feature.id}" title="未启用：${offNames.join('、') || '无'}">逐项开关（${enabledItems}/${totalItems} 已启用）</summary>
                                 ${rows}
                                 ${childRows}
                             </details>`;
