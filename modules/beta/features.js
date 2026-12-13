@@ -186,6 +186,7 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'memory',
         title: '人设头像优化',
+        benefit: '首屏省约 9 MB（16 张 512px 原图不下载）；打开人设列表后单张约 7 KB（256px WebP）',
         note: '人设列表里的头像是 512×768 的原图 PNG（实测 16 张共 9 MB），而这个列表在设置面板里、首屏根本看不到。'
             + '开启后：列表头像懒加载 + 换成 256px WebP（单张约 7 KB）。原图、导出、聊天里的大头像都不受影响。'
             + '手机默认开、电脑默认关（电脑上带宽不紧张，原图更清楚）。',

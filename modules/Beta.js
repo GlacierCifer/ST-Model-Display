@@ -150,6 +150,7 @@ ${pinnedRows}
                                             title="查看说明" aria-label="查看说明">?</button>
                                         <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
                                     </div>
+                                    ${feature.benefit ? `<div class="stmd-beta-line stmd-beta-benefit">${feature.benefit}</div>` : ''}
                                     <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${feature.id}_reason" style="display: none;"></div>
                                     <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
                                     <div class="stmd-beta-actions">
@@ -172,6 +173,7 @@ ${pinnedRows}
                                         <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
                                     </div>
                                     ${feature.warning ? `<div class="stmd-beta-warn">${feature.warning}</div>` : ''}
+                                    ${feature.benefit ? `<div class="stmd-beta-line stmd-beta-benefit">${feature.benefit}</div>` : ''}
                                     <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${feature.id}_reason" style="display: none;"></div>
                                     <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
                                     <div class="stmd-beta-panel" id="stmd_beta_${feature.id}_panel" style="display: none;"></div>
