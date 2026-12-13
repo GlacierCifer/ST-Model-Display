@@ -275,9 +275,21 @@ ${rows}
             chip.dataset.tone = installed ? 'ok' : 'off';
         }
         if (note) {
+            const state = Backend.state();
+            const detected = !installed && state.result === 'ok' && state.version;
             note.textContent = installed
                 ? '已启用探测：只会启用你开着的后端功能；取消勾选会立刻摘掉全部接管（SW / fetch 包装 / 头像缩图），回到纯前端。'
-                : '不勾选 = 纯前端模式：不探测、不发任何请求，后端优化全部关闭，酒馆就像没装过后端。勾选后会先探测一次，再启用你开着的后端功能。';
+                : detected
+                    ? `检测到本机后端 v${state.version}。点下面的按钮启用；不启用就保持纯前端，一个请求都不发。`
+                    : '不勾选 = 纯前端模式：默认不挂载后端功能；展开面板会检测一次，只用于提示是否装了后端。勾选后才会真正启用你开着的后端功能。';
+        }
+        const detectButton = document.getElementById('stmd_backend_detect');
+        if (detectButton) {
+            const state = Backend.state();
+            const detected = !installed && state.result === 'ok' && state.version;
+            detectButton.style.display = installed ? 'none' : '';
+            detectButton.dataset.ready = detected ? '1' : '';
+            detectButton.textContent = detected ? `检测到后端 v${state.version}，启用` : '检测本机后端';
         }
         const recheck = document.getElementById('stmd_beta_recheck');
         if (recheck) recheck.style.display = installed ? '' : 'none';
@@ -542,6 +554,11 @@ ${rows}
         if (this._suggesting) return;
         const button = document.getElementById('stmd_backend_detect');
         if (Backend.mode() === 'installed') return;
+        // 关键：把「纯前端」显式钉住。否则 discover 写入 result=ok 后，
+        // Backend.mode() 会因为「没有显式选择 + 有 ok 记录」自动变成 installed。
+        try {
+            if (localStorage.getItem('stmd.backend.mode') !== 'none') Backend.setMode('none');
+        } catch { /* 隐私模式 */ }
         this._suggesting = true;
         if (button) {
             button.disabled = true;
@@ -1011,6 +1028,8 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
+
+
 
 
 
