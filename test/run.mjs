@@ -517,14 +517,22 @@ test('测试中的页签：后端更新固定顶部，启动加速补丁在性�
     // 启动加速补丁归性能页，iOS 修复归内存页
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'perf').map((feature) => feature.id),
-        ['perfPatches', 'saveGzip'],
+        ['perfPatches', 'saveGzip', 'settingsPersist'],
+        '性能页逐项开关顺序：启动加速补丁 → 保存设置压缩 → 设置跨会话复用',
     );
+    // 保存压缩 / 设置复用：只保留一个开关，真实状态来自模块本身
+    for (const id of ['saveGzip', 'settingsPersist', 'avatarOptimize']) {
+        const feature = BETA_FEATURES.find((item) => item.id === id);
+        assert.equal(typeof feature.isEnabled, 'function', id + ' 应该由模块状态决定开关');
+        assert.equal(typeof feature.onToggle, 'function', id + ' 应该直接驱动模块，不再套一层面板');
+        assert.equal(feature.renderPanel, undefined, id + ' 不该再渲染一个带重复勾选框的面板');
+    }
     const ios = BETA_FEATURES.find((feature) => feature.id === 'iosPatches');
     const perf = BETA_FEATURES.find((feature) => feature.id === 'perfPatches');
     assert.ok(ios.probePath.includes('group=ios'), 'iOS 修复应只取 ios 组');
     assert.ok(perf.probePath.includes('group=perf'), '启动加速应只取 perf 组');
     for (const feature of BETA_FEATURES) {
-        if (['selfUpdate', 'perfPatches', 'saveGzip', 'patchMode', 'tavernUpdate'].includes(feature.id)) continue;
+        if (['selfUpdate', 'perfPatches', 'saveGzip', 'settingsPersist', 'patchMode', 'tavernUpdate'].includes(feature.id)) continue;
         assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
     }
 });
@@ -1122,12 +1130,6 @@ test('设置跨会话复用：关掉开关 = 只注销自己的 SW + 只清自�
     }, async () => { await SettingsPersist.init(); });
     assert.deepEqual(unregistered, ['ours'], '别注销别的 Service Worker');
     assert.deepEqual(deleted, ['stmd-settings-v1']);
-});
-
-test('设置跨会话复用：面板是一个独立卡片，开关 id 唯一', () => {
-    const html = SettingsPersist.renderHtml();
-    assert.ok(html.includes('id="stmd_settings_persist_toggle"'));
-    assert.ok(html.includes('id="stmd_settings_persist_note"'));
 });
 
 console.log('Beta.js 运行环境');

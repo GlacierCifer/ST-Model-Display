@@ -24,7 +24,6 @@ import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.j
 import { BETA_FEATURES } from './beta/features.js';
 import { BootModule } from './Boot.js';
 import { PerfLog } from './PerfLog.js';
-import { SettingsPersist } from './SettingsPersist.js';
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
 
@@ -181,9 +180,8 @@ ${pinnedRows}
                             <div class="stmd-tab-panel" data-page="perf" hidden>
                                 ${BootModule.renderHtml()}
 ${PerfLog.renderHtml()}
-${perfRows}
-${SettingsPersist.renderHtml()}
 ${PerfLog.renderRecoverHtml()}
+${perfRows}
                             </div>`;
         }
         if (page === 'display') {
@@ -378,12 +376,17 @@ ${rows}
             document.getElementById(`stmd_beta_${feature.id}_toggle`)
                 ?.addEventListener('change', async (event) => {
                     const enabled = Boolean(event.target.checked);
-                    const store = this.getSettings();
-                    if (!store[feature.id]) return;
-                    store[feature.id].enabled = enabled;
-                    this.saveSettings();
-                    if (enabled) this.mount(feature);
-                    else this.unmount(feature);
+                    if (typeof feature.onToggle === 'function') {
+                        // 只有这一个开关，不再套一层面板
+                        feature.onToggle(enabled);
+                    } else {
+                        const store = this.getSettings();
+                        if (!store[feature.id]) return;
+                        store[feature.id].enabled = enabled;
+                        this.saveSettings();
+                        if (enabled) this.mount(feature);
+                        else this.unmount(feature);
+                    }
                     // 开关直接驱动后端的功能（比如补丁总开关）：点开关就执行，执行完再按服务端实际状态回正
                     if (typeof feature.toggleAction === 'function') {
                         await this.runAction(feature, feature.toggleAction(enabled));
@@ -615,7 +618,8 @@ ${rows}
 
         const toggle = document.getElementById(`stmd_beta_${feature.id}_toggle`);
         const settings = this.getSettings()[feature.id];
-        const enabled = Boolean(settings?.enabled);
+        // 「直接开关型」功能（保存压缩、设置复用）的真实状态在模块自己的设置里
+        const enabled = typeof feature.isEnabled === 'function' ? Boolean(feature.isEnabled()) : Boolean(settings?.enabled);
         const ready = state.state === 'ready';
 
         if (toggle) {

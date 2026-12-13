@@ -2,6 +2,7 @@
 import { AvatarOptimize } from '../AvatarOptimize.js';
 import { Backend } from '../Backend.js';
 import { SaveGzip } from '../SaveGzip.js';
+import { SettingsPersist } from '../SettingsPersist.js';
 import {
     renderPatchesPanel, bindPatchesPanel,
     renderDedupePanel, bindDedupePanel,
@@ -196,33 +197,16 @@ export const BETA_FEATURES = [
             }
             return { state: 'ready', detail: AvatarOptimize.enabled() ? '已开启：列表头像懒加载 + 缩图' : '已关闭：头像用原图' };
         },
-        renderPanel: (feature) => `
-                            <div class="stmd-beta-line" id="stmd_avataropt_line"></div>
-                            <label class="checkbox_label"><input type="checkbox" id="stmd_avataropt_toggle"><span>开启（懒加载 + 256px 缩图）</span></label>
-                            <div class="stmd-beta-line" id="stmd_avataropt_note"></div>`,
-        bindPanel: (feature, module, panel) => {
-            const toggle = panel.querySelector('#stmd_avataropt_toggle');
-            const note = panel.querySelector('#stmd_avataropt_note');
-            const line = panel.querySelector('#stmd_avataropt_line');
-            const sync = () => {
-                const follow = AvatarOptimize.hasChoice() ? '' : '（当前跟随设备默认）';
-                if (toggle) toggle.checked = AvatarOptimize.enabled();
-                if (line) line.textContent = AvatarOptimize.enabled() ? '状态：已开启' : '状态：已关闭';
-                if (note) {
-                    note.textContent = (toggle?.checked
-                        ? '列表头像懒加载 + 256px WebP；首次打开人设列表时才下载'
-                        : '头像用原图：更清晰、更费流量') + follow;
-                }
-            };
-            if (toggle) {
-                toggle.addEventListener('change', () => {
-                    // 手动改过就记住用户的选择，不再跟随设备默认
-                    AvatarOptimize.setEnabled(toggle.checked);
-                    AvatarOptimize.refresh();
-                    sync();
-                });
+        isEnabled: () => AvatarOptimize.enabled(),
+        onToggle: (on) => {
+            // 只有一个开关：直接驱动模块（不再在里面套一个重复的勾选框）
+            AvatarOptimize.setEnabled(on);
+            if (on) {
+                AvatarOptimize.init();
+                AvatarOptimize.refresh();
+            } else {
+                AvatarOptimize.cleanup();
             }
-            sync();
         },
         needsBackend: 'tavern-tools',
     },
@@ -422,40 +406,41 @@ export const BETA_FEATURES = [
         needsBackend: 'tavern-tools',
     },
     {
-        // 保存设置压缩：从「卡顿面板」里搬出来，放到启动加速补丁下面。
+        // 保存设置压缩：只保留这一个开关（不再在里面套一个重复的勾选框）。
         id: 'saveGzip',
         backend: true,
         page: 'perf',
         title: '保存设置压缩',
-        note: '保存设置是整包上传（实测一次 ~3.5 MB，跨境链路上 4~30 秒）。开启后先 gzip 再传（约 1 MB），失败自动退回明文重发。注意：酒馆 1.19.1 自己也会压缩保存请求，这个开关主要是给老版本用的。',
+        note: '保存设置是整包上传。开启后先 gzip 再传（约 1 MB），失败自动退回明文；本机/内网地址不压缩。'
+            + '酒馆 1.19.1 自己也会压缩保存请求，这个开关主要是给老版本用的。',
         probePath: '/api/plugins/tavern-tools/status',
+        isEnabled: () => SaveGzip.enabled(),
+        onToggle: (on) => SaveGzip.setEnabled(on),
         interpret: (body) => (body && body.ok !== false
             ? { state: 'ready', detail: SaveGzip.enabled() ? '已开启：先压缩再上传' : '已关闭：整包明文上传' }
             : { state: 'bad' }),
-        renderPanel: () => `
-                            <div class="stmd-beta-line" id="stmd_savegzip_line"></div>
-                            <label class="checkbox_label"><input type="checkbox" id="stmd_savegzip_toggle"><span>开启（gzip 上传）</span></label>
-                            <div class="stmd-beta-line" id="stmd_savegzip_note"></div>`,
-        bindPanel: (feature, module, panel) => {
-            const toggle = panel.querySelector('#stmd_savegzip_toggle');
-            const note = panel.querySelector('#stmd_savegzip_note');
-            const line = panel.querySelector('#stmd_savegzip_line');
-            const sync = () => {
-                if (toggle) toggle.checked = SaveGzip.enabled();
-                if (line) line.textContent = SaveGzip.enabled() ? '状态：已开启' : '状态：已关闭';
-                if (note) {
-                    note.textContent = toggle?.checked
-                        ? '开启中：保存设置先压缩再上传（服务端不认会自动退回明文）'
-                        : '已关闭：每次保存都是整包明文上传';
-                }
-            };
-            if (toggle) {
-                toggle.addEventListener('change', () => {
-                    SaveGzip.setEnabled(toggle.checked);
-                    sync();
-                });
+        needsBackend: 'tavern-tools',
+    },
+    {
+        // 设置跨会话复用：同样只保留这一个开关（原来是页面上单独一张卡片，已收进逐项开关）。
+        id: 'settingsPersist',
+        backend: true,
+        page: 'perf',
+        title: '设置跨会话复用',
+        note: '酒馆每次冷启动都整包拉一次设置（线上 gzip 后约 0.92 MB）。开启后由 Service Worker 先核对内容指纹，'
+            + '没变就直接用上次缓存，变了才重新下载。需要后端 0.8.14 起、https 或 localhost。',
+        probePath: '/api/plugins/tavern-tools/settings/hash',
+        isEnabled: () => SettingsPersist.enabled(),
+        onToggle: (on) => SettingsPersist.setEnabled(on),
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            if (!Backend.available('0.8.14') || !Backend.cap('settingsCache')) {
+                return { state: 'unavailable', detail: '需要后端 0.8.14 起' };
             }
-            sync();
+            if (!SettingsPersist.isSupported()) {
+                return { state: 'unavailable', detail: '当前不是安全上下文（https / localhost），浏览器不允许 Service Worker' };
+            }
+            return { state: 'ready', detail: SettingsPersist.enabled() ? '已开启：冷启动复用设置响应' : '已关闭：每次冷启动都重新下载' };
         },
         needsBackend: 'tavern-tools',
     },

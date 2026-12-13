@@ -26,6 +26,7 @@ export const SaveGzip = {
 
     setEnabled(on) {
         try { localStorage.setItem(ENABLED_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+        if (on) this.init();
     },
 
     init() {

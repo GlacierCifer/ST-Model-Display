@@ -421,7 +421,6 @@ function afterPanelBuild() {
     runModule('滚动条面板', () => ScrollbarModule.refreshUi());
     runModule('渲染器面板', () => RendererModule.refreshStatusUi());
     runModule('卡顿日志面板', () => PerfLog.bind());
-    runModule('设置跨会话复用面板', () => SettingsPersist.bind());
 }
 
 /**

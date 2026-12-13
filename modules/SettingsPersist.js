@@ -138,29 +138,12 @@ async function cacheInfo() {
     }
 }
 
-function formatBytes(bytes) {
-    if (!bytes) return '0 B';
-    if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
-    return `${Math.round(bytes / 1024)} KB`;
-}
-
-function formatAge(at) {
-    if (!at) return '未知';
-    const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
-    if (minutes < 1) return '刚刚';
-    if (minutes < 60) return `${minutes} 分钟前`;
-    const hours = Math.round(minutes / 60);
-    if (hours < 24) return `${hours} 小时前`;
-    return `${Math.round(hours / 24)} 天前`;
-}
-
 export const SettingsPersist = {
     enabled,
     setEnabled,
     status,
     init,
-    renderHtml,
-    bind,
+    isSupported: supported,
 };
 
 function setEnabled(on) {
@@ -194,96 +177,6 @@ function init() {
     return ensureRegistered();
 }
 
-function renderHtml() {
-    return `
-                            <div class="stmd-patch" id="stmd_settings_persist" style="margin-top: 10px;">
-                                <div class="stmd-patch-head">
-                                    <span class="stmd-patch-title">设置跨会话复用</span>
-                                    <span class="stmd-beta-chip" data-tone="idle" id="stmd_settings_persist_state">检测中…</span>
-                                </div>
-                                <div class="stmd-beta-line">酒馆每次冷启动都整包拉一次设置（线上 gzip 后约 0.92 MB）。开启后由后台核对「内容指纹」：没变就直接用上次的缓存，变了才重新下载。指纹按 settings.json + 各预设目录 + 酒馆源码算，多设备/升级酒馆都会自动失效。</div>
-                                <label class="checkbox_label"><input type="checkbox" id="stmd_settings_persist_toggle"><span>开启（需要 https 或 localhost）</span></label>
-                                <div class="stmd-beta-line" id="stmd_settings_persist_note"></div>
-                            </div>`;
-}
-
-function bind() {
-    const root = document.getElementById('stmd_settings_persist');
-    if (!root || root.dataset.bound === '1') return;
-    root.dataset.bound = '1';
-
-    const toggle = root.querySelector('#stmd_settings_persist_toggle');
-    const chip = root.querySelector('#stmd_settings_persist_state');
-    const note = root.querySelector('#stmd_settings_persist_note');
-    let attempts = 0;
-
-    const sync = async () => {
-        const info = await status();
-        const backendOk = info.backend;
-        const pureFrontend = Backend.mode() !== 'installed';
-        if (toggle) {
-            toggle.checked = (pureFrontend || !backendOk) ? false : info.enabled;
-            toggle.disabled = pureFrontend || !info.supported || !backendOk;
-        }
-        if (chip) {
-            const text = !info.supported ? '不可用'
-                : (pureFrontend ? '未安装（纯前端）'
-                    : (!backendOk ? '后端不可用'
-                        : (!info.enabled ? '已关闭'
-                            : (info.registered ? '已开启' : '注册中…'))));
-            chip.textContent = text;
-            chip.dataset.tone = (!info.supported || !backendOk) ? 'off'
-                : (info.enabled && info.registered ? 'ok' : (info.enabled ? 'warn' : 'off'));
-        }
-        // 注册是异步的（面板可能比 SW 先就绪）：没就绪就隔一会儿再看几次，别让卡片一直显示「未就绪」
-        if (backendOk && info.enabled && info.supported && !info.registered && attempts < 6) {
-            // 面板探测事件可能发生在 bind 之前：这里自己补一次注册（幂等）
-            if (attempts === 0) void ensureRegistered();
-            attempts += 1;
-            setTimeout(() => void sync(), 1500);
-        }
-        if (!note) return;
-        if (pureFrontend) {
-            note.textContent = '后端功能已全部关闭：不探测、不发请求、不注册 SW。要启用它，先勾选「测试中 → 这台机器装了后端扩展」。';
-            return;
-        }
-        if (!info.supported) {
-            note.textContent = '当前不是安全上下文（需要 https 或 localhost），浏览器不允许注册 Service Worker，这个功能在本页不可用。';
-        } else if (!backendOk) {
-            const state = Backend.state();
-            if (info.backendVersion) {
-                note.textContent = `后端版本过旧（${info.backendVersion}）：这个功能需要 0.8.14 起。更新后端后刷新一次即可。`;
-            } else if (state.result === 'missing') {
-                note.textContent = '后端不可用（没装，或插件没挂载）。这个功能需要后端 0.8.14 起：装好后打开「测试中」点一次「重新检测」即可（不点的话最多一天后自动发现）。';
-            } else if (state.result === 'error') {
-                note.textContent = '后端暂时不可达（网络或服务没起来）：不影响前端使用，恢复后刷新一次即可。';
-            } else {
-                note.textContent = '还没查过后端：稍等或打开「测试中」点一次「重新检测」。';
-            }
-        } else if (!info.enabled) {
-            note.textContent = '已关闭：每次启动都会真下载整份设置。';
-        } else if (!info.registered) {
-            note.textContent = '正在注册 Service Worker…（首次或更新后需要一次页面加载才完全生效）';
-        } else if (info.cached) {
-            note.textContent = `已开启：缓存了 ${formatBytes(info.cached.bytes)}（${formatAge(info.cached.at)}存的）。下次启动指纹一致就直接用它。`;
-        } else {
-            note.textContent = '已开启：还没有缓存，本页这次启动会正常下载并顺手存下来。';
-        }
-    };
-
-    if (toggle) {
-        toggle.addEventListener('change', async () => {
-            setEnabled(toggle.checked);
-            await sync();
-        });
-    }
-    // 面板探测到后端（或标记为不存在）时，卡片要跟着变，而不是停在「检测中/未就绪」
-    document.addEventListener('stmd:backend', () => {
-        void sync();
-        if (Backend.available(MIN_BACKEND)) void ensureRegistered();
-    });
-    void sync();
-}
 
 // 有后端（>=0.8.14，提供 /settings/hash 与 /sw.js）且用户开启时，才注册 Service Worker。
 FeatureHost.registerFeature({
