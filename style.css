@@ -3085,6 +3085,8 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 #world_popup_entries_list .world_entry .inline-drawer-header {
     position: relative;
     min-height: 42px;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
     padding-right: 30px !important;
 }
 
@@ -3293,4 +3295,5 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     font-size: 10px;
     opacity: 0.5;
 }
+
 
