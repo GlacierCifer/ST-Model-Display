@@ -37,6 +37,12 @@ const STYLE_TEXT = `
         box-sizing: border-box !important;
     }
 
+    /* 多选块在 flex 行里会被压成 0 宽，chips 跟着只剩十几像素；强制它单独占一行 */
+    #WorldInfo.${CLASS} #WIMultiSelector .range-block-range {
+        flex: 1 1 100% !important;
+        align-self: stretch !important;
+    }
+
     #WorldInfo.${CLASS} #WIMultiSelector .select2-selection--multiple {
         overflow-x: hidden !important;
     }
