@@ -189,8 +189,20 @@ export const ResumeGen = {
         };
 
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') void this.recover();
+            if (document.visibilityState === 'visible') {
+                void this.recover();
+                void this.watchdog();
+            }
         });
+        // 点停止没反应时（abortController 已经不在了），1 秒后自己再判断一次
+        document.addEventListener('click', (event) => {
+            const target = event.target instanceof Element ? event.target.closest('#mes_stop') : null;
+            if (target) setTimeout(() => void this.watchdog(true), 1000);
+        }, false);
+        // 生成中每 5 秒对比一次服务端状态：前端可能早就断了，但 UI 还停在「生成中」
+        setInterval(() => {
+            if (document.body.dataset.generating) void this.watchdog();
+        }, 5000);
         // 页面重开时 init 里那次 recover 往往还没打开聊天（拿不到 chatId），等聊天加载后再查一遍
         try {
             const ctx = SillyTavern.getContext();
@@ -199,6 +211,49 @@ export const ResumeGen = {
         } catch { /* ignore */ }
         // 上次被系统杀掉、重新打开页面的场景
         void this.recover();
+    },
+
+    /**
+     * 生成看门狗：前端可能卡在「生成中」——切后台时 iOS 会冻结 fetch，那个请求永远不 settle，
+     * 酒馆的 Generate() 走不到 finally，于是 body.dataset.generating 一直为 true，
+     * 发送按钮不回来；此时点停止也没用（stopGeneration 只在 abortController 还在时才动 UI）。
+     *
+     * 判据只用服务端事实：这条生成在服务端是否还在 running。
+     * 连续两次都不是 running 才动手，避免误伤真实生成。
+     */
+    async watchdog(force = false) {
+        try {
+            if (!document.body.dataset.generating) return;
+            const pending = readPending();
+            if (!pending?.id) return;
+            if (Date.now() - Number(pending.startedAt || 0) < 10000) return;
+            if (this._watchBusy) return;
+            this._watchBusy = true;
+
+            let data = null;
+            try {
+                const headers = await getHeaders();
+                const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pending.id)}`, { headers });
+                if (response.ok) data = await response.json();
+            } catch { /* 取不到就下次再说 */ } finally {
+                this._watchBusy = false;
+            }
+            if (data?.status === 'running') {
+                this._stuck = 0;
+                return;
+            }
+            this._stuck = (this._stuck || 0) + 1;
+            if (!(this._stuck >= 2 || (force && this._stuck >= 1))) return;
+
+            console.warn('[stmd-resume] 前端卡在生成中，按服务端状态强制恢复');
+            this._stuck = 0;
+            const ctx = SillyTavern.getContext();
+            try { ctx.stopGeneration?.(); } catch { /* ignore */ }
+            // activateSendButtons 是酒馆里唯一会把「生成中」整套状态复位的地方
+            try { ctx.activateSendButtons?.(); } catch { /* ignore */ }
+            this._retry = 0;
+            void this.recover();
+        } catch { /* 看门狗自己不能抛 */ }
     },
 
     /** 回来时检查：后台那次生成有没有内容。 */
