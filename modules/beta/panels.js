@@ -64,6 +64,8 @@ ${actions}
     const totalItems = patches.length + children.length;
     const enabledChildren = children.filter((child) => {
         try {
+            // 不可用（版本不够 / 非安全上下文 / 后端不认）就等于没启用，不能算进 x/15
+            if (module.stateOf(child.id).state !== 'ready') return false;
             return typeof child.isEnabled === 'function'
                 ? Boolean(child.isEnabled())
                 : Boolean(module.getSettings?.()[child.id]?.enabled);
@@ -77,7 +79,7 @@ ${actions}
         : '';
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">
-                                <summary>逐项开关（${enabledItems}/${totalItems} 已启用）</summary>
+                                <summary id="stmd_patch_summary">逐项开关（${enabledItems}/${totalItems} 已启用）</summary>
                                 ${rows}
                                 ${childRows}
                             </details>`;

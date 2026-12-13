@@ -322,6 +322,26 @@ ${rows}
         if (valid === 'memory' && group.classList.contains('open')) this.ensureProbed();
     },
 
+    /** 重新计算并刷新「逐项开关（x/15 已启用）」：不可用的子项不算启用。 */
+    updateFoldSummary(parentId) {
+        const el = document.getElementById('stmd_patch_summary');
+        if (!el) return;
+        const patches = this.stateOf(parentId).body?.patches || [];
+        const applied = patches.filter((item) => item.status === 'applied').length;
+        const children = this.foldChildren(parentId);
+        const enabledChildren = children.filter((child) => {
+            if (this.stateOf(child.id).state !== 'ready') return false;
+            try {
+                return typeof child.isEnabled === 'function'
+                    ? Boolean(child.isEnabled())
+                    : Boolean(this.getSettings()[child.id]?.enabled);
+            } catch {
+                return false;
+            }
+        }).length;
+        el.textContent = `逐项开关（${applied + enabledChildren}/${patches.length + children.length} 已启用）`;
+    },
+
     /** 折叠里的子项（父功能的 id → 子功能列表）。 */
     foldChildren(parentId) {
         return BETA_FEATURES.filter((feature) => feature.inFold === parentId);
@@ -357,6 +377,8 @@ ${rows}
                     if (typeof feature.onToggle === 'function') {
                         // 只有这一个开关，不再套一层面板
                         feature.onToggle(enabled);
+                        if (feature.inFold) this.updateFoldSummary(feature.inFold);
+                        this.setState(feature, this.stateOf(feature.id));
                     } else {
                         const store = this.getSettings();
                         if (!store[feature.id]) return;
@@ -706,6 +728,7 @@ ${rows}
             this.mount(feature);
             this.renderDetail(feature, state.detail || '');
         }
+        if (feature.inFold) this.updateFoldSummary(feature.inFold);
     },
 
     // ── 功能面板（只在探测通过且用户开启后渲染）────────────
