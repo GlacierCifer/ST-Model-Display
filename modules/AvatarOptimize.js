@@ -21,6 +21,8 @@ const AVATAR_SRC_RE = /User(?:%20| )Avatars\//;
 // 已经不是 /User Avatars/ 原图了。这种 URL 只加懒加载、**不**换成我们的缩图
 // （酒馆的缩略图更小，换成 256px 反而更大）。
 const PERSONA_THUMB_RE = /\/thumbnail\?type=persona\b/;
+import { Backend } from './Backend.js';
+
 const CONTAINERS = '#user_avatar_block, #persona_management, #persona_management_list, #user_avatar';
 
 let installed = false;
@@ -69,6 +71,8 @@ function applyToImage(img) {
     if (img.dataset.stmdThumb === '1') return; // 已经是缩图地址，别二次改写
 
     if (!AvatarOptimize.enabled()) return;
+    // 没确认过后端就别把 src 换到 /avatar-thumb：没装后端时那是一个 404 图片请求
+    if (!Backend.available('0.8.11')) return;
     const name = fileNameOf(img.getAttribute('src') || '');
     if (!name || !/\.png$/i.test(name)) return;
 

@@ -5,6 +5,8 @@
  * 参考 ChatGPT / AI SDK resumable streams 的做法：不依赖连接不断，依赖服务端存下来的数据。
  * 代理失败会自动回退到原地址，生成不受影响。
  */
+import { Backend } from './Backend.js';
+
 const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
 const PENDING_KEY = 'stmd.gen.pending';
 const ENABLED_KEY = 'stmd.genproxy.enabled';
@@ -136,7 +138,7 @@ export const ResumeGen = {
         try { window.__stmdResumeGen = true; window.__stmdGenProxyEnabled = enabled(); } catch { /* ignore */ }
         // 上线探针：服务端日志能确认「页面加载了哪个版本、代理开没开」
         try {
-            fetch('/api/plugins/tavern-tools/gen-ping?version=' + encodeURIComponent(window.__STMD_VERSION__ || '?')
+            if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?version=' + encodeURIComponent(window.__STMD_VERSION__ || '?')
                 + '&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {});
         } catch { /* ignore */ }
 
@@ -162,8 +164,10 @@ export const ResumeGen = {
         window.fetch = async (input, init = {}) => {
             const url = typeof input === 'string' ? input : input?.url;
             if (!url || !GEN_RE.test(url)) return original(input, init);
+            // 已经确认过没有后端：直接走原地址，不再每次都撞一个 404
+            if (Backend.knownAbsent()) return original(input, init);
             // 诊断：让服务端知道「包装器真的看到了生成请求」以及当时的开关状态
-            try { fetch('/api/plugins/tavern-tools/gen-ping?hit=gen&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {}); } catch { /* ignore */ }
+            try { if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?hit=gen&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {}); } catch { /* ignore */ }
             if (!enabled()) return original(input, init);
 
             const path = new URL(url, location.href).pathname;
@@ -182,6 +186,18 @@ export const ResumeGen = {
                 headers['x-tt-chat'] = encodeURIComponent(String(ctx.chatId));
             }
                 const response = await original(target, { ...init, headers });
+                // 没装后端时插件路由是 404（酒馆的 HTML 404 页）：退回原地址。
+                // 注意不能把所有 404 都当「没后端」——上游也可能返回 JSON 的 404（比如模型名不对），那种要原样交给酒馆。
+                if (response.status === 404) {
+                    try {
+                        const text = await response.clone().text();
+                        if (/^\s*<!doctype html/i.test(text) || /<html[\s>]/i.test(text.slice(0, 200))) {
+                            Backend.noteAbsent();
+                            writePending(null);
+                            return original(input, init);
+                        }
+                    } catch { /* 读不到就按上游 404 处理 */ }
+                }
                 // 只有代理自己挂了（502）才回退原地址；4xx/5xx（含 429）原样交给酒馆
                 if (response.status === 502 && !init?.signal?.aborted) {
                     writePending(null);
@@ -194,7 +210,7 @@ export const ResumeGen = {
                 if (error?.name === 'AbortError' || init?.signal?.aborted) throw error;
                 // 代理没走通：记一笔（服务端日志能看到原因），然后退回直连，生成不受影响
                 try {
-                    fetch('/api/plugins/tavern-tools/gen-ping?fallback=1&err=' + encodeURIComponent(String(error?.message || error)), { keepalive: true }).catch(() => {});
+                    if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?fallback=1&err=' + encodeURIComponent(String(error?.message || error)), { keepalive: true }).catch(() => {});
                 } catch { /* ignore */ }
                 writePending(null);
                 return original(input, init);

@@ -25,6 +25,7 @@ import { BETA_FEATURES } from './beta/features.js';
 import { BootModule } from './Boot.js';
 import { PerfLog } from './PerfLog.js';
 import { SettingsPersist } from './SettingsPersist.js';
+import { Backend } from './Backend.js';
 
 export { versionAtLeast, classifyHttp, classifyProbe, PROBE_TIMEOUT_MS, parseVersion } from './beta/classify.js';
 export { BETA_FEATURES } from './beta/features.js';
@@ -268,7 +269,8 @@ ${rows}
             recheck.addEventListener('click', (event) => {
                 event.preventDefault();
                 this._probed = false;
-                this.probeAll();
+                Backend.clearAbsent();
+                this.probeAll({ force: true });
             });
         }
 
@@ -346,7 +348,7 @@ ${rows}
         }
     },
 
-    async probeAll() {
+    async probeAll({ force = false } = {}) {
         // 页面在后台时（iOS 会冻结网络请求）探测必然是超时：别白白花掉重试次数，
         // 等回到前台由 visibilitychange 再探。
         if (document.hidden) {
@@ -354,6 +356,26 @@ ${rows}
             return;
         }
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
+        // 已知这台机器没有后端：一个请求都不发，直接显示「未检测到后端」。
+        // 想重新确认就点「重新检测」（会清掉这个记忆再真探一次）。
+        if (!force && Backend.knownAbsent()) {
+            for (const feature of BETA_FEATURES) {
+                this.setState(feature, { state: 'missing', detail: '本浏览器上次探测没找到后端；装好后点「重新检测」' });
+            }
+            this.updateGuide();
+            return;
+        }
+        // 先用最便宜的 /status 确认后端在不在：不在就停下，别让每一条功能各撞一个 404
+        const backendState = await this.probeBackend();
+        if (backendState !== 'ok') {
+            for (const feature of BETA_FEATURES) {
+                this.setState(feature, backendState === 'missing'
+                    ? { state: 'missing', detail: '插件没有挂载（/api/plugins/tavern-tools 404）' }
+                    : { state: 'offline', detail: '后端不可达（网络错误 / 超时）' });
+            }
+            this.updateGuide();
+            return;
+        }
         await this.ensureEnv();
         await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
         this.updateGuide();
@@ -372,6 +394,23 @@ ${rows}
                 void this.probeAll();
             }, delay);
         }
+    },
+
+    /**
+     * 先确认「后端在不在」：一次 GET /status。
+     * - 200：记下版本（其它模块靠它决定要不要发请求），返回 true；
+     * - 404：插件路由不存在 → 记「不存在」，返回 false（不标成网络错误，避免误导）；
+     * - 0/5xx：网络或后端异常 → 返回 false，但**不**记「不存在」（可能只是抖了一下）。
+     */
+    async probeBackend() {
+        const result = await this.fetchJson('/api/plugins/tavern-tools/status', { method: 'GET' });
+        if (result.status === 404) {
+            Backend.noteAbsent();
+            return 'missing';
+        }
+        if (result.status !== 200) return 'offline';
+        if (result.body?.version) Backend.note(result.body.version);
+        return 'ok';
     },
 
     /** 只探一次运行环境（反代/直连），失败就按 null 处理（不拦功能）。 */
@@ -407,6 +446,10 @@ ${rows}
             return;
         }
         const result = await this.fetchJson(feature.probePath, { method: 'GET' });
+        // 记住「后端在不在 / 什么版本」：其它模块（SW 注册、卡顿上报、头像缩图）只在这里确认后才发请求。
+        // 404 = 插件路由不存在（没装后端）；网络错/超时不算，避免一次抖动就把后端拉黑 6 小时。
+        if (result.status === 404) Backend.noteAbsent();
+        else if (result.status === 200 && result.body?.version) Backend.note(result.body.version);
         const http = classifyHttp(result.status);
         let classified = http;
         if (http.state !== 'ok') {
@@ -459,7 +502,9 @@ ${rows}
                 // 200 但 body 读不完 / 不是 JSON（弱网被 abort、反代返回错误页）：
                 // 这属于「没连上/没读到」，不是「后端响应不认识」。
                 debug(`响应解析失败 ${path}`, e?.message);
-                return { status: 0, body: null };
+                // 但非 2xx 的 HTML 页面（例如没装后端时的酒馆 404 页）要保留真实状态码，
+                // 否则面板会把「没装后端」显示成「连不上后端」——这正是用户看到「请检查服务器连接」的来源。
+                return { status: response.ok ? 0 : response.status, body: null };
             }
             return { status: response.ok ? 200 : response.status, body };
         } catch (error) {

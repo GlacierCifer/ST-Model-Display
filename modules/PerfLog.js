@@ -7,8 +7,10 @@
  * 没有上下文就记「其他」。面板可看排行榜，也可一键关闭。
  */
 import { eventSource, event_types } from '../../../../../script.js';
+import { Backend } from './Backend.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
+
 const API = '/api/plugins/tavern-tools/telemetry/event';
 const MAX_QUEUE = 300;
 const FLUSH_MS = 20000;
@@ -78,6 +80,9 @@ function record(type, dur, feature, detail = '') {
 
 async function flush(keepalive = false) {
     if (!state.enabled || !state.queue.length) return;
+    // 没确认过后端就一个请求都不发：否则每 20 秒在控制台刷一个 404。
+    // 队列留在内存里，等面板探测到后端之后照常上报。
+    if (!Backend.available()) return;
     const events = state.queue.splice(0, state.queue.length);
     try {
         const headers = await SillyTavern.getContext().getRequestHeaders();
@@ -360,6 +365,10 @@ export const PerfLog = {
     async loadRank(days = '30') {
         const box = document.getElementById('stmd_perflog_table');
         if (!box) return;
+        if (!Backend.available()) {
+            box.textContent = '需要后端才会有卡顿排行数据（装好后打开「测试中」探测一次即可）。';
+            return;
+        }
         box.textContent = '加载中…';
         try {
             const headers = await SillyTavern.getContext().getRequestHeaders();

@@ -18,12 +18,16 @@
  * - 一致性的唯一判据是后端指纹（内容变了就重下），本地缓存还有 7 天兜底过期。
  * - 关掉开关 = 注销这个 Service Worker + 删缓存，酒馆立刻回到「每次真下载」。
  */
+import { Backend } from './Backend.js';
+
 const SW_PATH = '/api/plugins/tavern-tools/sw.js';
 const HASH_PATH = '/api/plugins/tavern-tools/settings/hash';
 const ENABLED_KEY = 'stmd.settingsPersist.enabled';
 const CACHE_PREFIX = 'stmd-settings-';
 const CACHE_KEY = '/__stmd/settings-payload__';
 const PROBE_TIMEOUT_MS = 4000;
+/** 这个功能依赖后端 0.8.14 起的 /settings/hash 与 /sw.js；旧后端不探测、不注册。 */
+export const MIN_BACKEND = '0.8.14';
 
 let registering = null;
 
@@ -98,6 +102,8 @@ async function ensureRegistered() {
     if (registering) return registering;
     registering = (async () => {
         if (!supported() || !enabled()) return null;
+        // 没探测到后端就一个请求都不发：没装后端的人每次冷启动都会在控制台看到一个 404
+        if (!Backend.available(MIN_BACKEND)) return null;
         const existing = await findRegistration();
         if (existing) return existing;
         // 先确认后端在：老版本后端没有这条路由，直接 register 会在控制台留下 404 报错
@@ -169,6 +175,8 @@ async function status() {
         enabled: enabled(),
         registered: false,
         cached: null,
+        backend: Backend.available(MIN_BACKEND),
+        backendVersion: Backend.version(),
     };
     if (result.supported) {
         const registration = await findRegistration();
@@ -180,6 +188,7 @@ async function status() {
 
 function init() {
     if (!enabled()) return removeAll();
+    if (!Backend.available(MIN_BACKEND)) return null;
     return ensureRegistered();
 }
 
@@ -208,29 +217,38 @@ function bind() {
 
     const sync = async () => {
         const info = await status();
+        const backendOk = info.backend;
         if (toggle) {
             toggle.checked = info.enabled;
-            toggle.disabled = !info.supported;
+            toggle.disabled = !info.supported || !backendOk;
         }
         if (chip) {
             const text = !info.supported ? '不可用'
-                : (!info.enabled ? '已关闭'
-                    : (info.registered ? '已开启' : '注册中…'));
+                : (!backendOk ? '需要后端'
+                    : (!info.enabled ? '已关闭'
+                        : (info.registered ? '已开启' : '注册中…')));
             chip.textContent = text;
-            chip.dataset.tone = !info.supported ? 'off' : (info.enabled && info.registered ? 'ok' : (info.enabled ? 'warn' : 'off'));
+            chip.dataset.tone = (!info.supported || !backendOk) ? 'off'
+                : (info.enabled && info.registered ? 'ok' : (info.enabled ? 'warn' : 'off'));
         }
         // 注册是异步的（面板可能比 SW 先就绪）：没就绪就隔一会儿再看几次，别让卡片一直显示「未就绪」
-        if (info.enabled && info.supported && !info.registered && attempts < 6) {
+        if (backendOk && info.enabled && info.supported && !info.registered && attempts < 6) {
+            // 面板探测事件可能发生在 bind 之前：这里自己补一次注册（幂等）
+            if (attempts === 0) void ensureRegistered();
             attempts += 1;
             setTimeout(() => void sync(), 1500);
         }
         if (!note) return;
         if (!info.supported) {
             note.textContent = '当前不是安全上下文（需要 https 或 localhost），浏览器不允许注册 Service Worker，这个功能在本页不可用。';
+        } else if (!backendOk) {
+            note.textContent = info.backendVersion
+                ? `后端版本过旧（${info.backendVersion}）：这个功能需要 0.8.14 起。更新后端后打开「测试中」点一次「重新检测」即可。`
+                : '需要后端（0.8.14 起）才会启用：装好后打开「测试中」点一次「重新检测」，之后本浏览器会自动记住，不必每次开面板。';
         } else if (!info.enabled) {
             note.textContent = '已关闭：每次启动都会真下载整份设置。';
         } else if (!info.registered) {
-            note.textContent = attempts > 0 ? '正在注册 Service Worker…（首次或更新后需要一次页面加载才完全生效）' : '还没注册成功：确认后端在，刷新一次再看。';
+            note.textContent = '正在注册 Service Worker…（首次或更新后需要一次页面加载才完全生效）';
         } else if (info.cached) {
             note.textContent = `已开启：缓存了 ${formatBytes(info.cached.bytes)}（${formatAge(info.cached.at)}存的）。下次启动指纹一致就直接用它。`;
         } else {
@@ -244,5 +262,10 @@ function bind() {
             await sync();
         });
     }
+    // 面板探测到后端（或标记为不存在）时，卡片要跟着变，而不是停在「检测中/未就绪」
+    document.addEventListener('stmd:backend', () => {
+        void sync();
+        if (Backend.available(MIN_BACKEND)) void ensureRegistered();
+    });
     void sync();
 }

@@ -16,6 +16,7 @@ import { ResumeGen } from '../modules/ResumeGen.js';
 import { reuseFetch } from '../modules/SettingsCache.js';
 import { AvatarOptimize } from '../modules/AvatarOptimize.js';
 import { SettingsPersist } from '../modules/SettingsPersist.js';
+import { Backend } from '../modules/Backend.js';
 
 let passed = 0;
 const queue = [];
@@ -781,7 +782,65 @@ test('头像优化：手动开关优先于设备默认，也能恢复默认', as
     });
 });
 
+console.log('Backend.js');
+
+test('后端记忆：没探测到 = 不可用，不猜', async () => {
+    await withGlobals({ localStorage: fakeStorage() }, () => {
+        assert.equal(Backend.available(), false);
+        assert.equal(Backend.available('0.8.14'), false);
+        assert.equal(Backend.version(), '');
+    });
+});
+
+test('后端记忆：note(版本) 之后按最低版本判断', async () => {
+    await withGlobals({ localStorage: fakeStorage() }, () => {
+        Backend.note('0.8.14');
+        assert.equal(Backend.version(), '0.8.14');
+        assert.equal(Backend.available('0.8.14'), true);
+        assert.equal(Backend.available('0.8.15'), false, '版本不够就不能当可用');
+        assert.equal(Backend.knownAbsent(), false);
+    });
+});
+
+test('后端记忆：标记不存在后不再可用，探测成功会清掉标记', async () => {
+    await withGlobals({ localStorage: fakeStorage() }, () => {
+        Backend.note('0.8.14');
+        Backend.noteAbsent();
+        assert.equal(Backend.knownAbsent(), true);
+        assert.equal(Backend.available('0.8.14'), false);
+        Backend.note('0.8.14');
+        assert.equal(Backend.knownAbsent(), false, '面板探测成功要清掉「不存在」标记');
+        assert.equal(Backend.available('0.8.14'), true);
+    });
+});
+
 console.log('SettingsPersist.js');
+
+test('设置跨会话复用：没探测到后端时一个请求都不发（没装后端的人不该看到 404）', async () => {
+    const calls = [];
+    const registered = [];
+    await withGlobals({
+        localStorage: fakeStorage(),
+        isSecureContext: true,
+        navigator: { serviceWorker: { getRegistrations: async () => [], register: async (url) => { registered.push(url); return {}; } } },
+        fetch: async (url) => { calls.push(String(url)); return { ok: true, status: 200, json: async () => ({ ok: true, hash: 'x' }) }; },
+    }, async () => { await SettingsPersist.init(); });
+    assert.deepEqual(calls, [], '不知道后端在不在时不能探测');
+    assert.deepEqual(registered, []);
+});
+
+test('设置跨会话复用：后端版本过旧（0.8.13）也不探测、不注册', async () => {
+    const calls = [];
+    const registered = [];
+    await withGlobals({
+        localStorage: fakeStorage({ 'stmd.backend.v1': JSON.stringify({ version: '0.8.13', absentUntil: 0, at: 1 }) }),
+        isSecureContext: true,
+        navigator: { serviceWorker: { getRegistrations: async () => [], register: async (url) => { registered.push(url); return {}; } } },
+        fetch: async (url) => { calls.push(String(url)); return { ok: true, status: 200, json: async () => ({ ok: true, hash: 'x' }) }; },
+    }, async () => { await SettingsPersist.init(); });
+    assert.deepEqual(calls, [], '旧后端没有 /settings/hash，不该去撞 404');
+    assert.deepEqual(registered, []);
+});
 
 test('设置跨会话复用：默认开，手动关掉后记住，再开恢复', async () => {
     const storage = fakeStorage();
@@ -794,7 +853,7 @@ test('设置跨会话复用：默认开，手动关掉后记住，再开恢复',
     });
 });
 
-test('设置跨会话复用：没后端（hash 404）时不注册 Service Worker', async () => {
+test('设置跨会话复用：后端在但 hash 接口 404（更老的后端）时不注册', async () => {
     const registered = [];
     await withGlobals({
         localStorage: fakeStorage(),
@@ -806,14 +865,18 @@ test('设置跨会话复用：没后端（hash 404）时不注册 Service Worker
             },
         },
         fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
-    }, async () => { await SettingsPersist.init(); });
+    }, async () => {
+        Backend.note('0.8.14');
+        await SettingsPersist.init();
+    });
     assert.equal(registered.length, 0, '后端没有这条路由时不该在控制台刷 404');
 });
 
 test('设置跨会话复用：后端在时用整站 scope + updateViaCache=none 注册', async () => {
     const registered = [];
+    const storage = fakeStorage();
     await withGlobals({
-        localStorage: fakeStorage(),
+        localStorage: storage,
         isSecureContext: true,
         navigator: {
             serviceWorker: {
@@ -822,7 +885,10 @@ test('设置跨会话复用：后端在时用整站 scope + updateViaCache=none 
             },
         },
         fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, hash: 'abc123' }) }),
-    }, async () => { await SettingsPersist.init(); });
+    }, async () => {
+        Backend.note('0.8.14');
+        await SettingsPersist.init();
+    });
     assert.equal(registered.length, 1);
     assert.equal(registered[0].url, '/api/plugins/tavern-tools/sw.js');
     assert.equal(registered[0].options.scope, '/', '要控制整站，否则拦不到 settings/get');
