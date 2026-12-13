@@ -958,6 +958,22 @@ test('探测：能力接口返回 JSON 404 不能把整个后端标成不存在'
     });
 });
 
+test('探测：纯前端功能不去请求后端（不会打 /undefined）', async () => {
+    const documentStub = { querySelector: () => null, getElementById: () => null };
+    await withGlobals({ localStorage: fakeStorage(), document: documentStub }, async () => {
+        const saved = BetaModule.fetchJson;
+        let calls = 0;
+        BetaModule.fetchJson = async () => { calls += 1; return { status: 200, body: {} }; };
+        try {
+            await BetaModule.probe({ id: 'frontOnly', backend: false, title: '前端' });
+            assert.equal(calls, 0, '纯前端功能不该发请求');
+            assert.equal(BetaModule.stateOf('frontOnly').state, 'ready');
+        } finally {
+            BetaModule.fetchJson = saved;
+        }
+    });
+});
+
 test('探测：自定义 probe 返回 404 不能把整个后端标成不存在', async () => {
     const documentStub = { querySelector: () => null, getElementById: () => null };
     await withGlobals({ localStorage: fakeStorage(), document: documentStub }, async () => {

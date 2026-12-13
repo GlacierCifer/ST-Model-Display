@@ -738,6 +738,12 @@ ${rows}
     },
 
     async probe(feature) {
+        // 纯前端功能没有 probePath：不跳过后会请求 /undefined 拿到 404，
+        // 于是「显示优化」整页显示「找不到后端」，还会把结论写进后端缓存。
+        if (feature.backend === false) {
+            this.setState(feature, { state: 'ready', detail: '前端功能（不依赖后端）' });
+            return;
+        }
         await this.ensureEnv();
         const blocked = blockedByEnv(feature, this._env);
         if (blocked) {
