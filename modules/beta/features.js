@@ -1,6 +1,7 @@
 /** 「测试中」的功能清单。新增一个后端功能：只需在这里加一条。 */
 import { AvatarOptimize } from '../AvatarOptimize.js';
 import { Backend } from '../Backend.js';
+import { isLocalPage } from '../shared/net.js';
 import { SaveGzip } from '../SaveGzip.js';
 import { SettingsPersist } from '../SettingsPersist.js';
 import {
@@ -438,12 +439,30 @@ export const BETA_FEATURES = [
             + '酒馆 1.19.1 自己也会压缩保存请求，这个开关主要是给老版本用的。'
             + '<br><br>它和上面的源码补丁不同：不改酒馆任何文件、不需要重启，只是把浏览器发出去的保存请求压缩一下；'
             + '服务端不收 gzip 时会自动关闭自己。',
+        probe: async (module) => {
+            // 本机/内网：SaveGzip 设计上就跳过，开着也只是假开——直接判不可用
+            if (isLocalPage()) return { status: 200, body: { local: true } };
+            if (typeof CompressionStream === 'undefined') return { status: 200, body: { noCompression: true } };
+            // 公网：真发一个 gzip 小请求，服务端能解才算可用
+            const stream = new Blob(['{"ping":1}']).stream().pipeThrough(new CompressionStream('gzip'));
+            const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+            return module.fetchJson('/api/ping', {
+                method: 'POST',
+                body: bytes,
+                headers: { 'Content-Encoding': 'gzip', 'Content-Type': 'application/json' },
+            });
+        },
+        interpret: (body) => {
+            if (body?.local) return { state: 'unavailable', detail: '本机/内网地址不压缩：原生保存已经够快，扩展会跳过' };
+            if (body?.noCompression) return { state: 'unavailable', detail: '浏览器不支持压缩流（CompressionStream）' };
+            if (body && body.ok !== false) {
+                return { state: 'ready', detail: SaveGzip.enabled() ? '已开启：先压缩再上传' : '已关闭：整包明文上传' };
+            }
+            return { state: 'bad' };
+        },
         probePath: '/api/plugins/tavern-tools/status',
         isEnabled: () => SaveGzip.enabled(),
         onToggle: (on) => SaveGzip.setEnabled(on),
-        interpret: (body) => (body && body.ok !== false
-            ? { state: 'ready', detail: SaveGzip.enabled() ? '已开启：先压缩再上传' : '已关闭：整包明文上传' }
-            : { state: 'bad' }),
         needsBackend: 'tavern-tools',
     },
     {

@@ -616,7 +616,15 @@ ${rows}
             this.setState(feature, { state: 'unavailable', detail: blocked });
             return;
         }
-        const result = await this.fetchJson(feature.probePath, { method: 'GET' });
+        // 有的功能需要真跑一次才能判断能不能用（比如保存压缩：要确认服务端收不收 gzip）
+        let result;
+        try {
+            result = typeof feature.probe === 'function'
+                ? await feature.probe(this)
+                : await this.fetchJson(feature.probePath, { method: 'GET' });
+        } catch (error) {
+            result = { status: 0, body: { error: error?.message || String(error) } };
+        }
         // 记住「后端在不在 / 什么版本」：其它模块（SW 注册、卡顿上报、头像缩图）只在这里确认后才发请求。
         // 404 = 插件路由不存在（没装后端）；网络错/超时不算，避免一次抖动就把后端拉黑 6 小时。
         if (result.status === 404) Backend.noteAbsent();
