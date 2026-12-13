@@ -2273,21 +2273,16 @@ body[data-theme="dark"] .stmd-beta-warn {
     outline-offset: 1px;
 }
 
-/* 手机上 chips 一行装不下时横向滑动，别把抽屉撑太高 */
+/* 手机上 chips 一行装不下时换行，避免把抽屉/页面撑宽 */
 @media (max-width: 600px) {
     #WorldInfo .stmd-wi-chips {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        scrollbar-width: none;
-    }
-
-    #WorldInfo .stmd-wi-chips::-webkit-scrollbar {
-        display: none;
+        flex-wrap: wrap;
+        overflow-x: visible;
     }
 
     #WorldInfo .stmd-wi-chip {
-        flex: 0 0 auto;
-        max-width: 62vw;
+        flex: 0 1 auto;
+        max-width: 100%;
     }
 }
 
@@ -3495,7 +3490,6 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     opacity: 0.5;
     font-size: 10px;
 }
-
 
 
 
