@@ -339,7 +339,8 @@ ${rows}
                 return false;
             }
         }).length;
-        el.textContent = `逐项开关（${applied + enabledChildren}/${patches.length + children.length} 已启用）`;
+        el.innerHTML = '';
+        el.append(`逐项开关（${applied + enabledChildren}/${patches.length + children.length} 已启用）`);
         const offNames = [
             ...patches.filter((item) => item.status !== 'applied').map((item) => item.title),
             ...children.filter((child) => !(
@@ -347,7 +348,12 @@ ${rows}
                 && (typeof child.isEnabled === 'function' ? child.isEnabled() : Boolean(this.getSettings()[child.id]?.enabled))
             )).map((child) => child.title),
         ];
-        el.title = `未启用：${offNames.join('、') || '无'}`;
+        if (offNames.length) {
+            const span = document.createElement('span');
+            span.className = 'stmd-beta-summary-off';
+            span.textContent = ` · 未启用：${offNames.join('、')}`;
+            el.append(span);
+        }
     },
 
     /** 折叠里的子项（父功能的 id → 子功能列表）。 */
