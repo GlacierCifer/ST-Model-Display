@@ -437,16 +437,19 @@ export const WorldInfoUI = {
                 clearTimeout(state.reflowTimer);
                 state.reflowTimer = setTimeout(() => this.syncAllEntries(), 120);
             });
-            observer.observe(list, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ['class', 'style'],
-            });
+            // 只盯列表直接子节点变化（翻页/换书/重建列表）。
+            // 不监听整棵子树的 class/style：主题动画、hover、token 计数都会改这些，
+            // 会把「展开同步」变成持续全量扫描。展开/收起由点击 + OpenAll 定时器负责。
+            observer.observe(list, { childList: true });
             state.observers.push(observer);
         }
 
         this.syncAllEntries();
+        // 首次加载/切书时正文可能还没渲染完，补两次即可；不做持续观察。
+        for (const delay of [300, 1000]) {
+            const timer = setTimeout(() => this.syncAllEntries(), delay);
+            state.timers.push(timer);
+        }
     },
 
     teardownCompact() {
@@ -557,6 +560,7 @@ export const WorldInfoUI = {
         content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node, header));
     },
 };
+
 
 
 
