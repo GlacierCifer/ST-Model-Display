@@ -1349,7 +1349,7 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
    否则这些文字会被挤进第二列和标题并排（字全挤在一起）。 */
 .stmd-beta-row .stmd-beta-line,
 .stmd-beta-row .stmd-beta-reason,
-.stmd-beta-row .stmd-beta-benefit {
+.stmd-beta-row .stmd-beta-effect {
     grid-column: 1 / -1;
 }
 
@@ -1957,9 +1957,3 @@ body[data-theme="dark"] .stmd-beta-warn {
     line-height: 1.45;
 }
 
-/* 功能行下面的一行「实际收益」小字 */
-.stmd-beta-benefit {
-    margin-top: 2px;
-    font-size: 0.9em;
-    opacity: 0.8;
-}

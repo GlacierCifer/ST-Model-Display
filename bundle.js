@@ -1,4 +1,4 @@
-globalThis.__STMD_VERSION__ = "1.17.71";
+globalThis.__STMD_VERSION__ = "1.17.72";
 globalThis.__STMD_EXT_ROOT__ = new URL('.', import.meta.url).href;
 import*as vt from"../../../../script.js";import{extension_settings as it}from"../../../../scripts/extensions.js";import*as Mt from"../../../../script.js";import{extension_settings as We}from"../../../../scripts/extensions.js";var q=t=>String(t??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;"),x=(...t)=>{globalThis.__stmdDebug&&console.log("[小美化集]",...t)};function Vt(){let t=globalThis.__STMD_EXT_ROOT__;return typeof t=="string"&&t?new URL(t):new URL("../../",import.meta.url)}function Js(){let t=globalThis.__STMD_VERSION__;return typeof t=="string"&&t?t:""}var tt={name:"model_display",CURRENT_SCRIPT_VERSION:"1.6.0",_manifestVersion:null,modelHistory:{},chatContentObserver:null,chatContainerObserver:null,processingMessages:new Set,pendingProcessing:new Map,iconCache:new Map,failedAutoIcons:new Set,_rerenderTimer:null,_restoreTimer:null,knownBrands:["claude","deepseek","doubao","gemini","glm","gpt","grok","kimi","qwen"],defaultSettings:Object.freeze({enabled:!0,fontSize:"0.85em",prefix:"",suffix:"",modelNameOverrides:{},enableIconSystem:!1,autoMatchOfficial:!0,officialColorMode:"original",matchDisplayMode:"normal",iconRules:[]}),escapeHTML(t){return q(t)},init(){this.getSettings().enabled&&(this.startObservers(),this.restoreAllFromHistory(),this.scheduleRestores(),this.bindChatEvents()),this.checkForUpdates(),x("[模块-模型显示] 初始化成功。")},getSettings(){We[this.name]||(We[this.name]={...this.defaultSettings});let t=We[this.name];for(let e of Object.keys(this.defaultSettings))Object.hasOwnProperty.call(t,e)||(t[e]=this.defaultSettings[e]);return(typeof t.modelNameOverrides!="object"||t.modelNameOverrides===null)&&(t.modelNameOverrides={}),Array.isArray(t.iconRules)||(t.iconRules=[]),t},saveSettings(){Mt.saveSettingsDebounced(),clearTimeout(this._rerenderTimer),this._rerenderTimer=setTimeout(()=>{this._rerenderTimer=null,this.rerenderAllModelNames()},250)},renderSettingsHtml(){let t=this.getSettings(),e=Object.entries(t.modelNameOverrides).map(([n,i],r)=>this.renderOverrideRow(n,i,r)).join(""),s=(t.iconRules||[]).map((n,i)=>this.renderIconRuleRow(n,i)).join("");return`
         <div id="model_display_options_wrapper">
@@ -1080,7 +1080,7 @@ ${t}
                                             title="查看说明" aria-label="查看说明">?</button>
                                         <span class="stmd-beta-chip" id="stmd_beta_${t.id}_state" data-tone="idle">未检测</span>
                                     </div>
-                                    ${t.benefit?`<div class="stmd-beta-line stmd-beta-benefit">${t.benefit}</div>`:""}
+                                    ${t.benefit?`<div class="stmd-beta-line stmd-beta-effect">效果：${t.benefit}</div>`:""}
                                     <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${t.id}_reason" style="display: none;"></div>
                                     <div class="stmd-beta-note" id="stmd_beta_${t.id}_note" style="display: none;">${t.note||""}</div>
                                     <div class="stmd-beta-actions">
@@ -1101,7 +1101,7 @@ ${t}
                                         <span class="stmd-beta-chip" id="stmd_beta_${t.id}_state" data-tone="idle">未检测</span>
                                     </div>
                                     ${t.warning?`<div class="stmd-beta-warn">${t.warning}</div>`:""}
-                                    ${t.benefit?`<div class="stmd-beta-line stmd-beta-benefit">${t.benefit}</div>`:""}
+                                    ${t.benefit?`<div class="stmd-beta-line stmd-beta-effect">效果：${t.benefit}</div>`:""}
                                     <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${t.id}_reason" style="display: none;"></div>
                                     <div class="stmd-beta-note" id="stmd_beta_${t.id}_note" style="display: none;">${t.note||""}</div>
                                     <div class="stmd-beta-panel" id="stmd_beta_${t.id}_panel" style="display: none;"></div>
