@@ -32,7 +32,14 @@ const uuid = () => {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 };
 
-const enabled = () => localStorage.getItem(ENABLED_KEY) !== '0';
+const enabled = () => {
+    try {
+        return localStorage.getItem(ENABLED_KEY) !== '0';
+    } catch {
+        // 隐私模式/存储被禁：默认按「开」处理，和以前的可观测行为一致，但不让异常冒出去
+        return true;
+    }
+};
 
 function readPending() {
     try {
@@ -280,6 +287,7 @@ export const ResumeGen = {
      * 前端卡在「生成中」时再点停止会谁也救不回来。捕获结束时 recover() 会自己清理。
      */
     async stopServer() {
+        if (!enabled()) return;
         if (!Backend.available('0.8.2')) return;
         const pending = readPending();
         if (!pending?.id) return;
@@ -298,6 +306,7 @@ export const ResumeGen = {
      * 连续两次都不是 running 才动手，避免误伤真实生成。
      */
     async watchdog(force = false) {
+        if (!enabled()) return;
         if (!Backend.available('0.8.2')) return;
         try {
             if (!document.body.dataset.generating) return;
@@ -339,6 +348,9 @@ export const ResumeGen = {
 
     /** 回来时检查：后台那次生成有没有内容。 */
     async recover() {
+        // 用户关掉这个功能后就不该再往聊天里补内容：卸载 fetch 包装只停止代理，
+        // 恢复入口在 init 里是常驻监听，必须自己判开关（否则切后台回来仍会 push）。
+        if (!enabled()) return;
         // 没确认有后端就不查：这些接口都不存在，只会白打 404
         if (!Backend.available('0.8.2')) return;
         // 并发锁：recover 有 5 个入口（init / 切回前台 / 换聊天 / 看门狗 / 自己的 3s 重试），

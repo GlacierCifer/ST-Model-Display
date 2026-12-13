@@ -63,24 +63,41 @@ export async function applyFeatures({ forceDiscover = false } = {}) {
         if (installed && enabledBackend.length) await Backend.discover({ force: forceDiscover });
 
         for (const feature of features) {
-            const want = feature.isEnabled()
-                && (!feature.needs || (installed && wantsBackend(feature)));
+            let want = false;
+            try {
+                want = feature.isEnabled()
+                    && (!feature.needs || (installed && wantsBackend(feature)));
+            } catch (error) {
+                // isEnabled 自己抛（比如隐私模式下 localStorage 不可用）：按「不要」处理，不拖累别的模块
+                feature.lastError = String(error?.message || error);
+            }
             try {
                 if (want && !feature.mounted) {
+                    let failure = null;
                     const outcome = feature.mount();
                     if (outcome && typeof outcome.catch === "function") {
-                        await outcome.catch((error) => {
-                            feature.lastError = String(error?.message || error);
-                            console.warn("[stmd] 模块挂载失败", feature.id, feature.lastError);
-                        });
+                        await outcome.catch((error) => { failure = error; });
                     }
-                    feature.mounted = true;
+                    if (failure) {
+                        // 挂到一半失败：资源可能已经装上了（fetch 包装 / 监听 / SW），
+                        // 不拆干净的话，下次 applyFeatures 会再挂一层。
+                        feature.lastError = String(failure?.message || failure);
+                        try { feature.unmount(); } catch { /* ignore */ }
+                        feature.mounted = false;
+                        console.warn("[stmd] 模块挂载失败", feature.id, feature.lastError);
+                    } else {
+                        // 只有真成功才算挂上：以前 catch 完就置 true，失败后永不重试
+                        feature.lastError = null;
+                        feature.mounted = true;
+                    }
                 } else if (!want && feature.mounted) {
                     feature.unmount();
                     feature.mounted = false;
                 }
             } catch (error) {
+                // 同步抛错：mount 可能已经改了一半，同样先拆再报
                 feature.lastError = String(error?.message || error);
+                try { feature.unmount(); } catch { /* ignore */ }
                 feature.mounted = false;
                 console.warn("[stmd] 模块切换失败", feature.id, feature.lastError);
             }

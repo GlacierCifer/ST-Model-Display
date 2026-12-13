@@ -56,6 +56,9 @@ const rt = {
     mountDrainScheduled: false,
     lastMountTs: 0,
     // 事件绑定
+    enabled: false,              // 关闭后事件回调一律早退（只靠 .off 不够：关的瞬间可能还有在途事件）
+    eventSource: null,
+    eventBindings: [],           // [[事件名, handler]]：destroy 时逐个 removeListener
     observerBound: false,
     messageHandlerBound: false,
     memoryEventsBound: false,
@@ -1028,47 +1031,59 @@ function bindEvents() {
             'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSAGE_EDITED', 'CHAT_CHANGED', 'MORE_MESSAGES_LOADED',
         ];
         if (src) {
+            rt.eventSource = src;
+            const bindings = [];
+            // 所有监听都记账：destroy() 要能逐个摘掉（以前只关标志位不摘监听，
+            // 关闭渲染器后每个 token 还在跑扫描，重开还会再包一层）
+            const on = (name, handler) => {
+                try {
+                    src.on(name, handler);
+                    bindings.push([name, handler]);
+                } catch (e) { /* ignore */ }
+            };
             names.forEach(key => {
                 const name = types[key] || key.toLowerCase();
                 // 事件名与「是否全量扫描」的对应：只有这几类才需要扫整个聊天
                 const full = key === 'CHAT_CHANGED' || key === 'MORE_MESSAGES_LOADED';
-                try {
-                    src.on(name, (arg) => {
-                        if (key === 'CHAT_CHANGED') {
-                            // 只做复位，不借 setGenerating(false) 当复位用：它会跑 streamScan(true)，
-                            // 在新聊的最后一条上凭空建一个流式视图（隐藏原生正文、又没有源码入口）。
-                            destroyAllStreamViews();
-                            resetStreamRuntime();
-                            pruneRecords();
-                        }
-                        if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED' || key === 'MESSAGE_EDITED') {
-                            // 内容被改写：这条消息上的流式卡作废，交回归内渲染重新算
-                            if (Number.isFinite(Number(arg))) destroyStreamView(Number(arg));
-                        }
-                        handleRenderEvent(full ? null : arg);
-                    });
-                } catch (e) { /* ignore */ }
+                on(name, (arg) => {
+                    if (!rt.enabled) return;
+                    if (key === 'CHAT_CHANGED') {
+                        // 只做复位，不借 setGenerating(false) 当复位用：它会跑 streamScan(true)，
+                        // 在新聊的最后一条上凭空建一个流式视图（隐藏原生正文、又没有源码入口）。
+                        destroyAllStreamViews();
+                        resetStreamRuntime();
+                        pruneRecords();
+                    }
+                    if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED' || key === 'MESSAGE_EDITED') {
+                        // 内容被改写：这条消息上的流式卡作废，交回归内渲染重新算
+                        if (Number.isFinite(Number(arg))) destroyStreamView(Number(arg));
+                    }
+                    handleRenderEvent(full ? null : arg);
+                });
             });
             // 流式期间每来一段就尝试增量渲染已闭合的块
-            try { src.on(types.STREAM_TOKEN_RECEIVED || 'stream_token_received', (text) => {
+            on(types.STREAM_TOKEN_RECEIVED || 'stream_token_received', (text) => {
+                if (!rt.enabled) return;
                 // 看门狗误判过（生成还没结束）时靠下一个 token 自愈，否则这条消息会停在半截
                 if (!rt.isGenerating) setGenerating(true);   // 注意：它会清空 rt.streamRawText
                 if (typeof text === 'string') rt.streamRawText = text;
                 armGeneratingWatchdog();
                 scheduleStreamScan();
-            }); } catch (e) { /* ignore */ }
+            });
             // 生成开始/结束
-            try {
-                src.on(types.GENERATION_STARTED || 'generation_started', () => setGenerating(true));
-                const done = () => {
-                    // 看门狗可能已把 rt.isGenerating 置回 false；只要还有流式视图，收尾就得跑，
-                    // 否则最后一块没闭合的卡会永远停在那儿。
-                    if (!rt.isGenerating && rt.streamViews.size === 0) return;
-                    setGenerating(false);
-                };
-                src.on(types.GENERATION_ENDED || 'generation_ended', done);
-                src.on(types.GENERATION_STOPPED || 'generation_stopped', done);
-            } catch (e) { /* ignore */ }
+            on(types.GENERATION_STARTED || 'generation_started', () => {
+                if (rt.enabled) setGenerating(true);
+            });
+            const done = () => {
+                if (!rt.enabled) return;
+                // 看门狗可能已把 rt.isGenerating 置回 false；只要还有流式视图，收尾就得跑，
+                // 否则最后一块没闭合的卡会永远停在那儿。
+                if (!rt.isGenerating && rt.streamViews.size === 0) return;
+                setGenerating(false);
+            };
+            on(types.GENERATION_ENDED || 'generation_ended', done);
+            on(types.GENERATION_STOPPED || 'generation_stopped', done);
+            rt.eventBindings = bindings;
             rt.observerBound = true;
         }
     }
@@ -1109,6 +1124,7 @@ export const RendererModule = {
     init() {
         const settings = readSettings();
         if (!settings.enabled) return;
+        rt.enabled = true;
         if (settings.skipHljs) patchHljs();
         applyPlatformProfile();
         bindMemoryEvents();
@@ -1134,6 +1150,19 @@ export const RendererModule = {
     },
 
     destroy() {
+        rt.enabled = false;
+        // 摘掉 eventSource 监听：只关标志位的话，关闭后每个 token 仍会进来跑扫描
+        if (rt.eventSource && rt.eventBindings.length) {
+            for (const [name, handler] of rt.eventBindings) {
+                try { rt.eventSource.removeListener?.(name, handler); } catch { /* 旧酒馆没有 removeListener */ }
+            }
+        }
+        rt.eventBindings = [];
+        rt.observerBound = false;
+        if (rt.messageHandlerBound) {
+            try { window.removeEventListener('message', handleCardMessage); } catch { /* ignore */ }
+            rt.messageHandlerBound = false;
+        }
         resetStreamRuntime();
         destroyAllStreamViews();
         rt.mounted.slice().forEach(unmount);

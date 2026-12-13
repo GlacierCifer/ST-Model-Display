@@ -71,34 +71,46 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
         headers: { 'content-type': 'application/json' },
     });
 
-    /** 把压住的那一份真正发出去。 */
+    /** 真正发一份延迟保存；非 2xx 也当失败（避免把没存上的内容记成已保存）。 */
+    const sendDeferred = async (pending) => {
+        const response = await original(pending.url, { ...pending.init, body: pending.body });
+        if (!response?.ok) throw new Error(`HTTP ${response?.status || 0}`);
+        if (typeof pending.body === 'string') lastSavedBody = pending.body;
+    };
+
+    let flushPromise = null;
+    /**
+     * 把压住的那一份真正发出去；返回 promise 只是给 pagehide / 测试 best-effort 等待用。
+     * 顺序由「新快照直接淘汰旧快照」保证（见下面 SAVE 分支），这里不等也安全。
+     */
     const flushSave = () => {
         if (flushTimer !== null) { timer.clear(flushTimer); flushTimer = null; }
         const pending = pendingSave;
         pendingSave = null;
         holdUntil = 0;
-        if (!pending) return;
-        try {
-            cache = null;
-            stats.flushed += 1;
-            // 不 await：调用方要的是「已经保存了」的答复，真正的请求自己跑
-            void original(pending.url, { ...pending.init, body: pending.body })
-                .then((response) => {
-                    if (!response?.ok) {
-                        // 没成功就不能记账：否则下一份相同内容会被去重逻辑当成「已经存过了」，永久丢设置
-                        lastSavedBody = null;
-                        console.warn('[stmd-settings] 延迟保存没成功', response?.status);
-                        return;
-                    }
-                    if (typeof pending.body === 'string') lastSavedBody = pending.body;
-                })
-                .catch((error) => {
+        if (!pending) return flushPromise || Promise.resolve();
+        cache = null;
+        stats.flushed += 1;
+        const job = (async () => {
+            try {
+                await sendDeferred(pending);
+            } catch (first) {
+                // 失败重试一次（弱网 / 后端刚启动最常见）；仍失败就明确告诉用户，
+                // 不能只留一条 console.warn——界面上早就回了 {"ok":true,"deferred":true}。
+                try {
+                    await new Promise((resolve) => setTimeout(resolve, 1500));
+                    await sendDeferred(pending);
+                } catch (second) {
                     lastSavedBody = null;
-                    console.warn('[stmd-settings] 延迟保存失败', error?.message || error);
-                });
-        } catch (error) {
-            console.warn('[stmd-settings] 延迟保存异常', error?.message || error);
-        }
+                    try { globalThis.toastr?.error?.('设置延迟保存失败，请再保存一次'); } catch { /* ignore */ }
+                    console.warn('[stmd-settings] 延迟保存失败', second?.message || second);
+                }
+            } finally {
+                if (flushPromise === job) flushPromise = null;
+            }
+        })();
+        flushPromise = job;
+        return job;
     };
 
     const scheduleFlush = () => {
@@ -157,6 +169,21 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
                     stats.deferred += 1;
                     scheduleFlush();
                     return deferredSave();
+                }
+                // 窗口刚过、旧 timer 还没烧（后台标签页会把定时器节流到分钟级）：
+                // 那份是更旧的全量快照，直接淘汰，发这一份最新的，避免旧的后到覆盖新设置。
+                if (pendingSave) {
+                    pendingSave = null;
+                    if (flushTimer !== null) { timer.clear(flushTimer); flushTimer = null; }
+                    holdUntil = 0;
+                    stats.superseded = (stats.superseded || 0) + 1;
+                }
+                // 已经发出去的那份还在飞：等它落定再发（最多等 8 秒，弱网不能把保存无限拖住）
+                if (flushPromise) {
+                    await Promise.race([
+                        flushPromise,
+                        new Promise((resolve) => setTimeout(resolve, 8000)),
+                    ]);
                 }
                 if (typeof rawBody === 'string' && rawBody === lastSavedBody) {
                     stats.deduped += 1;

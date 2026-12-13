@@ -8,6 +8,7 @@
  */
 import { eventSource, event_types } from '../../../../../script.js';
 import { Backend } from './Backend.js';
+import { FeatureHost } from './FeatureHost.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
 
@@ -32,6 +33,7 @@ const FEATURE_SELECTORS = [
 const state = {
     enabled: true,
     started: false,
+    collectorsOn: false,   // 采集器（Observer / 定时器）是否已装：和「用户开着」分开，才能在会话内重新开启
     queue: [],
     context: '',
     contextAt: 0,
@@ -178,52 +180,61 @@ function flash(button, text) {
     setTimeout(() => { button.textContent = button.dataset.oldText; }, 1500);
 }
 
+/**
+ * 装采集器（Observer / 定时器 / 全局监听）。和 init 分开：
+ * 上一会话把记录关掉时 init 会早退，本会话再打开必须靠这里补装，否则要刷新一次才生效。
+ */
+function installCollectors() {
+    if (state.collectorsOn) return;
+    state.collectorsOn = true;
+
+    // 启动到就绪：只在 APP_READY 记一次
+    try {
+        eventSource.once(event_types.APP_READY, () => {
+            record('startup', Math.round(performance.now()), '启动', '到 APP_READY');
+        });
+    } catch { /* ignore */ }
+
+    // 长任务（主线程卡顿）
+    observe(['longtask'], (entry) => {
+        if (entry.duration >= 120) record('longtask', entry.duration, contextLabel(), entry.name || '');
+    });
+
+    // 交互慢（Event Timing API）
+    observe(['event'], (entry) => {
+        if (entry.duration >= 200) record('event', entry.duration, contextLabel(), entry.name || '');
+    }, { durationThreshold: 104 });
+
+    // 慢请求
+    observe(['resource'], (entry) => {
+        if (!/\/api\//.test(entry.name)) return;
+        if (entry.duration < 1500) return;
+        record('request', entry.duration, bucketFor(entry.name), entry.name);
+    });
+
+    // 记录「最近在点哪」当上下文
+    document.addEventListener('pointerdown', (event) => {
+        const feature = featureOf(event.target);
+        if (!feature) return;
+        state.context = feature;
+        state.contextAt = now();
+    }, { capture: true, passive: true });
+
+    state.timer = setInterval(() => flush(false), FLUSH_MS);
+    window.addEventListener('pagehide', () => flush(true));
+}
+
 export const PerfLog = {
     get enabled() {
         return state.enabled;
     },
 
-    /** 启动采集；幂等。 */
+    /** 启动采集；幂等。开着才装采集器。 */
     init() {
         if (state.started) return;
         state.started = true;
         state.enabled = localStorage.getItem(ENABLED_KEY) !== '0';
-        if (!state.enabled) return;
-
-        // 启动到就绪：只在 APP_READY 记一次
-        try {
-            eventSource.once(event_types.APP_READY, () => {
-                record('startup', Math.round(performance.now()), '启动', '到 APP_READY');
-            });
-        } catch { /* ignore */ }
-
-        // 长任务（主线程卡顿）
-        observe(['longtask'], (entry) => {
-            if (entry.duration >= 120) record('longtask', entry.duration, contextLabel(), entry.name || '');
-        });
-
-        // 交互慢（Event Timing API）
-        observe(['event'], (entry) => {
-            if (entry.duration >= 200) record('event', entry.duration, contextLabel(), entry.name || '');
-        }, { durationThreshold: 104 });
-
-        // 慢请求
-        observe(['resource'], (entry) => {
-            if (!/\/api\//.test(entry.name)) return;
-            if (entry.duration < 1500) return;
-            record('request', entry.duration, bucketFor(entry.name), entry.name);
-        });
-
-        // 记录「最近在点哪」当上下文
-        document.addEventListener('pointerdown', (event) => {
-            const feature = featureOf(event.target);
-            if (!feature) return;
-            state.context = feature;
-            state.contextAt = now();
-        }, { capture: true, passive: true });
-
-        state.timer = setInterval(() => flush(false), FLUSH_MS);
-        window.addEventListener('pagehide', () => flush(true));
+        if (state.enabled) installCollectors();
     },
 
     disable() {
@@ -235,6 +246,7 @@ export const PerfLog = {
         state.enabled = true;
         localStorage.setItem(ENABLED_KEY, '1');
         if (!state.started) this.init();
+        else installCollectors();
     },
 
     /** 后台生成恢复：单独一块，放在性能页最下面（原来和卡顿排行挤在一起）。 */
@@ -334,6 +346,8 @@ export const PerfLog = {
         if (genToggle) {
             genToggle.addEventListener('change', () => {
                 localStorage.setItem('stmd.genproxy.enabled', genToggle.checked ? '1' : '0');
+                // 开关只改 localStorage 不会摘掉 fetch 包装：必须让挂载表按最新开关重算一次
+                void FeatureHost.applyFeatures();
                 syncGen();
             });
         }

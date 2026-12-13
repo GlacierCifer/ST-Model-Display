@@ -777,6 +777,23 @@ test('冷启动保存合并：窗口外的保存照常立刻发', async () => {
     assert.deepEqual(sent, ['{"a":1}']);
 });
 
+test('冷启动保存合并：旧快照还没发时来了新保存，旧的必须被淘汰（不能后到覆盖新设置）', async () => {
+    const clock = fakeClock(0);
+    const sent = [];
+    const timers = [];
+    const timer = { set: (fn) => { timers.push(fn); return timers.length - 1; }, clear: () => {} };
+    const fetch = reuseFetch(async (url, init) => { sent.push(init.body); return jsonOut({ ok: true }); }, { startupHoldMs: 1000, now: clock.now, timer });
+    await fetch('/api/settings/save', { method: 'POST', body: '{"old":1}' });
+    assert.equal(sent.length, 0, '窗口内压住');
+    clock.advance(2000); // 窗口过了，但定时器还没烧（后台标签页会被节流）
+    await fetch('/api/settings/save', { method: 'POST', body: '{"new":1}' });
+    assert.deepEqual(sent, ['{"new":1}'], '只发最新一份');
+    // 旧 timer 之后才烧，也不能把旧快照补发出去
+    timers.forEach((fn) => fn());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(sent, ['{"new":1}']);
+});
+
 test('头像优化：手机默认开、电脑默认关', async () => {
     await withGlobals({ localStorage: fakeStorage(), matchMedia: () => ({ matches: true }), window: { innerWidth: 390 } }, () => {
         assert.equal(AvatarOptimize.enabled(), true, '触屏设备默认开');
@@ -1000,6 +1017,48 @@ test('后端模式：切换持久化；切到纯前端会清掉发现缓存', as
         assert.equal(storage.getItem('stmd.backend.mode'), 'none');
         assert.equal(localStorage.getItem('stmd.backend.v2'), null, '切回纯前端要像没发现过一样');
     });
+});
+
+test('模块挂载：mount 失败要拆干净、不标记已挂，下一次还能重试', async () => {
+    FeatureHost.resetFeatures();
+    const calls = [];
+    let attempts = 0;
+    FeatureHost.registerFeature({
+        id: 'flaky',
+        isEnabled: () => true,
+        mount: () => {
+            attempts += 1;
+            calls.push('+');
+            if (attempts === 1) throw new Error('boom');
+        },
+        unmount: () => calls.push('-'),
+    });
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        await FeatureHost.applyFeatures();
+        assert.deepEqual(calls, ['+', '-'], '同步抛错后要尝试移除半挂的资源');
+        assert.deepEqual(FeatureHost.mountedIds(), [], '失败不能标记成已挂');
+        await FeatureHost.applyFeatures();
+        assert.deepEqual(calls, ['+', '-', '+'], '下一次必须重试');
+        assert.deepEqual(FeatureHost.mountedIds(), ['flaky']);
+    });
+    FeatureHost.resetFeatures();
+});
+
+test('模块挂载：mount 异步 reject 也不能算挂上', async () => {
+    FeatureHost.resetFeatures();
+    const calls = [];
+    FeatureHost.registerFeature({
+        id: 'asyncFlaky',
+        isEnabled: () => true,
+        mount: async () => { calls.push('+'); throw new Error('async boom'); },
+        unmount: () => calls.push('-'),
+    });
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        await FeatureHost.applyFeatures();
+        assert.deepEqual(calls, ['+', '-']);
+        assert.deepEqual(FeatureHost.mountedIds(), []);
+    });
+    FeatureHost.resetFeatures();
 });
 
 test('模块挂载：用户选「未安装」时一个请求都不发，后端模块也不挂', async () => {
