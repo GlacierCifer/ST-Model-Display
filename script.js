@@ -23,6 +23,7 @@ import { SettingsPersist } from './modules/SettingsPersist.js';
 import { FeatureHost } from './modules/FeatureHost.js';
 import { WorldInfoUI } from './modules/WorldInfoUI.js';
 import { WorldInfoDrag } from './modules/WorldInfoDrag.js';
+import { WorldInfoFold } from './modules/WorldInfoFold.js';
 import { WorldInfoToolbar } from './modules/WorldInfoToolbar.js';
 import { WorldInfoGroups } from './modules/WorldInfoGroups.js';
 import { PresetGroups } from './modules/PresetGroups.js';
@@ -181,6 +182,7 @@ function runIncidentInits() {
     runModule('世界书显示优化', () => WorldInfoUI.init());
     runModule('世界书拖拽', () => WorldInfoDrag.init());
     runModule('世界书工具栏', () => WorldInfoToolbar.init());
+    runModule('世界书折叠', () => WorldInfoFold.init());
     runModule('世界书分组', () => WorldInfoGroups.init());
     runModule('预设分组', () => PresetGroups.init());
     runModule('预设折叠', () => PresetCollapse.init());
@@ -923,6 +925,8 @@ $(document).ready(() => {
     };
     requestAnimationFrame(tick);
 });
+
+
 
 
 

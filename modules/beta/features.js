@@ -582,6 +582,18 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdWorldInfoGroups?.setEnabled(enabled),
     },
     {
+        id: 'wiFold',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '世界书：条目折叠',
+        benefit: '工具 ▾ → 折叠显示…；勾选不常用字段，展开条目时收起，条末可临时显示',
+        note: '默认勾「推荐折叠」一套（递归/分组/延迟/角色过滤/触发器/底部旧控件）；'
+            + '配置存扩展设置，不写条目，关掉开关全部恢复。',
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoFold?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoFold?.setEnabled(enabled),
+    },
+    {
         id: 'presetGroups',
         backend: false,
         directToggle: true,
@@ -627,6 +639,7 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdRegexDrag?.setEnabled(enabled),
     },
 ];
+
 
 
 

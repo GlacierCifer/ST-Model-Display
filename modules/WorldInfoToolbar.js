@@ -17,6 +17,7 @@ const DEFAULTS = { wiToolbar: true };
 const ROOT_CLASS = 'stmd-wi-toolbar';
 const MENU_CLASS = 'stmd-wi-menu';
 const MORE_CLASS = 'stmd-wi-more';
+const FOLD_ROW_CLASS = 'stmd-wi-fold-row';
 
 const BOOK_ITEMS = [
     ['world_import_button', '导入世界书'],
@@ -81,6 +82,7 @@ export const WorldInfoToolbar = {
         settings.wiToolbar = Boolean(enabled);
         saveSettings();
         this.apply();
+        globalThis.__stmdWorldInfoFold?.apply?.();
     },
 
     apply() {
@@ -128,6 +130,7 @@ export const WorldInfoToolbar = {
 
         popup.classList.add(ROOT_CLASS);
         this.bindReposition();
+        globalThis.__stmdWorldInfoFold?.refreshSummary?.();
     },
 
     buildGroup(state, id, anchorSelector, items, title) {
@@ -165,16 +168,33 @@ export const WorldInfoToolbar = {
             menu.append(rowEl);
         }
 
+        if (id === 'entry') {
+            const foldRow = document.createElement('div');
+            foldRow.className = `stmd-wi-menu-row ${FOLD_ROW_CLASS}`;
+            foldRow.innerHTML = `<span class="stmd-wi-menu-label">折叠显示…</span><span class="stmd-wi-fold-count"></span>`;
+            foldRow.title = '选择要在条目里折叠的字段';
+            foldRow.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                // 菜单一关，foldRow 的 rect 就变 0；先记下来再关
+                const anchorRect = foldRow.getBoundingClientRect();
+                this.closeMenus();
+                globalThis.__stmdWorldInfoFold?.openPanel(foldRow, anchorRect);
+            });
+            menu.append(foldRow);
+            state.foldRow = foldRow;
+        }
+
         state.popup.append(menu);
         state.menus.push(menu);
 
         const button = document.createElement('div');
         button.className = `menu_button ${MORE_CLASS}`;
         button.dataset.stmdMore = id;
-        button.title = id === 'book' ? '更多书的操作' : '更多条目操作';
+        button.title = id === 'book' ? '更多书的操作' : '条目的工具';
         button.setAttribute('role', 'button');
         button.tabIndex = 0;
-        button.textContent = '⋯';
+        button.textContent = '工具';
         button.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -266,11 +286,16 @@ export const WorldInfoToolbar = {
             }
         }
 
+        globalThis.__stmdWorldInfoFold?.closePanel?.();
         for (const menu of state.menus) menu.remove();
         for (const button of state.buttons) button.remove();
         state.popup?.classList.remove(ROOT_CLASS);
     },
 };
+
+
+
+
 
 
 

@@ -2399,13 +2399,26 @@ body[data-theme="dark"] .stmd-beta-warn {
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
-    width: 26px;
+    width: auto;
+    min-width: 44px;
     height: 24px;
-    margin-left: 2px !important;
-    padding: 0 !important;
-    font-size: 16px;
+    margin-left: auto !important;
+    padding: 0 7px !important;
+    font-size: 11px;
     line-height: 1;
     letter-spacing: 0;
+    white-space: nowrap;
+}
+
+#world_popup .stmd-wi-more::after {
+    content: "";
+    width: 0;
+    height: 0;
+    margin-left: 4px;
+    border-left: 3px solid transparent;
+    border-right: 3px solid transparent;
+    border-top: 4px solid currentColor;
+    opacity: 0.7;
 }
 
 .stmd-wi-menu {
@@ -2486,7 +2499,7 @@ body[data-theme="dark"] .stmd-beta-warn {
 #world_popup .stmd-wi-group-select {
     flex: 0 0 auto;
     width: auto;
-    max-width: 150px;
+    max-width: 118px;
     height: 30px;
     margin: 0 2px !important;
     padding: 0 6px;
@@ -3063,4 +3076,182 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 #completion_prompt_manager .stmd-pm-drag-handle:active {
     cursor: grabbing;
 }
+
+
+/* ============================================================
+   世界书条目折叠（WorldInfoFold.js）
+   ============================================================ */
+
+#world_popup_entries_list .world_entry .inline-drawer-header {
+    position: relative;
+    padding-right: 30px !important;
+}
+
+#world_popup_entries_list .world_entry .inline-drawer-header > .world_entry_thin_controls > .inline-drawer-toggle {
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    order: 0;
+    margin: 0;
+    transform: translateY(-50%);
+}
+
+#world_popup_entries_list .stmd-wi-folded {
+    display: none !important;
+}
+
+#world_popup_entries_list .stmd-wi-fold-reveal {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 6px 0 2px;
+    padding: 4px 8px;
+    border: 1px dashed var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.18));
+    border-radius: 6px;
+    background: rgba(127, 160, 145, 0.06);
+    color: var(--SmartThemeBodyColor, #ddd);
+    font-size: 0.82em;
+    opacity: 0.75;
+    cursor: pointer;
+    user-select: none;
+}
+
+#world_popup_entries_list .stmd-wi-fold-reveal:hover {
+    opacity: 1;
+    background: rgba(127, 160, 145, 0.12);
+}
+
+.stmd-wi-fold-reveal-icon {
+    width: 12px;
+    text-align: center;
+    opacity: 0.8;
+}
+
+#world_popup .stmd-wi-fold-row {
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+#world_popup .stmd-wi-fold-row .stmd-wi-fold-count {
+    flex: none;
+    opacity: 0.5;
+    font-size: 10.5px;
+}
+
+.stmd-wi-fold-panel {
+    position: fixed;
+    z-index: 30002;
+    display: flex;
+    flex-direction: column;
+    width: min(340px, 92vw);
+    max-height: min(68vh, 560px);
+    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 9px;
+    background: rgba(24, 26, 28, 0.985);
+    color: #eaeaea;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
+    font-size: 12px;
+}
+
+.stmd-wi-fold-panel.stmd-wi-light {
+    border-color: rgba(0, 0, 0, 0.14);
+    background: rgba(252, 252, 250, 0.995);
+    color: #202020;
+}
+
+.stmd-wi-fold-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 7px 6px;
+    font-weight: 600;
+}
+
+.stmd-wi-fold-panel-close {
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    opacity: 0.55;
+    cursor: pointer;
+}
+
+.stmd-wi-fold-panel-close:hover {
+    opacity: 1;
+    background: rgba(127, 160, 145, 0.16);
+}
+
+.stmd-wi-fold-panel-note {
+    padding: 0 7px 7px;
+    opacity: 0.55;
+    font-size: 10.5px;
+    line-height: 1.45;
+}
+
+.stmd-wi-fold-panel-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 3px;
+}
+
+.stmd-wi-fold-group {
+    margin-bottom: 7px;
+}
+
+.stmd-wi-fold-group-title {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 5px 5px 3px;
+    background: inherit;
+    opacity: 0.55;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+}
+
+.stmd-wi-fold-check {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 5px;
+    border-radius: 5px;
+    cursor: pointer;
+    line-height: 1.35;
+}
+
+.stmd-wi-fold-check:hover {
+    background: rgba(127, 160, 145, 0.14);
+}
+
+.stmd-wi-fold-check input {
+    flex: none;
+    margin: 0;
+}
+
+.stmd-wi-fold-panel-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 7px 5px 2px;
+    border-top: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.stmd-wi-fold-panel.stmd-wi-light .stmd-wi-fold-panel-foot {
+    border-top-color: rgba(0, 0, 0, 0.10);
+}
+
+.stmd-wi-fold-panel-foot .menu_button {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 3px 8px;
+    font-size: 10.5px;
+    white-space: nowrap;
+}
+
+
+
 
