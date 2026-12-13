@@ -61,12 +61,13 @@ ${actions}
             : '改的是酒馆前端文件：应用后刷新页面生效。');
     const applied = patches.filter((item) => item.status === 'applied').length;
     const children = typeof module.foldChildren === 'function' ? module.foldChildren(feature.id) : [];
+    const totalItems = patches.length + children.length;
     const childRows = children.length
         ? `<div class="stmd-beta-line stmd-fold-divider">其余后端优化</div>${children.map((child) => module.featureRowHtml(child)).join('')}`
         : '';
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">
-                                <summary>逐项开关（补丁 ${applied}/${patches.length} 已启用）</summary>
+                                <summary>逐项开关（共 ${totalItems} 项：补丁 ${applied}/${patches.length} 已启用${children.length ? ` + ${children.length} 项设置` : ''}）</summary>
                                 ${rows}
                                 ${childRows}
                             </details>`;
