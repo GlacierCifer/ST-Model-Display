@@ -18,6 +18,7 @@ export const INSTALL_GUIDE = [
     {
         title: '① 先站对地方',
         lines: [
+            '<b>安装前请先阅读上方兼容性提醒。</b>',
             '在跑酒馆的那台机器上，<b>进入酒馆文件夹再打开终端</b>——文件夹里有 server.js。',
             '名字、版本都无所谓：叫 st、SillyTavern、1.19.0 都行，脚本只认「当前目录里有没有 server.js 和 data/」。',
             'Linux 服务器（有 systemd）用第一段命令；Windows / macOS / 安卓 Termux 用第二段手动模式，不要加 sudo。',
