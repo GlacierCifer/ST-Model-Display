@@ -67,7 +67,7 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
         headers: { 'content-type': 'application/json' },
     });
 
-    /** 把压住的那一份真正发出去（用 keepalive：页面正在关也能发完）。 */
+    /** 把压住的那一份真正发出去。 */
     const flushSave = () => {
         if (flushTimer !== null) { timer.clear(flushTimer); flushTimer = null; }
         const pending = pendingSave;
@@ -79,7 +79,7 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
             cache = null;
             stats.flushed += 1;
             // 不 await：调用方要的是「已经保存了」的答复，真正的请求自己跑
-            void original(pending.url, { ...pending.init, body: pending.body, keepalive: true })
+            void original(pending.url, { ...pending.init, body: pending.body })
                 .then((response) => { if (!response?.ok) console.warn('[stmd-settings] 延迟保存没成功', response?.status); })
                 .catch((error) => { console.warn('[stmd-settings] 延迟保存失败', error?.message || error); });
         } catch (error) {
@@ -94,7 +94,8 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
 
     const w = globalThis;
     if (typeof w.addEventListener === 'function') {
-        // 页面被关/切走：把压住的保存立刻发出去（keepalive 保证请求能带出浏览器）
+        // 页面被关/切走：尽量把压住的保存发出去。不能用 keepalive —— 3.5 MB 的 body 远超它的 64 KB 上限，
+        // 浏览器会直接拒掉；宁可发一个可能没走完的普通请求，也不能把它变成「一定不发」。
         w.addEventListener('pagehide', flushSave);
         w.addEventListener('visibilitychange', () => { if (w.document?.visibilityState === 'hidden') flushSave(); });
     }
@@ -130,22 +131,24 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
 
             if (SAVE_RE.test(url)) {
                 stats.seen += 1;
-                const body = typeof init?.body === 'string' ? init.body : null;
-                // 冷启动这几十秒里，各扩展激活时会挨个整包保存；每次都只是「当前设置的快照」，
-                // 前几份必然被后一份覆盖。压到窗口结束只发最后一份。
-                if (body !== null && holdUntil && now() < holdUntil) {
-                    pendingSave = { url, init, body };
+                // 酒馆 1.19.1 自己会先把 body gzip 成 Blob（compressRequest），所以这里不能只看字符串：
+                // 冷启动那几十秒里各扩展激活会挨个整包保存，每次都只是「当前设置的快照」，
+                // 前几份必然被后一份覆盖 —— 压到窗口结束只发最后一份。
+                const rawBody = init?.body;
+                const hasBody = rawBody !== undefined && rawBody !== null;
+                if (hasBody && holdUntil && now() < holdUntil) {
+                    pendingSave = { url, init, body: rawBody };
                     stats.deferred += 1;
                     scheduleFlush();
                     return deferredSave();
                 }
-                if (body !== null && body === lastSavedBody) {
+                if (typeof rawBody === 'string' && rawBody === lastSavedBody) {
                     stats.deduped += 1;
                     return dedupedSave();
                 }
                 const response = await original(input, init);
-                if (response.ok && body !== null) {
-                    lastSavedBody = body;
+                if (response.ok && typeof rawBody === 'string') {
+                    lastSavedBody = rawBody;
                     cache = null; // 设置变了：拉取缓存立刻失效
                     stats.sent += 1;
                 }
@@ -184,11 +187,13 @@ export const SettingsCache = {
         if (installed) return;
         installed = true;
         const original = globalThis.fetch.bind(globalThis);
-        // 冷启动 45 秒内的保存先压住：实测一次冷启动会连发 5 份内容完全相同的 3.5 MB 快照
-        const holdMs = Number(globalThis.localStorage?.getItem('stmd.savesync.holdMs') ?? 45000);
-        globalThis.fetch = reuseFetch(original, { startupHoldMs: Number.isFinite(holdMs) ? holdMs : 45000 });
+        // 冷启动 25 秒内的保存先压住：实测一次冷启动会连发 5 份 3.5 MB 的设置快照（后一份覆盖前一份）
+        const holdMs = Number(globalThis.localStorage?.getItem('stmd.savesync.holdMs') ?? 25000);
+        globalThis.fetch = reuseFetch(original, { startupHoldMs: Number.isFinite(holdMs) ? holdMs : 25000 });
     },
 };
+
+
 
 
 
