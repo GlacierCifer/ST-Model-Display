@@ -9,7 +9,9 @@ const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
 const PENDING_KEY = 'stmd.gen.pending';
 const ENABLED_KEY = 'stmd.genproxy.enabled';
 const RECOVERED_KEY = 'stmd.gen.recovered';
-const RECOVER_WINDOW_MS = 10 * 60 * 1000;
+// 捕获保留 24 小时（服务端同期限）：服务端不再替我们写聊天文件，
+// 回来晚了也得能取回；超过这个窗口就当旧内容丢弃，避免重放上一轮的回复。
+const RECOVER_WINDOW_MS = 24 * 60 * 60 * 1000;
 const PLUGIN_BASE = '/api/plugins/tavern-tools';
 const PROXY = `${PLUGIN_BASE}/gen-proxy`;
 
@@ -330,6 +332,8 @@ export const ResumeGen = {
                 return;
             }
             if (data.persisted) {
+                // 老版本后端会替我们把回复写进聊天文件；现在的后端只存捕获（单一写入者），
+                // 这个分支只是给还没升级的后端留的兼容路径。
                 writePending(null);
                 const chat = ctx.chat || [];
                 const last = chat[chat.length - 1];
@@ -352,7 +356,7 @@ export const ResumeGen = {
                 return;
             }
 
-            // 落库失败时用聊天数组对账：前缀补全 / 追加一条，不覆盖用户消息
+            // 聊天文件只有浏览器写（酒馆保存时整份重写）：这里把捕获合并进内存，再统一保存一次。
             const chat = ctx.chat || [];
             const last = chat[chat.length - 1];
             const shown = String(last?.mes || '');
@@ -364,6 +368,18 @@ export const ResumeGen = {
             }
             if (isGenerating()) {
                 try { ctx.stopGeneration?.(); } catch { /* ignore */ }
+            }
+            // 只在「这条捕获就是本浏览器发起的那一条」时自动合并；换设备 / pending 被覆盖时
+            // 交给用户点按钮，免得把几小时前的旧回复插进已经聊远了的话题。
+            const ours = Boolean(pending?.id) && pending.id === data.id;
+            if (!ours) {
+                toast(`后台生成完成（${data.text.length} 字），回来补上：`, [
+                    ['复制', () => void copyText(data.text)],
+                    ['放入输入框', () => putIntoInput(data.text)],
+                ]);
+                writePending(null);
+                markRecovered(data.id);
+                return;
             }
             if (last && last.is_user !== true && (shown.length === 0 || data.text.startsWith(shown))) {
                 last.mes = data.text;
@@ -378,6 +394,7 @@ export const ResumeGen = {
             if (last && last.is_user === true) {
                 try {
                     ctx.addOneMessage({ name: ctx.name2 || 'assistant', is_user: false, mes: data.text, extra: {} });
+                    // 合并完由浏览器统一保存这一次（聊天文件的唯一写入者）
                     await ctx.saveChat?.();
                     writePending(null);
                     markRecovered(data.id);
