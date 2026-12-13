@@ -967,6 +967,31 @@ test('探测：记版本时不能清掉已发现的能力表', async () => {
     });
 });
 
+test('探测：同一轮里两个功能共用同一个探测路径只发一次请求', async () => {
+    const documentStub = { querySelector: () => null, getElementById: () => null };
+    await withGlobals({ localStorage: fakeStorage(), document: documentStub }, async () => {
+        const saved = BetaModule.fetchJson;
+        let calls = 0;
+        BetaModule._env = { viaProxy: true };
+        BetaModule.fetchJson = async () => {
+            calls += 1;
+            return { status: 200, body: { ok: true, version: '0.8.19' } };
+        };
+        BetaModule._probeRound = new Map();
+        try {
+            await Promise.all([
+                BetaModule.probe({ id: 'sameA', title: 'a', probePath: '/api/plugins/tavern-tools/status' }),
+                BetaModule.probe({ id: 'sameB', title: 'b', probePath: '/api/plugins/tavern-tools/status' }),
+            ]);
+            assert.equal(calls, 1, '同一轮只该打一次');
+        } finally {
+            BetaModule.fetchJson = saved;
+            BetaModule._env = null;
+            BetaModule._probeRound = null;
+        }
+    });
+});
+
 test('后端发现：便宜端点 404 时自动换下一个（/env → /health）', async () => {
     const seen = [];
     await withGlobals({

@@ -62,6 +62,8 @@ export const BetaModule = {
     _env: null,
     _envPromise: null,
     _lastProbeAt: 0,
+    /** 本轮探测里「同一路径只请求一次」的缓存；只在 probeAll 期间存在，避免动作刷新读到旧响应 */
+    _probeRound: null,
 
     getSettings() {
         const ext = this.deps.extensionSettings;
@@ -533,6 +535,9 @@ ${rows}
             return;
         }
         this._lastProbeAt = Date.now();
+        // 同一轮里多个功能共用同一个探测接口（例如 avatar / avatarOptimize 都用 /status）：
+        // 只发一次，别让首开面板把同一个重接口打两遍
+        this._probeRound = new Map();
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
         // 用户声明「没装后端」：不探测、不发请求，整组按「未检测到后端」显示
         if (Backend.mode() !== 'installed') {
@@ -557,7 +562,11 @@ ${rows}
             return;
         }
         await this.ensureEnv();
-        await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
+        try {
+            await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
+        } finally {
+            this._probeRound = null;
+        }
         this.updateGuide();
         // 首次探测可能赶在会话/CSRF 就绪之前（表现为“连不上后端”），自动补几次；
         // 每次重试前先确认页面在前台，后台不计数。
@@ -636,9 +645,18 @@ ${rows}
         // 有的功能需要真跑一次才能判断能不能用（比如保存压缩：要确认服务端收不收 gzip）
         let result;
         try {
-            result = typeof feature.probe === 'function'
-                ? await feature.probe(this)
-                : await this.fetchJson(feature.probePath, { method: 'GET' });
+            if (typeof feature.probe === 'function') {
+                result = await feature.probe(this);
+            } else {
+                const round = this._probeRound;
+                const key = feature.probePath;
+                if (round && key) {
+                    if (!round.has(key)) round.set(key, this.fetchJson(key, { method: 'GET' }));
+                    result = await round.get(key);
+                } else {
+                    result = await this.fetchJson(key, { method: 'GET' });
+                }
+            }
         } catch (error) {
             result = { status: 0, body: { error: error?.message || String(error) } };
         }

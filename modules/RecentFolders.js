@@ -186,7 +186,13 @@ export const RecentFoldersModule = {
     },
 
     async run() {
-        if (!this.getSettings().enabled) return;
+        if (!this.getSettings().enabled) {
+            this._reuseChats = false;
+            return;
+        }
+        // 只消费一次：本轮重排用旧列表，之后恢复「重新拉取」
+        const reuseChats = this._reuseChats === true;
+        this._reuseChats = false;
         // 自愈：面板被酒馆重建后选择条已经不存在，标志却是旧的 → 会一直卡在「不能重建」
         if (this._selecting && !document.querySelector('.stmd-folder-body.stmd-selecting')) {
             this._selecting = false;
@@ -207,7 +213,13 @@ export const RecentFoldersModule = {
 
         let chats;
         try {
-            chats = await this.fetchRecent();
+            // 置顶/取消置顶只改了本地排序：复用上一份列表，别为一个星标重拉 200 条最近聊天
+            if (reuseChats && Array.isArray(this._lastChats)) {
+                chats = this._lastChats;
+            } else {
+                chats = await this.fetchRecent();
+                this._lastChats = chats;
+            }
         } catch (e) {
             console.warn('[模块-主页文件夹] 拉取最近聊天失败:', e);
             return;
@@ -333,7 +345,8 @@ export const RecentFoldersModule = {
             ? list.filter(item => item !== avatar)
             : [...list, avatar];
         this.save();
-        this.refresh();
+        // 置顶只影响本地排序：复用上一份列表重排，不重拉
+        this.refreshLocal();
     },
 
     toggleChatPin(avatar, chatName) {
@@ -344,7 +357,7 @@ export const RecentFoldersModule = {
         map[avatar] = list.includes(key) ? list.filter(item => item !== key) : [...list, key];
         settings.pinnedChats = map;
         this.save();
-        this.refresh();
+        this.refreshLocal();
     },
 
     async renameChat(chat, chatName, avatarOverride) {
@@ -1043,5 +1056,11 @@ export const RecentFoldersModule = {
         this._force = true;
         document.querySelectorAll('.recentChatList').forEach(list => { delete list.dataset.stmdBuilt; });
         this.schedule();
+    },
+
+    /** 只重排，不重新拉列表：置顶/取消置顶这种纯本地状态变化用它。 */
+    refreshLocal() {
+        this._reuseChats = true;
+        this.refresh();
     },
 };
