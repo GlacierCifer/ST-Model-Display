@@ -584,6 +584,13 @@ ${rows}
         if (this._probed) return;
         this._probed = true;
         if (Backend.mode() !== 'installed') {
+            // 纯前端模式不会走 probeAll；显示优化这些 backend:false 的功能要在这里标 ready，
+            // 否则开关一直停在「未检测」、复选框全灰。
+            for (const feature of BETA_FEATURES) {
+                if (feature.backend === false) {
+                    this.setState(feature, { state: 'ready', detail: '前端功能（不依赖后端）' });
+                }
+            }
             void this.suggestBackend();
             return;
         }
@@ -1028,6 +1035,7 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
+
 
 
 
