@@ -604,7 +604,30 @@ export const BETA_FEATURES = [
         isEnabled: () => Boolean(globalThis.__stmdPresetCollapse?.isEnabled()),
         onToggle: (enabled) => globalThis.__stmdPresetCollapse?.setEnabled(enabled),
     },
+    {
+        id: 'presetDrag',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：指针拖拽',
+        benefit: '提示词列表按住手柄即拖，不再长按；顺序仍由酒馆自己的 update 回调保存',
+        note: '共享 PointerSort 内核；松手后调用酒馆 update 写 prompt_order，再按落点更新分组归属。',
+        isEnabled: () => Boolean(globalThis.__stmdPresetDrag?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdPresetDrag?.setEnabled(enabled),
+    },
+    {
+        id: 'regexDrag',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '正则：指针拖拽',
+        benefit: '全局 / 角色 / 预设三个正则列表都按住手柄即拖，保存仍走各列表原来的 stop 回调',
+        note: '共享 PointerSort 内核；拖完照旧按 DOM 顺序保存 scripts 并 reload。',
+        isEnabled: () => Boolean(globalThis.__stmdRegexDrag?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdRegexDrag?.setEnabled(enabled),
+    },
 ];
+
 
 
 

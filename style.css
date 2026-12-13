@@ -2939,3 +2939,97 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     opacity: 0.45;
 }
 
+
+/* ============================================================
+   共享指针拖拽（PointerSort）
+   ============================================================ */
+
+#saved_regex_scripts .drag-handle,
+#saved_scoped_scripts .drag-handle,
+#saved_preset_scripts .drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    cursor: grab;
+}
+
+#saved_regex_scripts .drag-handle:active,
+#saved_scoped_scripts .drag-handle:active,
+#saved_preset_scripts .drag-handle:active {
+    cursor: grabbing;
+}
+
+.stmd-ps-ghost {
+    position: fixed;
+    z-index: 30003;
+    pointer-events: none;
+    box-sizing: border-box;
+    overflow: hidden;
+    padding: 6px 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.22));
+    border-radius: 6px;
+    background: var(--SmartThemeBlurTintColor, rgba(24, 26, 28, 0.97));
+    color: var(--SmartThemeBodyColor, #eee);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+    opacity: 0.95;
+}
+
+.stmd-ps-ghost .drag-handle,
+.stmd-ps-ghost .prompt_manager_prompt_controls,
+.stmd-ps-ghost .prompt_manager_prompt_tokens {
+    opacity: 0.5;
+}
+
+.stmd-ps-gap {
+    box-sizing: border-box;
+    margin: 2px 0;
+    border: 1px dashed rgba(127, 160, 145, 0.7);
+    border-radius: 5px;
+    background: rgba(127, 160, 145, 0.12);
+    list-style: none;
+}
+
+.stmd-ps-dragging {
+    opacity: 0.35 !important;
+}
+
+.stmd-ps-handle {
+    cursor: grabbing !important;
+}
+
+.stmd-backend-detect {
+    margin-left: 8px;
+    padding: 2px 9px;
+    font-size: 0.86em;
+    white-space: nowrap;
+}
+
+.stmd-backend-detect:disabled {
+    opacity: 0.55;
+    cursor: wait;
+}
+
+
+#completion_prompt_manager .stmd-pm-drag-handle {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 16px;
+    margin-right: 3px;
+    color: var(--SmartThemeBodyColor, #ddd);
+    opacity: 0.5;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+#completion_prompt_manager .stmd-pm-drag-handle:hover {
+    opacity: 0.95;
+}
+
+#completion_prompt_manager .stmd-pm-drag-handle:active {
+    cursor: grabbing;
+}

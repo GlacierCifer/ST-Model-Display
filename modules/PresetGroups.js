@@ -166,6 +166,8 @@ export const PresetGroups = {
         state.listObserver = new MutationObserver(() => {
             if (!this.isEnabled()) return;
             if (Date.now() < state.suppressUntil) return;
+            // PointerSort 拖拽中会插/移落点虚线，别在这时候重建组头
+            if (globalThis.__stmdPresetDrag?._sort?.dragging) return;
             this.scheduleDecorate();
         });
         state.listObserver.observe(list, { childList: true });
@@ -621,6 +623,7 @@ document.addEventListener('click', (event) => {
     if (!event.target.closest(`.${HEAD_CLASS}`)) return;
     globalThis.__stmdPresetGroups.onClick(event);
 });
+
 
 
 

@@ -111,7 +111,8 @@ export const BetaModule = {
                                 <a href="#" id="stmd_beta_recheck">重新检测</a>
                             </div>
                             <div class="stmd-banner" id="stmd_backend_pure_banner" style="display: none;">
-                                纯前端模式：下面所有<b>后端功能</b>已全部关闭（不探测、不挂载、不发请求）。要启用它们，先勾选上面的「这台机器装了后端扩展」。
+                                <span>纯前端模式：下面所有<b>后端功能</b>已全部关闭（不挂载、不接管）。展开面板只做一次轻量检测用于提示；要启用后端功能，先勾选上面的「这台机器装了后端扩展」。</span>
+                                <button type="button" class="menu_button stmd-backend-detect" id="stmd_backend_detect">检测本机后端</button>
                             </div>
                             <div class="stmd-beta-row" data-beta="backendMode">
                                 <div class="stmd-beta-head">
@@ -495,13 +496,32 @@ ${rows}
                 this._probed = false;
                 await FeatureHost.applyFeatures();
                 for (const feature of BETA_FEATURES) {
-                    this.setState(feature, { state: 'missing', detail: '纯前端模式（未声明已安装后端）：不探测、不发请求' });
+                    this.setState(feature, feature.backend === false
+                        ? { state: 'ready', detail: '前端功能（不依赖后端）' }
+                        : { state: 'unknown', detail: '纯前端模式：未探测后端（勾选上方选项或点「检测本机后端」）' });
                 }
             }
             this.renderBackendMode();
             this.updateGuide();
         });
         this.renderBackendMode();
+
+        // 纯前端模式下不主动探测；点「检测本机后端」才发一次请求。
+        const detectButton = document.getElementById('stmd_backend_detect');
+        if (detectButton && detectButton.dataset.bound !== '1') {
+            detectButton.dataset.bound = '1';
+            detectButton.addEventListener('click', () => {
+            if (document.getElementById('stmd_backend_detect')?.dataset.ready === '1') {
+                const modeToggle = document.getElementById('stmd_backend_mode_toggle');
+                if (modeToggle) {
+                    modeToggle.checked = true;
+                    modeToggle.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                return;
+            }
+                void this.suggestBackend();
+            });
+        }
 
         // 展开「测试中」时才探测：不展开就不发任何请求。
         const group = document.querySelector('.stmd-group[data-group="beta"]');
@@ -517,10 +537,39 @@ ${rows}
         BootModule.bind(document.getElementById('stmd_boot_panel'));
     },
 
+    /** 纯前端模式下，点按钮才发一次探测；找到后端只提示，不自动改用户选择。 */
+    async suggestBackend() {
+        if (this._suggesting) return;
+        const button = document.getElementById('stmd_backend_detect');
+        if (Backend.mode() === 'installed') return;
+        this._suggesting = true;
+        if (button) {
+            button.disabled = true;
+            button.textContent = '检测中…';
+        }
+        try {
+            const result = await Backend.discover({ force: true });
+            if (result?.result === 'ok' && result.version && Backend.mode() !== 'installed') {
+                this.renderBackendMode();
+            } else if (button) {
+                button.dataset.ready = '';
+                button.textContent = '没检测到后端，点此重试';
+            }
+        } finally {
+            this._suggesting = false;
+            if (button) button.disabled = false;
+            this.renderBackendMode();
+        }
+    },
+
     /** 一次会话只探测一次；面板重新展开不会重复发请求。 */
     ensureProbed() {
         if (this._probed) return;
         this._probed = true;
+        if (Backend.mode() !== 'installed') {
+            void this.suggestBackend();
+            return;
+        }
         this.probeAll();
         // 回到前台/切回来时再探一次，避免“刚打开显示连不上、点重新检测才好”
         if (!this._visBound) {
@@ -552,7 +601,7 @@ ${rows}
             for (const feature of BETA_FEATURES) {
                 this.setState(feature, feature.backend === false
                     ? { state: 'ready', detail: '前端功能（不依赖后端）' }
-                    : { state: 'missing', detail: '纯前端模式：后端功能已关闭，不探测、不发请求' });
+                    : { state: 'unknown', detail: '纯前端模式：未探测后端（勾选上方选项或点「检测本机后端」）' });
             }
             this.renderBackendMode();
             this.updateGuide();
@@ -962,6 +1011,10 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
+
+
+
+
 
 
 
