@@ -1,34 +1,35 @@
 /** 测试中用到的静态文案与数值：状态文案、安装指引、超时与轮询参数。 */
 /** 安装指令当前阶段是否遮盖。调好后把这里改成 false 就开放。 */
-export const INSTALL_COMMAND_MASKED = true;
+export const INSTALL_COMMAND_MASKED = false;
 
 /** 安装指令（不可编辑，只能整段复制）。 */
 export const INSTALL_COMMAND = [
-    'sudo git clone https://github.com/GlacierCifer/stmd-server.git /opt/stmd-server',
+    'sudo git clone https://github.com/GlacierCifer/stmd-server.git /opt/stmd-server || sudo git -C /opt/stmd-server pull --ff-only',
     'sudo bash /opt/stmd-server/install.sh',
 ].join('\n');
 
 export const INSTALL_GUIDE = [
     {
-        title: '① 跑酒馆的 Linux 机器',
+        title: '① 先站对地方',
         lines: [
+            '在跑酒馆的那台 Linux 上，<b>进入酒馆文件夹再打开终端</b>——文件夹里有 server.js。',
+            '名字无所谓：叫 st、SillyTavern、1.19.0、随便什么，脚本都不看名字，只认「当前目录里有没有 server.js 和 data/」。',
             '本机 Windows / macOS 装不了：后端要 systemd 常驻服务，得在跑酒馆的那台 Linux 上装。',
-            '先 cd 进酒馆目录（能看到 server.js 的那层），再粘贴下面的命令。酒馆版本不限。',
         ],
     },
     {
-        title: '② 安卓手机',
+        title: '② 怎么在酒馆文件夹里开终端',
         lines: [
-            '装 Termux（F-Droid 版），打开后先连到你的服务器：',
-            'pkg install openssh',
-            'ssh root@你的服务器地址',
-            '连上后先 cd 进酒馆目录，再执行下面的命令。手机本身不建议直接跑后端（要 systemd 常驻服务）。',
+            'Linux 桌面：文件管理器里右键酒馆文件夹 →「在终端中打开」（或者双击进目录后再开终端）。',
+            '1Panel / 宝塔 / 云控制台：文件管理里进入酒馆目录 → 打开终端 / SSH。',
+            '已经在终端里：cd 到酒馆目录，运行 ls server.js，能看到这个文件就对了。',
         ],
     },
     {
-        title: '③ 云酒馆',
+        title: '③ 安卓手机',
         lines: [
-            '在云服务商控制台打开「网页终端 / VNC / SSH」，登录到跑酒馆的实例，先 cd 进酒馆目录，再执行下面的命令。',
+            '装 Termux（F-Droid 版），打开后先连到你的服务器：pkg install openssh → ssh root@你的服务器地址。',
+            '连上后 cd 进酒馆目录再执行下面的命令。手机本身不建议直接跑后端（要 systemd 常驻服务）。',
         ],
     },
 ];
