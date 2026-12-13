@@ -204,6 +204,7 @@ function bind() {
     const toggle = root.querySelector('#stmd_settings_persist_toggle');
     const chip = root.querySelector('#stmd_settings_persist_state');
     const note = root.querySelector('#stmd_settings_persist_note');
+    let attempts = 0;
 
     const sync = async () => {
         const info = await status();
@@ -212,9 +213,16 @@ function bind() {
             toggle.disabled = !info.supported;
         }
         if (chip) {
-            const text = !info.supported ? '不可用' : (info.enabled ? (info.registered ? '已开启' : '未就绪') : '已关闭');
+            const text = !info.supported ? '不可用'
+                : (!info.enabled ? '已关闭'
+                    : (info.registered ? '已开启' : '注册中…'));
             chip.textContent = text;
             chip.dataset.tone = !info.supported ? 'off' : (info.enabled && info.registered ? 'ok' : (info.enabled ? 'warn' : 'off'));
+        }
+        // 注册是异步的（面板可能比 SW 先就绪）：没就绪就隔一会儿再看几次，别让卡片一直显示「未就绪」
+        if (info.enabled && info.supported && !info.registered && attempts < 6) {
+            attempts += 1;
+            setTimeout(() => void sync(), 1500);
         }
         if (!note) return;
         if (!info.supported) {
@@ -222,7 +230,7 @@ function bind() {
         } else if (!info.enabled) {
             note.textContent = '已关闭：每次启动都会真下载整份设置。';
         } else if (!info.registered) {
-            note.textContent = '还没注册成功：确认后端在（本页可能刚打开，刷新一次再看），或后端版本过旧。';
+            note.textContent = attempts > 0 ? '正在注册 Service Worker…（首次或更新后需要一次页面加载才完全生效）' : '还没注册成功：确认后端在，刷新一次再看。';
         } else if (info.cached) {
             note.textContent = `已开启：缓存了 ${formatBytes(info.cached.bytes)}（${formatAge(info.cached.at)}存的）。下次启动指纹一致就直接用它。`;
         } else {
