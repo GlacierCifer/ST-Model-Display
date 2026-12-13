@@ -380,6 +380,8 @@ export const BETA_FEATURES = [
     {
         // 启动加速补丁：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
         id: 'perfPatches',
+        masterToggle: true,
+        group: 'perf',
         page: 'perf',
         title: '启动加速补丁',
         note: '这些都是改酒馆前端/服务端文件来加快启动的（复用设置响应、预设与主题按需加载、扩展并行激活、首屏初始化并行）。标「需重启」的改的是服务端文件，应用后要重启酒馆；其余刷新页面即可。酒馆升级会覆盖，回来重新应用。',
@@ -432,6 +434,7 @@ export const BETA_FEATURES = [
         needsBackend: 'tavern-tools',
     },
 ];
+
 
 
 

@@ -59,11 +59,54 @@ ${actions}
         : (materialized
             ? '物化模式：关掉一个补丁 = 该文件还原原版 → 按当前开关全量重放（同文件上的其它补丁不会丢）。改完刷新页面生效，改到 src/** 的要重启酒馆。'
             : '改的是酒馆前端文件：应用后刷新页面生效。');
-    return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>${rows}`;
+    const master = feature.masterToggle === true;
+    if (!master) return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>${rows}`;
+
+    const applied = patches.filter((item) => item.status === 'applied').length;
+    const allOn = patches.length > 0 && applied === patches.length;
+    const noneOn = applied === 0;
+    return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
+                            <label class="checkbox_label">
+                                <input type="checkbox" id="stmd_patch_master"${allOn ? ' checked' : ''}>
+                                <span>${feature.title}（总开关：全开 / 全关）</span>
+                            </label>
+                            <div class="stmd-beta-line" id="stmd_patch_master_note">${allOn ? '全部已启用' : noneOn ? '全部已关闭' : `部分启用（${applied}/${patches.length}）`}</div>
+                            <details class="stmd-patch-details">
+                                <summary>逐项开关（${applied}/${patches.length} 已启用）</summary>
+                                ${rows}
+                            </details>`;
 }
 
 export function bindPatchesPanel(feature, module, panel) {
     const line = panel.querySelector('#stmd_patch_line');
+    // 总开关：一组补丁一个勾选框，内部走 /patches/group（会按版本/反代自适应，不会盲目全打）
+    panel.querySelector('#stmd_patch_master')?.addEventListener('change', async (event) => {
+        const enabled = Boolean(event.target.checked);
+        const note = panel.querySelector('#stmd_patch_master_note');
+        if (note) note.textContent = enabled ? '正在全部启用…' : '正在全部关闭…';
+        const result = await module.fetchJson('/api/plugins/tavern-tools/patches/group', {
+            method: 'POST',
+            body: JSON.stringify({ group: feature.group || 'perf', enabled }),
+        });
+        const body = result.body || {};
+        if (result.status !== 200) {
+            if (note) {
+                const reason = body.reason === 'version-gate'
+                    ? '当前酒馆版本没有已审计的补丁，一个都没启用'
+                    : (body.reason || `HTTP ${result.status}`);
+                note.textContent = `失败：${reason}`;
+            }
+            return;
+        }
+        if (note) {
+            const skipped = (body.skippedUnsupported || []).length;
+            const list = enabled ? (body.changed || []).length : (body.restored || []).length;
+            note.textContent = `${enabled ? '已启用' : '已关闭'}（更新 ${list} 个文件）`
+                + (skipped ? ` · 自动跳过 ${skipped} 个未适配当前版本的补丁` : '')
+                + ' · 刷新页面生效';
+        }
+        await module.probe(feature);
+    });
     const body = module.stateOf(feature.id).body || {};
     const runtime = body.runtime === true;
     const action = async (id, direction) => {
@@ -434,3 +477,4 @@ export function bindTavernUpdatePanel(feature, module, panel) {
     });
     panel.querySelector('[data-tavern-refresh]')?.addEventListener('click', () => void module.probe(feature));
 }
+
