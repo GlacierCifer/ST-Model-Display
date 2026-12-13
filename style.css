@@ -2725,7 +2725,7 @@ body[data-theme="dark"] .stmd-beta-warn {
 }
 
 .stmd-pm-group-name {
-    flex: 1 1 auto;
+    flex: 1 1 60px;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2739,12 +2739,16 @@ body[data-theme="dark"] .stmd-beta-warn {
     text-underline-offset: 2px;
 }
 
-.stmd-pm-group-count,
-.stmd-pm-group-tokens {
+.stmd-pm-group-count {
     flex: 0 0 auto;
     opacity: 0.55;
     font-size: 0.92em;
     font-variant-numeric: tabular-nums;
+}
+
+/* 左栏只有 280px：tokens 不占位置，把宽度留给组名 */
+.stmd-pm-group-tokens {
+    display: none !important;
 }
 
 .stmd-pm-group-actions {
@@ -2934,3 +2938,4 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 #completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-member.stmd-pm-group-disabled {
     opacity: 0.45;
 }
+
