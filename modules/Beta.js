@@ -26,6 +26,7 @@ import { BootModule } from './Boot.js';
 import { PerfLog } from './PerfLog.js';
 import { SettingsPersist } from './SettingsPersist.js';
 import { Backend } from './Backend.js';
+import { FeatureHost } from './FeatureHost.js';
 
 export { versionAtLeast, classifyHttp, classifyProbe, PROBE_TIMEOUT_MS, parseVersion } from './beta/classify.js';
 export { BETA_FEATURES } from './beta/features.js';
@@ -104,8 +105,18 @@ export const BetaModule = {
                         </div>
                         <div class="stmd-group-body">
                             <div class="stmd-beta-intro">
-                                依赖你自建的后端，没有就整块置灰、不发请求；
+                                依赖你自建的后端；<b>没装就选「未安装」——一个请求都不发，纯前端用</b>。
                                 <a href="#" id="stmd_beta_recheck">重新检测</a>
+                            </div>
+                            <div class="stmd-beta-row" data-beta="backendMode">
+                                <div class="stmd-beta-head">
+                                    <label class="checkbox_label" title="装了后端扩展才勾选">
+                                        <input type="checkbox" id="stmd_backend_mode_toggle">
+                                        <span>这台机器装了「小优化集」后端扩展</span>
+                                    </label>
+                                    <span class="stmd-beta-chip" id="stmd_backend_mode_state" data-tone="off">纯前端</span>
+                                </div>
+                                <div class="stmd-beta-note" id="stmd_backend_mode_note">不勾选 = 纯前端模式：不探测、不发任何请求，后端优化全部关闭，酒馆就像没装过后端。勾选后会先探测一次，再启用你开着的后端功能。</div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">运行环境：检测中…</div>
                             <div class="stmd-beta-pinned">
@@ -208,6 +219,27 @@ ${rows}
                                 <div class="stmd-beta-guide-line">装完重启一次酒馆，回来点上面的「重新检测」。</div>`;
     },
 
+    /** 顶部「装了后端吗」这一行的状态回显。 */
+    renderBackendMode() {
+        const toggle = document.getElementById('stmd_backend_mode_toggle');
+        const chip = document.getElementById('stmd_backend_mode_state');
+        const note = document.getElementById('stmd_backend_mode_note');
+        if (!toggle) return;
+        const installed = Backend.mode() === 'installed';
+        toggle.checked = installed;
+        if (chip) {
+            chip.textContent = installed ? '已安装' : '纯前端';
+            chip.dataset.tone = installed ? 'ok' : 'off';
+        }
+        if (note) {
+            note.textContent = installed
+                ? '已启用探测：只会启用你开着的后端功能；取消勾选会立刻摘掉全部接管（SW / fetch 包装 / 头像缩图），回到纯前端。'
+                : '不勾选 = 纯前端模式：不探测、不发任何请求，后端优化全部关闭，酒馆就像没装过后端。勾选后会先探测一次，再启用你开着的后端功能。';
+        }
+        const recheck = document.getElementById('stmd_beta_recheck');
+        if (recheck) recheck.style.display = installed ? '' : 'none';
+    },
+
     /** 有任意一条能力可用 = 这台机器已经装过后端 → 才显示安装指引。 */
     updateGuide() {
         const guide = document.getElementById('stmd_beta_guide');
@@ -299,6 +331,31 @@ ${rows}
             });
         });
 
+        // 总选择：装了后端才允许探测/挂载；取消勾选 = 纯前端 + 摘掉全部接管
+        const modeToggle = document.getElementById('stmd_backend_mode_toggle');
+        modeToggle?.addEventListener('change', async () => {
+            const installed = Boolean(modeToggle.checked);
+            Backend.setMode(installed ? 'installed' : 'none');
+            if (installed) {
+                Backend.clear();                 // 丢掉旧缓存：下一次发现会真的发请求
+                this._probed = false;
+                this._retry = 0;
+                // setMode 的事件已经让挂载表开始发现；这里等它写完缓存，再让面板复用同一份结果，
+                // 避免「挂载表 + 面板」各打一次 /status。
+                await FeatureHost.applyFeatures();
+                await this.probeAll();
+            } else {
+                this._probed = false;
+                await FeatureHost.applyFeatures();
+                for (const feature of BETA_FEATURES) {
+                    this.setState(feature, { state: 'missing', detail: '纯前端模式（未声明已安装后端）：不探测、不发请求' });
+                }
+            }
+            this.renderBackendMode();
+            this.updateGuide();
+        });
+        this.renderBackendMode();
+
         // 展开「测试中」时才探测：不展开就不发任何请求。
         const group = document.querySelector('.stmd-group[data-group="beta"]');
         if (group) {
@@ -356,6 +413,15 @@ ${rows}
             return;
         }
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
+        // 用户声明「没装后端」：不探测、不发请求，整组按「未检测到后端」显示
+        if (Backend.mode() !== 'installed') {
+            for (const feature of BETA_FEATURES) {
+                this.setState(feature, { state: 'missing', detail: '纯前端模式（未声明已安装后端）：不探测、不发请求' });
+            }
+            this.renderBackendMode();
+            this.updateGuide();
+            return;
+        }
         // 先用最便宜的 /status 确认后端在不在：不在就停下，别让每一条功能各撞一个 404
         const backendState = await this.probeBackend(force);
         if (backendState !== 'ok') {

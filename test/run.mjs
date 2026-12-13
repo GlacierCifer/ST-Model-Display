@@ -876,6 +876,7 @@ test('模块挂载：没后端时前端模块照常，后端模块不接管', as
         localStorage: fakeStorage(),
         fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
     }, async () => {
+        Backend.setMode('installed');
         await FeatureHost.applyFeatures();
         assert.deepEqual(calls, ['front+'], '没后端时后端模块一次都不能挂');
         assert.deepEqual(FeatureHost.mountedIds(), ['front']);
@@ -893,6 +894,7 @@ test('模块挂载：有后端且能力可用时，挂上后端模块', async ()
         localStorage: fakeStorage(),
         fetch: async () => ({ ok: true, status: 200, json: async () => ({ version: '0.8.15', capabilities: { settingsCache: { available: true } } }) }),
     }, async () => {
+        Backend.setMode('installed');
         await FeatureHost.applyFeatures();
         assert.deepEqual(calls, ['back+']);
     });
@@ -910,11 +912,50 @@ test('模块挂载：用户关掉 / 能力被后端标为不可用 → 卸载', 
         localStorage: fakeStorage(),
         fetch: async () => ({ ok: true, status: 200, json: async () => ({ version: '0.8.15', capabilities: { settingsCache: { available: true } } }) }),
     }, async () => {
+        Backend.setMode('installed');
         await FeatureHost.applyFeatures();
         assert.deepEqual(calls, ['+']);
         on = false;
         await FeatureHost.applyFeatures();
         assert.deepEqual(calls, ['+', '-'], '用户关掉要真的摘掉');
+    });
+    FeatureHost.resetFeatures();
+});
+
+test('后端模式：默认纯前端；之前发现过后端的视为已安装', async () => {
+    await withGlobals({ localStorage: fakeStorage() }, () => {
+        assert.equal(Backend.mode(), 'none', '默认不探测');
+    });
+    await withGlobals({
+        localStorage: fakeStorage({ 'stmd.backend.v2': JSON.stringify({ version: '0.8.16', caps: {}, checkedAt: 1, absentUntil: 0, result: 'ok' }) }),
+    }, () => {
+        assert.equal(Backend.mode(), 'installed', '老用户升级后不能突然被关掉');
+    });
+});
+
+test('后端模式：切换持久化；切到纯前端会清掉发现缓存', async () => {
+    const storage = fakeStorage();
+    await withGlobals({ localStorage: storage }, () => {
+        Backend.setMode('installed');
+        assert.equal(storage.getItem('stmd.backend.mode'), 'installed');
+        localStorage.setItem('stmd.backend.v2', JSON.stringify({ version: '0.8.16', caps: {}, checkedAt: 1, absentUntil: 0, result: 'ok' }));
+        Backend.setMode('none');
+        assert.equal(storage.getItem('stmd.backend.mode'), 'none');
+        assert.equal(localStorage.getItem('stmd.backend.v2'), null, '切回纯前端要像没发现过一样');
+    });
+});
+
+test('模块挂载：用户选「未安装」时一个请求都不发，后端模块也不挂', async () => {
+    FeatureHost.resetFeatures();
+    let calls = 0;
+    FeatureHost.registerFeature({ id: 'back', needs: { minVersion: '0.8.14' }, isEnabled: () => true, mount: () => {}, unmount: () => {} });
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async () => { calls += 1; return { ok: true, status: 200, json: async () => ({ version: '0.8.16' }) }; },
+    }, async () => {
+        await FeatureHost.applyFeatures();
+        assert.equal(calls, 0, '纯前端模式不能探测');
+        assert.deepEqual(FeatureHost.mountedIds(), []);
     });
     FeatureHost.resetFeatures();
 });

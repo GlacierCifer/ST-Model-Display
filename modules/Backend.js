@@ -14,6 +14,7 @@
  * 模块侧只读这里的状态来决定「要不要挂载」，见 FeatureHost.js。
  */
 const KEY = 'stmd.backend.v2';
+const MODE_KEY = 'stmd.backend.mode';
 const STATUS_PATH = '/api/plugins/tavern-tools/status';
 const TTL_PRESENT_MS = 24 * 60 * 60 * 1000;
 const TTL_ABSENT_MS = 24 * 60 * 60 * 1000;
@@ -51,6 +52,31 @@ function emit() {
     try {
         document.dispatchEvent(new CustomEvent('stmd:backend'));
     } catch { /* 测试环境没有 document */ }
+}
+
+/**
+ * 用户的选择：「这台机器装了后端扩展吗」。
+ * - 'installed'：允许探测、允许挂载后端功能（挂不挂还要看能力和开关）；
+ * - 'none'：纯前端模式 —— **一个请求都不发**，已挂载的全部摘掉，酒馆像没装过后端。
+ *
+ * 默认值：老用户如果之前已经发现过可用后端（v2 里有 ok 记录），视为 installed；
+ * 其余（新用户 / 从没连上过）默认 none —— 把选择权交出去，不主动打扰。
+ */
+export function mode() {
+    try {
+        const stored = localStorage.getItem(MODE_KEY);
+        if (stored === 'installed' || stored === 'none') return stored;
+    } catch { /* 隐私模式 */ }
+    return read().result === 'ok' ? 'installed' : 'none';
+}
+
+/** 设置模式；切到 none 时顺手清掉探测缓存（下次勾回来会重新发现）。 */
+export function setMode(value) {
+    const next = value === 'installed' ? 'installed' : 'none';
+    try { localStorage.setItem(MODE_KEY, next); } catch { /* ignore */ }
+    if (next === 'none') write(emptyState());
+    emit();
+    return next;
 }
 
 /** 数字点分版本比较：a >= b。 */
@@ -179,7 +205,8 @@ export function reset() {
 }
 
 export const Backend = {
+    mode, setMode,
     discover, state, version, knownAbsent, available, cap,
     note, noteAbsent, clear, reset, atLeast,
-    TTL_PRESENT_MS, TTL_ABSENT_MS, TTL_ERROR_MS, STATUS_PATH,
+    TTL_PRESENT_MS, TTL_ABSENT_MS, TTL_ERROR_MS, STATUS_PATH, MODE_KEY,
 };

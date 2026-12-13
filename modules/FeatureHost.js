@@ -36,11 +36,10 @@ export function registerFeature(definition) {
     });
 }
 
-function shouldMount(feature) {
+
+function wantsBackend(feature) {
     try {
-        if (!feature.isEnabled()) return false;
-        if (!feature.needs) return true;
-        const { minVersion = '0.0.0', cap } = feature.needs;
+        const { minVersion = "0.0.0", cap } = feature.needs;
         if (!Backend.available(minVersion)) return false;
         if (cap && !Backend.cap(cap)) return false;
         return true;
@@ -58,18 +57,21 @@ export async function applyFeatures({ forceDiscover = false } = {}) {
     if (applying) return applying;
     applying = (async () => {
         const features = [...registry.values()];
-        const needBackend = features.some((feature) => feature.needs && (() => { try { return feature.isEnabled(); } catch { return false; } })());
-        if (needBackend) await Backend.discover({ force: forceDiscover });
+        const installed = Backend.mode() === 'installed';
+        const enabledBackend = features.filter((feature) => feature.needs && (() => { try { return feature.isEnabled(); } catch { return false; } })());
+        // 纯前端模式：不探测、不挂任何后端模块；前端模块（不声明 needs）不受影响。
+        if (installed && enabledBackend.length) await Backend.discover({ force: forceDiscover });
 
         for (const feature of features) {
-            const want = shouldMount(feature);
+            const want = feature.isEnabled()
+                && (!feature.needs || (installed && wantsBackend(feature)));
             try {
                 if (want && !feature.mounted) {
                     const outcome = feature.mount();
-                    if (outcome && typeof outcome.catch === 'function') {
+                    if (outcome && typeof outcome.catch === "function") {
                         await outcome.catch((error) => {
                             feature.lastError = String(error?.message || error);
-                            console.warn('[stmd] 模块挂载失败', feature.id, feature.lastError);
+                            console.warn("[stmd] 模块挂载失败", feature.id, feature.lastError);
                         });
                     }
                     feature.mounted = true;
@@ -80,11 +82,11 @@ export async function applyFeatures({ forceDiscover = false } = {}) {
             } catch (error) {
                 feature.lastError = String(error?.message || error);
                 feature.mounted = false;
-                console.warn('[stmd] 模块切换失败', feature.id, feature.lastError);
+                console.warn("[stmd] 模块切换失败", feature.id, feature.lastError);
             }
         }
-        try { document.dispatchEvent(new CustomEvent('stmd:features')); } catch { /* 测试环境 */ }
-        return { backend: Backend.state(), mounted: mountedIds() };
+        try { document.dispatchEvent(new CustomEvent("stmd:features")); } catch { /* 测试环境 */ }
+        return { backend: Backend.state(), mounted: mountedIds(), mode: installed ? "installed" : "none" };
     })();
     try {
         return await applying;
