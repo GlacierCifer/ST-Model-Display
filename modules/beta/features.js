@@ -390,7 +390,6 @@ export const BETA_FEATURES = [
         // 启动加速补丁：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
         id: 'perfPatches',
         backend: true,
-        masterToggle: true,
         group: 'perf',
         page: 'perf',
         title: '启动加速补丁',
@@ -402,6 +401,14 @@ export const BETA_FEATURES = [
             const applied = list.filter((item) => item.status === 'applied').length;
             return { state: 'ready', detail: `${applied}/${list.length} 已启用`, body };
         },
+        // 行上的开关就是这一组的总开/总关：调到后端 /patches/group，面板里不再放第二个总开关
+        toggleAction: (enabled) => ({
+            label: enabled ? '全部启用补丁' : '全部关闭补丁',
+            path: '/api/plugins/tavern-tools/patches/group',
+            method: 'POST',
+            body: { group: 'perf', enabled },
+            refresh: true,
+        }),
         renderPanel: (feature, module) => renderPatchesPanel(feature, module),
         bindPanel: (feature, module, panel) => bindPatchesPanel(feature, module, panel),
         needsBackend: 'tavern-tools',
@@ -439,11 +446,15 @@ export const BETA_FEATURES = [
         onToggle: (on) => SettingsPersist.setEnabled(on),
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
-            if (!Backend.available('0.8.14') || !Backend.cap('settingsCache')) {
-                return { state: 'unavailable', detail: '需要后端 0.8.14 起' };
+            if (!Backend.available('0.8.14')) {
+                const current = Backend.version() || '未知';
+                return { state: 'unavailable', detail: '后端版本 ' + current + '，低于 0.8.14：没有设置指纹 / SW 接口' };
+            }
+            if (!Backend.cap('settingsCache')) {
+                return { state: 'unavailable', detail: '后端没有 settingsCache 能力（部署不完整？重跑 install.sh --update）' };
             }
             if (!SettingsPersist.isSupported()) {
-                return { state: 'unavailable', detail: '当前不是安全上下文（https / localhost），浏览器不允许 Service Worker' };
+                return { state: 'unavailable', detail: '当前不是安全上下文（https / 127.0.0.1 / localhost），浏览器不允许 Service Worker' };
             }
             return { state: 'ready', detail: SettingsPersist.enabled() ? '已开启：冷启动复用设置响应' : '已关闭：每次冷启动都重新下载' };
         },

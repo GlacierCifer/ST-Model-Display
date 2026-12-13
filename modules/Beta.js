@@ -140,6 +140,26 @@ ${pinnedRows}
 
     /** 单条功能的 HTML；顶部固定行与三个页签共用，避免把同一段模板复制两遍。 */
     featureRowHtml(feature) {
+        // 收进「逐项开关」折叠里的子项：外观对齐补丁条目（stmd-patch 卡片），不要另起一种行样式
+        if (feature.inFold) {
+            return `
+                                <div class="stmd-patch" data-beta="${feature.id}">
+                                    <div class="stmd-patch-head">
+                                        <span class="stmd-patch-title">${feature.title}</span>
+                                        <button type="button" class="stmd-beta-helpbtn" data-help="${feature.id}"
+                                            title="查看说明" aria-label="查看说明">?</button>
+                                        <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
+                                    </div>
+                                    <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${feature.id}_reason" style="display: none;"></div>
+                                    <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
+                                    <div class="stmd-beta-actions">
+                                        <label class="checkbox_label stmd-patch-toggle">
+                                            <input type="checkbox" id="stmd_beta_${feature.id}_toggle">
+                                            <span>开启</span>
+                                        </label>
+                                    </div>
+                                </div>`;
+        }
         return `
                                 <div class="stmd-beta-row" data-beta="${feature.id}">
                                     <div class="stmd-beta-head">
@@ -564,7 +584,9 @@ ${rows}
         if (result.status === 404) Backend.noteAbsent();
         else if (result.status === 200 && result.body?.version) Backend.note(result.body.version);
         const http = classifyHttp(result.status);
-        let classified = http;
+        let classified = result.status === 0
+            ? { ...http, detail: '请求超时 / 网络不可达（8 秒）：后端可能慢、或被反代/CDN 拦住' }
+            : http;
         if (http.state !== 'ok') {
             // 5xx 但后端说明了原因（脚本跑不起来 / 目录不存在）：这是「不可用」，
             // 不是「报错」。原因塞进 title，鼠标停留能看到，界面上不制造红色警报感。
@@ -635,13 +657,13 @@ ${rows}
         if (state.body) this._bodies[feature.id] = state.body;
 
         // 行状态挂到 DOM：样式据此决定「可用时不灰、不可用才灰」
-        const row = document.querySelector(`.stmd-beta-row[data-beta="${feature.id}"]`);
+        const row = document.querySelector(`.stmd-beta-row[data-beta="${feature.id}"], .stmd-patch[data-beta="${feature.id}"]`);
         if (row) row.dataset.state = state.state;
 
         const reason = document.getElementById(`stmd_beta_${feature.id}_reason`);
         if (reason) {
             // 「用不了」的时候把原因直接写出来（不是只放在 chip 的 title 里让人猜）
-            const show = ['unavailable', 'bad', 'error'].includes(state.state);
+            const show = ['unavailable', 'bad', 'error', 'offline'].includes(state.state);
             reason.style.display = show ? '' : 'none';
             reason.textContent = show ? String(state.detail || '') : '';
         }
