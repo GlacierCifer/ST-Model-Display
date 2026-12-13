@@ -2004,11 +2004,25 @@ body[data-theme="dark"] .stmd-beta-warn {
     }
 }
 
-#WorldInfo .stmd-wi-chip-label {
+#WorldInfo .stmd-wi-chip-open {
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    text-align: left;
+    cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 100%;
+}
+
+#WorldInfo .stmd-wi-chip-open:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
 }
 
 #WorldInfo .stmd-wi-chip-x {
@@ -2269,5 +2283,6 @@ body[data-theme="dark"] .stmd-beta-warn {
     line-height: 1.5;
     margin: 2px 0 8px;
 }
+
 
 

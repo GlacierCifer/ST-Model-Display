@@ -277,7 +277,7 @@ export const WorldInfoUI = {
         const selected = selectedOptions(state.select);
         const chips = selected.map((option) => `
             <span class="stmd-wi-chip" title="${escapeHtml(option.textContent)}">
-                <span class="stmd-wi-chip-label">${escapeHtml(option.textContent)}</span>
+                <button type="button" class="stmd-wi-chip-open" data-open="${escapeHtml(option.value)}" title="编辑这本书">${escapeHtml(option.textContent)}</button>
                 <button type="button" class="stmd-wi-chip-x" data-remove="${escapeHtml(option.value)}" title="取消激活">×</button>
             </span>`).join('');
 
@@ -308,6 +308,19 @@ export const WorldInfoUI = {
     handlePickerClick(event) {
         const state = this._picker;
         if (!state) return;
+
+        // 点 chip 文字 = 原生「点选中的世界 → 打开编辑」；× 仍然是取消激活。
+        const openBook = event.target.closest('[data-open]');
+        if (openBook) {
+            event.preventDefault();
+            event.stopPropagation();
+            const editorSelect = document.getElementById('world_editor_select');
+            if (editorSelect) {
+                editorSelect.value = openBook.dataset.open;
+                triggerChange(editorSelect);
+            }
+            return;
+        }
 
         const remove = event.target.closest('[data-remove]');
         if (remove) {
