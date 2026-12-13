@@ -2,34 +2,41 @@
 /** 安装指令当前阶段是否遮盖。调好后把这里改成 false 就开放。 */
 export const INSTALL_COMMAND_MASKED = false;
 
-/** 安装指令（不可编辑，只能整段复制）。 */
+/** Linux 服务器（有 systemd）的安装指令（不可编辑，只能整段复制）。 */
 export const INSTALL_COMMAND = [
     'sudo git clone https://github.com/GlacierCifer/stmd-server.git /opt/stmd-server || sudo git -C /opt/stmd-server pull --ff-only',
     'sudo bash /opt/stmd-server/install.sh',
+].join('\n');
+
+/** Windows / macOS / 安卓 Termux / 无 systemd 的 Linux：手动模式，不用 sudo。 */
+export const INSTALL_COMMAND_MANUAL = [
+    'git clone https://github.com/GlacierCifer/stmd-server.git || git -C stmd-server pull --ff-only',
+    'node stmd-server/install.mjs',
 ].join('\n');
 
 export const INSTALL_GUIDE = [
     {
         title: '① 先站对地方',
         lines: [
-            '在跑酒馆的那台 Linux 上，<b>进入酒馆文件夹再打开终端</b>——文件夹里有 server.js。',
-            '名字无所谓：叫 st、SillyTavern、1.19.0、随便什么，脚本都不看名字，只认「当前目录里有没有 server.js 和 data/」。',
-            '本机 Windows / macOS 装不了：后端要 systemd 常驻服务，得在跑酒馆的那台 Linux 上装。',
+            '在跑酒馆的那台机器上，<b>进入酒馆文件夹再打开终端</b>——文件夹里有 server.js。',
+            '名字、版本都无所谓：叫 st、SillyTavern、1.19.0 都行，脚本只认「当前目录里有没有 server.js 和 data/」。',
+            'Linux 服务器（有 systemd）用第一段命令；Windows / macOS / 安卓 Termux 用第二段手动模式，不要加 sudo。',
         ],
     },
     {
         title: '② 怎么在酒馆文件夹里开终端',
         lines: [
-            'Linux 桌面：文件管理器里右键酒馆文件夹 →「在终端中打开」（或者双击进目录后再开终端）。',
+            'Linux 桌面：文件管理器里右键酒馆文件夹 →「在终端中打开」。',
+            'Windows：资源管理器进入酒馆文件夹，地址栏输入 powershell 回车（或右键「在终端中打开」）。',
             '1Panel / 宝塔 / 云控制台：文件管理里进入酒馆目录 → 打开终端 / SSH。',
-            '已经在终端里：cd 到酒馆目录，运行 ls server.js，能看到这个文件就对了。',
+            '已经在终端里：cd 到酒馆目录；Linux 跑 ls server.js、Windows 跑 dir server.js，能看到就对了。',
         ],
     },
     {
         title: '③ 安卓手机',
         lines: [
-            '装 Termux（F-Droid 版），打开后先连到你的服务器：pkg install openssh → ssh root@你的服务器地址。',
-            '连上后 cd 进酒馆目录再执行下面的命令。手机本身不建议直接跑后端（要 systemd 常驻服务）。',
+            '装 Termux（F-Droid 版），pkg install openssh → ssh root@你的服务器地址；连上后 cd 进酒馆目录，用第一段命令。',
+            '如果酒馆就跑在这台安卓上（Termux）：在酒馆目录里用第二段手动模式；没有 node 就先 pkg install nodejs。',
         ],
     },
     {

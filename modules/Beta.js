@@ -17,7 +17,7 @@
 import { debug } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
 import {
-    INSTALL_COMMAND, INSTALL_COMMAND_MASKED, INSTALL_GUIDE, STATE_TEXT,
+    INSTALL_COMMAND, INSTALL_COMMAND_MANUAL, INSTALL_COMMAND_MASKED, INSTALL_GUIDE, STATE_TEXT,
     RESTART_GRACE_MS, RESTART_MAX_POLLS, RESTART_POLL_MS,
 } from './beta/constants.js';
 import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
@@ -238,13 +238,20 @@ ${rows}
         const masked = INSTALL_COMMAND_MASKED;
         return `
                                 ${sections}
-                                <div class="stmd-beta-guide-line">在终端里粘贴执行：</div>
+                                <div class="stmd-beta-guide-line"><b>Linux 服务器</b>（有 systemd，推荐）：</div>
                                 <div class="stmd-beta-cmd-wrap${masked ? ' is-masked' : ''}">
                                     <pre class="stmd-beta-cmd" id="stmd_beta_cmd">${INSTALL_COMMAND}</pre>
                                     ${masked ? '<div class="stmd-beta-mask">调试中，暂未开放</div>' : ''}
                                 </div>
                                 <div class="stmd-beta-actions">
-                                    <button type="button" id="stmd_beta_copy"${masked ? ' disabled title="调试中，暂未开放"' : ''}>复制指令</button>
+                                    <button type="button" id="stmd_beta_copy"${masked ? ' disabled title="调试中，暂未开放"' : ''}>复制 Linux 指令</button>
+                                </div>
+                                <div class="stmd-beta-guide-line"><b>Windows / macOS / 安卓 Termux</b>（手动模式，不要 sudo）：</div>
+                                <div class="stmd-beta-cmd-wrap">
+                                    <pre class="stmd-beta-cmd" id="stmd_beta_cmd_manual">${INSTALL_COMMAND_MANUAL}</pre>
+                                </div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_beta_copy_manual">复制手动模式指令</button>
                                 </div>
                                 <div class="stmd-beta-guide-line">装完重启一次酒馆，回来点上面的「重新检测」。</div>`;
     },
@@ -433,17 +440,22 @@ ${rows}
         }
 
         // 复制安装指令：文本本身不可编辑，只能整段复制。
-        document.getElementById('stmd_beta_copy')?.addEventListener('click', async (event) => {
-            const button = event.currentTarget;
-            try {
-                await navigator.clipboard.writeText(INSTALL_COMMAND);
-                button.textContent = '已复制';
-                setTimeout(() => { button.textContent = '复制指令'; }, 1500);
-            } catch (error) {
-                debug('复制失败', error?.message);
-                button.textContent = '复制失败，请手动选择';
-            }
-        });
+        const bindCopy = (buttonId, command, label) => {
+            const button = document.getElementById(buttonId);
+            if (!button) return;
+            button.addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText(command);
+                    button.textContent = '已复制';
+                    setTimeout(() => { button.textContent = label; }, 1500);
+                } catch (error) {
+                    debug('复制失败', error?.message);
+                    button.textContent = '复制失败，请手动选择';
+                }
+            });
+        };
+        bindCopy('stmd_beta_copy', INSTALL_COMMAND, '复制 Linux 指令');
+        bindCopy('stmd_beta_copy_manual', INSTALL_COMMAND_MANUAL, '复制手动模式指令');
 
         // 标题旁的「?」：展开/收起这一条自己的说明（不占独立一行）
         document.querySelectorAll('.stmd-beta-helpbtn').forEach((button) => {

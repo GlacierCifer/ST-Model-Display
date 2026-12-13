@@ -1,3 +1,11 @@
+## 1.17.86 — 2026-12-13
+
+### 新增（安装引导支持 Windows / macOS / Termux）
+- 引导里给两段命令：Linux 服务器（systemd）用 `install.sh`；Windows / macOS / 安卓 Termux / 无 systemd 用
+  `node install.mjs`（手动模式，不要 sudo），各自一个复制按钮。
+- 教程补了 Windows 怎么在酒馆文件夹里开 PowerShell，并说明手动模式没有开机自启/定时压缩/nginx，功能仍可用。
+- 面板顶部兼容性提醒保留。
+
 ## 1.17.85 — 2026-12-13
 
 ### 新增（兼容性提醒）
