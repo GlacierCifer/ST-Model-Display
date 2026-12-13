@@ -24,6 +24,7 @@ import { FeatureHost } from './modules/FeatureHost.js';
 import { WorldInfoUI } from './modules/WorldInfoUI.js';
 import { WorldInfoDrag } from './modules/WorldInfoDrag.js';
 import { WorldInfoFold } from './modules/WorldInfoFold.js';
+import { WorldInfoFolders } from './modules/WorldInfoFolders.js';
 import { WorldInfoMobileFit } from './modules/WorldInfoMobileFit.js';
 import { WorldInfoToolbar } from './modules/WorldInfoToolbar.js';
 import { WorldInfoGroups } from './modules/WorldInfoGroups.js';
@@ -184,8 +185,9 @@ function runIncidentInits() {
     runModule('世界书拖拽', () => WorldInfoDrag.init());
     runModule('世界书工具栏', () => WorldInfoToolbar.init());
     runModule('世界书折叠', () => WorldInfoFold.init());
-    runModule('世界书移动端防溢出', () => WorldInfoMobileFit.init());
     runModule('世界书分组', () => WorldInfoGroups.init());
+    runModule('世界书文件夹', () => WorldInfoFolders.init());
+    runModule('世界书移动端防溢出', () => WorldInfoMobileFit.init());
     runModule('预设分组', () => PresetGroups.init());
     runModule('预设折叠', () => PresetCollapse.init());
     runModule('预设拖拽', () => PresetDrag.init());
@@ -927,6 +929,8 @@ $(document).ready(() => {
     };
     requestAnimationFrame(tick);
 });
+
+
 
 
 

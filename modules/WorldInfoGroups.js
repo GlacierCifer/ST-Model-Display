@@ -36,6 +36,15 @@ function getGroupStore() {
     return getDisplaySettings().worldGroups;
 }
 
+function toast(message) {
+    try {
+        if (globalThis.toastr?.info) globalThis.toastr.info(message);
+        else debug('[显示优化]', message);
+    } catch {
+        debug('[显示优化]', message);
+    }
+}
+
 function saveSettings() {
     try {
         script.saveSettingsDebounced?.();
@@ -116,6 +125,11 @@ export const WorldInfoGroups = {
             onDoc: null,
             onKey: null,
             onBookChange: null,
+            range: null,
+            rangeBanner: null,
+            rangeOnClick: null,
+            rangeOnMove: null,
+            rangeOnKey: null,
         };
         this._state = state;
 
@@ -165,6 +179,7 @@ export const WorldInfoGroups = {
     unmount({ keepFilter = false } = {}) {
         const state = this._state;
         if (!state) return;
+        this.cancelRangeCreate();
         this._state = null;
 
         state.rowMenu?.remove();
@@ -213,6 +228,203 @@ export const WorldInfoGroups = {
 
     groupById(gid) {
         return this.bookState().groups.find((group) => group.id === gid) || null;
+    },
+
+    getGroups() {
+        return this.bookState().groups;
+    },
+
+    getMap() {
+        return this.bookState().map;
+    },
+
+    saveGroups() {
+        saveSettings();
+    },
+
+    refreshFolders() {
+        globalThis.__stmdWorldInfoFolders?.render?.();
+    },
+
+    // ── 当前页起止框选建组 ─────────────────────────────────
+
+    startRangeCreate() {
+        const state = this._state;
+        if (!state) return;
+        const rows = [...document.querySelectorAll('#world_popup_entries_list .world_entry')];
+        if (!rows.length) {
+            toast('当前页没有可选的条目');
+            return;
+        }
+        this.cancelRangeCreate();
+        state.range = { startUid: null, endUid: null, hoverUid: null };
+        document.getElementById('world_popup')?.classList.add('stmd-wi-picking');
+        this.ensureRangeBanner();
+
+        state.rangeOnClick = (event) => {
+            if (!state.range) return;
+            if (event.target.closest('.stmd-wi-pick-banner')) return;
+            const row = event.target.closest('#world_popup_entries_list .world_entry');
+            if (!row) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.handleRangeClick(row);
+        };
+        state.rangeOnMove = (event) => {
+            if (!state.range?.startUid || state.range.endUid) return;
+            const row = event.target.closest?.('#world_popup_entries_list .world_entry');
+            if (!row) return;
+            const uid = row.getAttribute('uid') || '';
+            if (!uid || state.range.hoverUid === uid) return;
+            state.range.hoverUid = uid;
+            this.applyRangeHighlight();
+            this.ensureRangeBanner();
+        };
+        state.rangeOnKey = (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                this.cancelRangeCreate();
+            }
+        };
+        document.addEventListener('click', state.rangeOnClick, true);
+        document.addEventListener('pointermove', state.rangeOnMove, true);
+        document.addEventListener('keydown', state.rangeOnKey, true);
+    },
+
+    handleRangeClick(row) {
+        const state = this._state;
+        if (!state?.range) return;
+        const uid = row.getAttribute('uid') || '';
+        if (!uid) return;
+        if (!state.range.startUid) {
+            state.range.startUid = uid;
+            state.range.hoverUid = uid;
+            this.applyRangeHighlight();
+            this.ensureRangeBanner();
+            toast('请选择分组的结束条目');
+            return;
+        }
+        if (state.range.startUid === uid && !state.range.endUid) {
+            state.range.startUid = null;
+            state.range.hoverUid = null;
+            this.applyRangeHighlight();
+            this.ensureRangeBanner();
+            toast('已取消起点，请重新选择起始条目');
+            return;
+        }
+        state.range.endUid = uid;
+        this.applyRangeHighlight();
+        this.finishRangeCreate();
+    },
+
+    finishRangeCreate() {
+        const state = this._state;
+        if (!state?.range?.startUid || !state.range.endUid) return;
+        const rows = [...document.querySelectorAll('#world_popup_entries_list .world_entry')];
+        const start = rows.findIndex((row) => row.getAttribute('uid') === state.range.startUid);
+        const end = rows.findIndex((row) => row.getAttribute('uid') === state.range.endUid);
+        if (start < 0 || end < 0) {
+            this.cancelRangeCreate();
+            return;
+        }
+        const from = Math.min(start, end);
+        const to = Math.max(start, end);
+        const uids = rows.slice(from, to + 1).map((row) => row.getAttribute('uid')).filter(Boolean);
+
+        const name = prompt('分组名', '');
+        if (name === null) {
+            state.range.endUid = null;
+            state.range.hoverUid = state.range.startUid;
+            this.applyRangeHighlight();
+            this.ensureRangeBanner();
+            return;
+        }
+        const trimmed = name.trim();
+        if (!trimmed) {
+            toast('分组名不能为空');
+            state.range.endUid = null;
+            state.range.hoverUid = state.range.startUid;
+            this.applyRangeHighlight();
+            this.ensureRangeBanner();
+            return;
+        }
+
+        const book = this.bookState();
+        const id = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+        book.groups.push({
+            id,
+            name: trimmed,
+            color: PALETTE[book.groups.length % PALETTE.length],
+            enabled: true,
+            collapsed: false,
+        });
+        for (const uid of uids) book.map[uid] = id;
+        saveSettings();
+        this.cancelRangeCreate();
+        this.rebuildSelect();
+        this.refreshRows();
+        this.refreshFolders();
+        toast(`已建组：${trimmed}（${uids.length} 条）`);
+    },
+
+    cancelRangeCreate() {
+        const state = this._state;
+        if (!state) return;
+        state.range = null;
+        if (state.rangeOnClick) document.removeEventListener('click', state.rangeOnClick, true);
+        if (state.rangeOnMove) document.removeEventListener('pointermove', state.rangeOnMove, true);
+        if (state.rangeOnKey) document.removeEventListener('keydown', state.rangeOnKey, true);
+        state.rangeOnClick = null;
+        state.rangeOnMove = null;
+        state.rangeOnKey = null;
+        state.rangeBanner?.remove();
+        state.rangeBanner = null;
+        document.getElementById('world_popup')?.classList.remove('stmd-wi-picking');
+        document.querySelectorAll('#world_popup_entries_list .world_entry').forEach((row) => {
+            row.classList.remove('stmd-wi-pickable', 'stmd-wi-range-start', 'stmd-wi-range-end', 'stmd-wi-range-inside');
+        });
+    },
+
+    ensureRangeBanner() {
+        const state = this._state;
+        if (!state?.range) return;
+        const list = document.getElementById('world_popup_entries_list');
+        const parent = list?.parentElement;
+        if (!list || !parent) return;
+        if (!state.rangeBanner) {
+            const banner = document.createElement('div');
+            banner.className = 'stmd-wi-pick-banner';
+            banner.innerHTML = `<span class="stmd-wi-pick-text"></span><button type="button" class="menu_button" data-range-cancel="1">取消</button>`;
+            banner.addEventListener('click', (event) => {
+                if (event.target.closest('[data-range-cancel]')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.cancelRangeCreate();
+                }
+            });
+            parent.insertBefore(banner, list);
+            state.rangeBanner = banner;
+        }
+        const text = state.rangeBanner.querySelector('.stmd-wi-pick-text');
+        if (text) {
+            text.textContent = state.range.startUid
+                ? '点结束条目；再点起点可取消'
+                : '点一条世界书条目作为分组起点';
+        }
+    },
+
+    applyRangeHighlight() {
+        const state = this._state;
+        if (!state?.range) return;
+        const rows = [...document.querySelectorAll('#world_popup_entries_list .world_entry')];
+        const start = rows.findIndex((row) => row.getAttribute('uid') === state.range.startUid);
+        const end = rows.findIndex((row) => row.getAttribute('uid') === (state.range.endUid || state.range.hoverUid));
+        rows.forEach((row, index) => {
+            row.classList.add('stmd-wi-pickable');
+            row.classList.toggle('stmd-wi-range-start', index === start);
+            row.classList.toggle('stmd-wi-range-end', index === end && start >= 0);
+            row.classList.toggle('stmd-wi-range-inside', start >= 0 && end >= 0 && index >= Math.min(start, end) && index <= Math.max(start, end));
+        });
     },
 
     ensureSelect() {
@@ -296,6 +508,7 @@ export const WorldInfoGroups = {
         if (!state) return;
         const book = selectedBookName();
         if (book === state.book) return;
+        this.cancelRangeCreate();
         const hadFilter = Boolean(state.filter);
         state.book = book;
         state.filter = '';
@@ -310,6 +523,9 @@ export const WorldInfoGroups = {
     refreshRows() {
         const state = this._state;
         if (!state) return;
+        if (state.range?.startUid && !document.querySelector(`#world_popup_entries_list .world_entry[uid="${state.range.startUid}"]`)) {
+            this.cancelRangeCreate();
+        }
         const map = this.bookState().map;
         const rows = document.querySelectorAll('#world_popup_entries_list .world_entry');
         rows.forEach((row) => {
@@ -400,6 +616,7 @@ export const WorldInfoGroups = {
         else delete book.map[uid];
         saveSettings();
         this.refreshRows();
+        this.refreshFolders();
         if (state.filter) this.applyFilter();
     },
 
@@ -444,6 +661,13 @@ export const WorldInfoGroups = {
             if (rename) {
                 event.preventDefault();
                 this.startRename(rename);
+                return;
+            }
+            const range = event.target.closest('[data-group-range]');
+            if (range) {
+                event.preventDefault();
+                this.closeManager();
+                this.startRangeCreate();
             }
         });
         panel.addEventListener('keydown', (event) => {
@@ -479,7 +703,11 @@ export const WorldInfoGroups = {
                 <input type="text" class="text_pole stmd-wi-group-new-input" placeholder="新分组名" maxlength="24">
                 <button type="button" class="menu_button" data-group-add="1">新建</button>
             </div>
-            <div class="stmd-wi-group-manager-foot">分组只用于过滤，不写进世界书条目。</div>`;
+            <div class="stmd-wi-group-range">
+                <button type="button" class="menu_button" data-group-range="1">框选建组…</button>
+                <span>当前页选起止条目</span>
+            </div>
+            <div class="stmd-wi-group-manager-foot">标签过滤和文件夹视图共用这一份归属。</div>`;
     },
 
     startRename(button) {
@@ -503,6 +731,7 @@ export const WorldInfoGroups = {
             }
             this.renderManager();
             this.refreshRows();
+            this.refreshFolders();
         };
         input.addEventListener('keydown', (event) => {
             if (event.key === 'Enter') { event.preventDefault(); finish(true); }
@@ -520,6 +749,7 @@ export const WorldInfoGroups = {
         this.renderManager();
         this.rebuildSelect();
         this.refreshRows();
+        this.refreshFolders();
         return id;
     },
 
@@ -538,6 +768,7 @@ export const WorldInfoGroups = {
         this.renderManager();
         this.rebuildSelect();
         this.refreshRows();
+        this.refreshFolders();
         if (state?.filter !== undefined) this.applyFilter();
     },
 
@@ -576,6 +807,13 @@ export const WorldInfoGroups = {
         return this.escapeHtml(value);
     },
 };
+
+
+
+
+
+
+
 
 
 

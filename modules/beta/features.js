@@ -582,6 +582,17 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdWorldInfoGroups?.setEnabled(enabled),
     },
     {
+        id: 'wiFolders',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '世界书：文件夹视图',
+        benefit: '和标签分组共用归属，把当前页的组显示成原生样式的可折叠文件夹；标签过滤照旧',
+        note: '文件夹头只做展开/收起和组开关，不新增第二套归属；只对当前页有成员的组显示。',
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoFolders?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoFolders?.setEnabled(enabled),
+    },
+    {
         id: 'wiFold',
         backend: false,
         directToggle: true,
@@ -650,6 +661,7 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdRegexDrag?.setEnabled(enabled),
     },
 ];
+
 
 
 

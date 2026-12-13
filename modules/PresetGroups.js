@@ -354,7 +354,7 @@ export const PresetGroups = {
         li.dataset.stmdGroup = group.id;
         li.innerHTML = `
             <span class="stmd-pm-group-chevron" data-pm-group-action="collapse" title="折叠分组">▾</span>
-            <span class="stmd-pm-group-dot" style="background:${group.color}"></span>
+            <span class="stmd-pm-group-folder fa-solid fa-folder"></span>
             <span class="stmd-pm-group-name" title="${escapeHtml(group.name)}">${escapeHtml(group.name)}</span>
             <span class="stmd-pm-group-count">0 条</span>
             <span class="stmd-pm-group-actions">
@@ -759,6 +759,7 @@ document.addEventListener('click', (event) => {
     if (!event.target.closest(`.${HEAD_CLASS}`)) return;
     globalThis.__stmdPresetGroups.onClick(event);
 });
+
 
 
 
