@@ -171,17 +171,9 @@ export const WorldInfoFolders = {
         head.title = group.name;
         head.innerHTML = `
             <span class="stmd-wi-folder-chevron ${group.collapsed ? 'collapsed' : ''}">▾</span>
-            <span class="stmd-wi-folder-icon fa-solid fa-folder"></span>
             <span class="stmd-wi-folder-name">${escapeHtml(group.name)}</span>
-            <span class="stmd-wi-folder-count">${members.length} 条</span>
-            <span class="stmd-wi-folder-power" title="${group.enabled === false ? '开启组' : '关闭组'}">${group.enabled === false ? '○' : '◉'}</span>`;
+            <span class="stmd-wi-folder-count">${members.length} 条</span>`;
         head.addEventListener('click', (event) => {
-            if (event.target.closest('.stmd-wi-folder-power')) {
-                event.preventDefault();
-                event.stopPropagation();
-                this.togglePower(group);
-                return;
-            }
             event.preventDefault();
             event.stopPropagation();
             this.toggleCollapse(group);
@@ -201,4 +193,5 @@ export const WorldInfoFolders = {
         this.render();
     },
 };
+
 
