@@ -44,7 +44,7 @@ const PATCH_MODE_OFF = {
     skipAfterAction: true,
     confirm: '关闭 = 用备份把酒馆源码全部还原成原版，并让后端「封存」：\n'
         + '不再响应、不再读写任何文件、辅助服务停掉；前端同时切成「未安装」，之后一个请求都不发。\n\n'
-        + '会重启一次酒馆（src/** 的还原要重启才生效）。\n确定现在关闭吗？',
+        + '自动安装会重启一次酒馆；Windows / Termux 手动安装不会自动重启，需要你自己重启（src/** 的还原要重启才生效）。\n确定现在关闭吗？',
 };
 
 export const BETA_FEATURES = [
@@ -86,7 +86,10 @@ export const BETA_FEATURES = [
         formatResult: (body) => {
             if (body && body.parked) {
                 const count = (body.restored || []).length;
-                return "已还原 " + count + " 个源码文件并封存后端：不再响应、不再写文件；本扩展已切换为纯前端。酒馆重启后刷新页面即可。";
+                const tail = body.restartSupported === false
+                    ? '酒馆不会自动重启：请手动重启后再刷新页面。'
+                    : '酒馆重启后刷新页面即可。';
+                return "已还原 " + count + " 个源码文件并封存后端：不再响应、不再写文件；本扩展已切换为纯前端。" + tail;
             }
             if (!body) return '';
             if (body.ok === false) {
