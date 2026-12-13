@@ -65,6 +65,11 @@ function getSortSelect() {
     return document.getElementById(SORT_SELECT_ID);
 }
 
+function selectedBookName() {
+    const select = document.getElementById('world_editor_select');
+    return String(select?.selectedOptions?.[0]?.textContent || '').trim();
+}
+
 
 export const WorldInfoDrag = {
     name: 'world_info_drag',
@@ -185,6 +190,7 @@ export const WorldInfoDrag = {
             }
         }
 
+        this._bookAtRefresh = selectedBookName();
         for (const row of getRows(list)) this.ensureGrip(row);
     },
 
@@ -217,6 +223,12 @@ export const WorldInfoDrag = {
         event.preventDefault();
         event.stopPropagation();
         this._suppressClickUntil = Date.now() + 500;
+
+        if (this._bookAtRefresh && this._bookAtRefresh !== selectedBookName()) {
+            this.refresh();
+            toast('世界书刚切换，再拖一次');
+            return;
+        }
 
         if (getSortSelect()?.value !== CUSTOM_SORT_VALUE) {
             // 不自动切：从优先级切到自定义会把「其他页」的 displayIndex 一起翻出来，
@@ -408,5 +420,6 @@ export const WorldInfoDrag = {
         if (this._drag) this.finishDrag(false);
     },
 };
+
 
 
