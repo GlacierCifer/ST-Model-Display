@@ -19,9 +19,11 @@ const MODE_KEY = 'stmd.backend.mode';
 /** 便宜的优先：/health 不做任何子进程探测；/status 会跑 python 检查，可能慢，放最后。 */
 const ENDPOINTS = [
     // /env 从 0.8.12 就有、不跑子进程；/status 会跑 python 探测（可能慢）放最后兜底。
-    { path: '/api/plugins/tavern-tools/env', timeout: 2000 },
-    { path: '/api/plugins/tavern-tools/health', timeout: 2000 },
-    { path: '/api/plugins/tavern-tools/status', timeout: 4000 },
+    // 手机弱网下 2s 卡在 RTT 边缘，会把可用后端误判成「不可用」；给到 3/3/6s，
+    // 仍然保留「网络错立刻停」的行为，不逐个等超时。
+    { path: '/api/plugins/tavern-tools/env', timeout: 3000 },
+    { path: '/api/plugins/tavern-tools/health', timeout: 3000 },
+    { path: '/api/plugins/tavern-tools/status', timeout: 6000 },
 ];
 
 const MIN_INTERVAL_MS = 5000;
