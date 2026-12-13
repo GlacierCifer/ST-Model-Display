@@ -335,6 +335,10 @@ ${rows}
         const modeToggle = document.getElementById('stmd_backend_mode_toggle');
         modeToggle?.addEventListener('change', async () => {
             const installed = Boolean(modeToggle.checked);
+            if (installed) {
+                // 可能上次是「封存」状态：先显式开机（没装后端时这个请求 404，忽略即可）
+                await this.fetchJson('/api/plugins/tavern-tools/patches/unpark', { method: 'POST', body: '{}' });
+            }
             Backend.setMode(installed ? 'installed' : 'none');
             if (installed) {
                 Backend.clear();                 // 丢掉旧缓存：下一次发现会真的发请求
@@ -377,6 +381,17 @@ ${rows}
                     // 开关直接驱动后端的功能（比如补丁总开关）：点开关就执行，执行完再按服务端实际状态回正
                     if (typeof feature.toggleAction === 'function') {
                         await this.runAction(feature, feature.toggleAction(enabled));
+                        if (feature.id === 'patchMode') {
+                            Backend.setMode(enabled ? 'installed' : 'none');
+                            await FeatureHost.applyFeatures();
+                            this.renderBackendMode();
+                            if (!enabled) {
+                                // 已封存：接口会断开并重启，不能再 probe
+                                this.setState(feature, { state: 'missing', detail: '已还原并封存：酒馆正在重启，稍后刷新页面' });
+                                this.updateGuide();
+                                return;
+                            }
+                        }
                         await this.probe(feature);
                     }
                 });
@@ -750,6 +765,11 @@ ${rows}
         // 先显示这次动作的回执，再重新拉一次状态，避免「可清几份」停在旧数字。
         const custom = typeof feature.formatResult === 'function' ? feature.formatResult(result.body, action) : '';
         const message = custom || this.formatActionMessage(action, result.body);
+        if (action.skipAfterAction) {
+            // 比如「封存」：后端马上要重启/装死，这时候 probe 只会显示「后端报错」
+            this.renderLine(feature, message);
+            return;
+        }
         if (action.refresh) await this.probe(feature);
         this.renderLine(feature, message);
     },

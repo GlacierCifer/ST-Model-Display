@@ -18,6 +18,7 @@ import { AvatarOptimize } from '../modules/AvatarOptimize.js';
 import { SettingsPersist } from '../modules/SettingsPersist.js';
 import { Backend } from '../modules/Backend.js';
 import { FeatureHost } from '../modules/FeatureHost.js';
+import { isLocalOrPrivateHost } from '../modules/shared/net.js';
 
 let passed = 0;
 const queue = [];
@@ -511,8 +512,8 @@ test('测试中的页签：后端更新固定顶部，启动加速补丁在性�
     const patchMode = BETA_FEATURES.find((feature) => feature.id === 'patchMode');
     assert.ok(patchMode.warning.includes('升级酒馆前必须先关掉'), '总开关必须常驻提醒升级前关掉');
     assert.equal(typeof patchMode.toggleAction, 'function', '总开关的勾选框要能直接开关');
-    assert.ok(patchMode.toggleAction(false).body.mode === 'off');
-    assert.ok(patchMode.toggleAction(true).body.mode === 'materialized');
+    assert.ok(patchMode.toggleAction(false).path.endsWith('/patches/park'), '总开关关闭 = 还原 + 封存（park）');
+    assert.ok(patchMode.toggleAction(true).path.endsWith('/patches/unpark'), '总开关开启 = 解除封存 + 重新物化');
     // 启动加速补丁归性能页，iOS 修复归内存页
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'perf').map((feature) => feature.id),
@@ -781,6 +782,20 @@ test('头像优化：手动开关优先于设备默认，也能恢复默认', as
         assert.equal(AvatarOptimize.hasChoice(), false, '恢复默认后不再覆盖');
         assert.equal(AvatarOptimize.enabled(), true, '恢复默认 = 跟随设备（手机 on）');
     });
+});
+
+console.log('shared/net.js');
+
+test('内网判定：本机/局域网/回环 → 不接管保存', () => {
+    for (const host of ['localhost', '127.0.0.1', '::1', '10.0.0.5', '192.168.1.2', '172.16.0.9', '172.31.255.1', '169.254.1.1', 'nas.local', 'box.lan']) {
+        assert.equal(isLocalOrPrivateHost(host), true, host);
+    }
+});
+
+test('内网判定：公网地址/域名 → 正常接管', () => {
+    for (const host of ['98.142.241.77', 'example.com', '172.32.0.1', '192.169.1.1', '100.example.com']) {
+        assert.equal(isLocalOrPrivateHost(host), false, host);
+    }
 });
 
 console.log('Backend.js');

@@ -7,6 +7,8 @@
  *
  * 开关：localStorage['stmd.savegzip.enabled']（默认开，设成 '0' 关）。
  */
+import { isLocalPage } from './shared/net.js';
+
 const ENABLED_KEY = 'stmd.savegzip.enabled';
 const MIN_BYTES = 256 * 1024; // 小包不值得压（压缩本身也要 CPU）
 const SAVE_RE = /\/api\/settings\/save(\?|$)/;
@@ -31,14 +33,23 @@ export const SaveGzip = {
         installed = true;
         // 没有 CompressionStream（老 Safari / 非安全上下文）就什么都不做
         if (typeof CompressionStream !== 'function') return;
+        // 本机 / 内网地址：带宽不值钱，而且本地服务的中间层不一定认请求体 gzip。
+        // 参考插件（ST-BaiBai-Tools）也是这么做的：内网一律不压缩保存，保持原生请求。
+        if (isLocalPage()) {
+            try { window.__stmdSaveGzipActive = false; } catch { /* ignore */ }
+            console.debug('[stmd-save] 本机/内网地址：不接管保存请求（保持原生）');
+            return;
+        }
 
         const original = window.fetch.bind(window);
+        // 压缩过一次失败就不再尝试：避免每次保存都「先 gzip 再明文」双发一遍
+        let gzipBroken = false;
         window.fetch = async (input, init = {}) => {
             try {
                 const url = typeof input === 'string' ? input : input?.url;
                 const method = String(init?.method || (input?.method) || 'GET').toUpperCase();
                 const body = init?.body;
-                if (!this.enabled() || method !== 'POST' || !url || !SAVE_RE.test(url)) return original(input, init);
+                if (!this.enabled() || gzipBroken || method !== 'POST' || !url || !SAVE_RE.test(url)) return original(input, init);
                 if (typeof body !== 'string' || body.length < MIN_BYTES) return original(input, init);
 
                 const compressed = await gzip(body);
@@ -51,14 +62,19 @@ export const SaveGzip = {
                 const response = await original(url, { ...init, headers, body: compressed });
                 if (!response.ok) {
                     // 服务端不认 gzip / 写入失败：退回明文再发一次，宁可慢也不能丢保存
-                    console.warn('[stmd-save] gzip 保存失败（' + response.status + '），改用明文重发');
+                    gzipBroken = true;
+                    recordSave({ status: response.status, gzip: true, bytes: body.length, error: 'gzip-not-ok' });
+                    console.warn('[stmd-save] gzip 保存失败（' + response.status + '），改用明文重发；本次会话不再压缩');
                     return original(input, init);
                 }
+                recordSave({ status: response.status, gzip: true, bytes: body.length, error: '' });
                 console.debug('[stmd-save] ' + Math.round(body.length / 1024) + ' KB → '
                     + Math.round(compressed.byteLength / 1024) + ' KB，' + (Date.now() - started) + ' ms');
                 return response;
             } catch (error) {
                 // 压缩或发送异常：一定退回原始请求
+                gzipBroken = true;
+                recordSave({ status: 0, gzip: true, bytes: 0, error: String(error?.message || error) });
                 try {
                     console.warn('[stmd-save] gzip 保存异常，回退明文：' + (error?.message || error));
                 } catch { /* ignore */ }
@@ -67,6 +83,13 @@ export const SaveGzip = {
         };
     },
 };
+
+/** 最近一次保存诊断：出问题时让用户贴这一行就够（不包含设置内容）。 */
+function recordSave(info) {
+    try {
+        window.__stmdLastSave = { at: new Date().toISOString(), ...info };
+    } catch { /* ignore */ }
+}
 
 async function gzip(text) {
     const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));

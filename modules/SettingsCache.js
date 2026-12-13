@@ -20,6 +20,8 @@
  *
  * 兜底：缓存没命中、响应非 2xx、任何异常 → 一律走原始请求。
  */
+import { isLocalPage } from './shared/net.js';
+
 const GET_RE = /\/api\/settings\/get(\?|$)/;
 const SAVE_RE = /\/api\/settings\/save(\?|$)/;
 const TTL_MS = 20 * 1000;
@@ -60,6 +62,8 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
     let pendingSave = null; // { body, init }
     let flushTimer = null;
     const stats = { seen: 0, deduped: 0, deferred: 0, flushed: 0, sent: 0 };
+    // 本机/内网：保存请求一律原样透传（本地带宽不值钱；减少对「保存」这件事的介入）
+    const localHost = isLocalPage();
     try { globalThis.__stmdSaveStats = stats; } catch { /* 仅诊断用 */ }
 
     const deferredSave = () => new Response('{"ok":true,"deferred":true}', {
@@ -140,6 +144,7 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
             if (!url || method !== 'POST') return original(input, init);
 
             if (SAVE_RE.test(url)) {
+                if (localHost) return original(input, init);
                 stats.seen += 1;
                 // 酒馆 1.19.1 自己会先把 body gzip 成 Blob（compressRequest），所以这里不能只看字符串：
                 // 冷启动那几十秒里各扩展激活会挨个整包保存，每次都只是「当前设置的快照」，

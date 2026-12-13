@@ -20,23 +20,27 @@ import {
  * 放这里是因为「开」和「关」的文案/确认语要一模一样，避免两处走样。
  */
 const PATCH_MODE_ON = {
-    label: '开启（物化全部）',
-    path: '/api/plugins/tavern-tools/patches/mode',
+    label: '开启（还原并重新物化）',
+    // unpark 会清掉封存标记并把辅助服务起回来；rematerialize 顺手把补丁重新写回源码
+    path: '/api/plugins/tavern-tools/patches/unpark',
     method: 'POST',
-    body: { mode: 'materialized' },
+    body: { rematerialize: true },
     refresh: true,
-    confirm: '开启 = 把「已启用」的补丁写进酒馆源码（磁盘上真改，可一键还原）。\n\n'
+    confirm: '开启 = 解除封存，并把「已启用」的补丁重新写进酒馆源码。\n\n'
         + '前端部分刷新页面生效；改到 src/** 的需要重启酒馆。\n确定现在开启吗？',
 };
 
 const PATCH_MODE_OFF = {
-    label: '关闭（还原原版）',
-    path: '/api/plugins/tavern-tools/patches/mode',
+    label: '关闭（还原并封存）',
+    // park = 还原源码 + 写封存标记 + 停辅助服务 + 重启；之后后端装死，前端也不再探测
+    path: '/api/plugins/tavern-tools/patches/park',
     method: 'POST',
-    body: { mode: 'off' },
-    refresh: true,
-    confirm: '关闭 = 用备份把酒馆源码还原成原版（会校验 sha1）。\n\n'
-        + '升级酒馆之前必须先做这一步；做完刷新页面，改到 src/** 的还要重启酒馆。\n确定现在关闭吗？',
+    body: {},
+    // 封存后接口就断了（还会重启），所以这个动作做完不能再去 probe
+    skipAfterAction: true,
+    confirm: '关闭 = 用备份把酒馆源码全部还原成原版，并让后端「封存」：\n'
+        + '不再响应、不再读写任何文件、辅助服务停掉；前端同时切成「未安装」，之后一个请求都不发。\n\n'
+        + '会重启一次酒馆（src/** 的还原要重启才生效）。\n确定现在关闭吗？',
 };
 
 export const BETA_FEATURES = [
@@ -50,7 +54,7 @@ export const BETA_FEATURES = [
             + '多久？看竺笋有没有在偷懒。',
         note: '开着 = 启用中的补丁已经写进酒馆源码（磁盘上真改）：前端部分刷新页面生效，服务端部分（src/**）要重启酒馆。'
             + '关掉 = 用备份把文件复制回原版并校验，酒馆就像没装过这些优化。'
-            + '每个补丁的单独开关在「内存优化 / 性能优化」页签里，这里是总闸。',
+            + '每个补丁的单独开关在「内存优化 / 性能优化」页签里，这里是总闸。关闭后本扩展不再探测、不发请求。',
         probePath: '/api/plugins/tavern-tools/patches/mode',
         syncToggleFromBackend: true,
         actions: [PATCH_MODE_OFF, PATCH_MODE_ON],
@@ -75,6 +79,10 @@ export const BETA_FEATURES = [
             return { state: 'ready', detail: `已关闭：全部原版（酒馆 ${body.stVersion || '?'}）`, body };
         },
         formatResult: (body) => {
+            if (body && body.parked) {
+                const count = (body.restored || []).length;
+                return "已还原 " + count + " 个源码文件并封存后端：不再响应、不再写文件；本扩展已切换为纯前端。酒馆重启后刷新页面即可。";
+            }
             if (!body) return '';
             if (body.ok === false) {
                 if (body.reason === 'version-gate') return `没动：酒馆版本不在已审计区间（${(body.unsupported || []).join('、')}）`;
