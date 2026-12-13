@@ -64,7 +64,9 @@ export const SaveGzip = {
                     // 服务端不认 gzip / 写入失败：退回明文再发一次，宁可慢也不能丢保存
                     gzipBroken = true;
                     recordSave({ status: response.status, gzip: true, bytes: body.length, error: 'gzip-not-ok' });
-                    console.warn('[stmd-save] gzip 保存失败（' + response.status + '），改用明文重发；本次会话不再压缩');
+                    // 「用不了就自动关」：服务端不认 gzip，就把这个开关落回关闭，别让它一直假装开着
+                    this.setEnabled(false);
+                    console.warn('[stmd-save] gzip 保存失败（' + response.status + '），改用明文重发，并自动关闭「保存设置压缩」');
                     return original(input, init);
                 }
                 recordSave({ status: response.status, gzip: true, bytes: body.length, error: '' });

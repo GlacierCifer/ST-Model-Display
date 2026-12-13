@@ -220,15 +220,17 @@ function bind() {
     const sync = async () => {
         const info = await status();
         const backendOk = info.backend;
+        const pureFrontend = Backend.mode() !== 'installed';
         if (toggle) {
-            toggle.checked = info.enabled;
-            toggle.disabled = !info.supported || !backendOk;
+            toggle.checked = (pureFrontend || !backendOk) ? false : info.enabled;
+            toggle.disabled = pureFrontend || !info.supported || !backendOk;
         }
         if (chip) {
             const text = !info.supported ? '不可用'
-                : (!backendOk ? '后端不可用'
-                    : (!info.enabled ? '已关闭'
-                        : (info.registered ? '已开启' : '注册中…')));
+                : (pureFrontend ? '未安装（纯前端）'
+                    : (!backendOk ? '后端不可用'
+                        : (!info.enabled ? '已关闭'
+                            : (info.registered ? '已开启' : '注册中…'))));
             chip.textContent = text;
             chip.dataset.tone = (!info.supported || !backendOk) ? 'off'
                 : (info.enabled && info.registered ? 'ok' : (info.enabled ? 'warn' : 'off'));
@@ -241,6 +243,10 @@ function bind() {
             setTimeout(() => void sync(), 1500);
         }
         if (!note) return;
+        if (pureFrontend) {
+            note.textContent = '后端功能已全部关闭：不探测、不发请求、不注册 SW。要启用它，先勾选「测试中 → 这台机器装了后端扩展」。';
+            return;
+        }
         if (!info.supported) {
             note.textContent = '当前不是安全上下文（需要 https 或 localhost），浏览器不允许注册 Service Worker，这个功能在本页不可用。';
         } else if (!backendOk) {

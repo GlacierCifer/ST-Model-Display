@@ -1,5 +1,6 @@
 /** 「测试中」的功能清单。新增一个后端功能：只需在这里加一条。 */
 import { AvatarOptimize } from '../AvatarOptimize.js';
+import { Backend } from '../Backend.js';
 import { SaveGzip } from '../SaveGzip.js';
 import {
     renderPatchesPanel, bindPatchesPanel,
@@ -47,6 +48,7 @@ export const BETA_FEATURES = [
     {
         // 所有后端优化的总闸，固定在顶部：因为「升级酒馆前必须先关掉」，这件事最常被忘。
         id: 'patchMode',
+        backend: true,
         page: 'pinned',
         title: '补丁总开关（源码物化）',
         warning: '<b>升级酒馆前必须先关掉这里</b>：先把酒馆源码还原成原版再升级，否则 git pull 会冲突。<br>'
@@ -101,6 +103,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'dedupe',
+        backend: true,
         page: 'memory',
         title: '角色卡去重',
         note: '酒馆会把同一份角色卡数据存两遍（chara = V2，ccv3 = V3）。'
@@ -137,6 +140,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'avatar',
+        backend: true,
         page: 'memory',
         title: '角色卡头像优化',
         note: '把角色卡里的展示图剥离成派生小图，页面只加载派生图。需要服务器上的 tavern-avatar 插件（它会自己往页面注入显示逻辑，这里只管状态与重建）。',
@@ -177,15 +181,21 @@ export const BETA_FEATURES = [
     {
         // 用户（人设）头像优化：原来挂在性能页的卡顿面板里，和「角色卡头像优化」是一类，搬到这里。
         id: 'avatarOptimize',
+        backend: true,
         page: 'memory',
         title: '人设头像优化',
         note: '人设列表里的头像是 512×768 的原图 PNG（实测 16 张共 9 MB），而这个列表在设置面板里、首屏根本看不到。'
             + '开启后：列表头像懒加载 + 换成 256px WebP（单张约 7 KB）。原图、导出、聊天里的大头像都不受影响。'
             + '手机默认开、电脑默认关（电脑上带宽不紧张，原图更清楚）。',
         probePath: '/api/plugins/tavern-tools/status',
-        interpret: (body) => (body && body.ok !== false
-            ? { state: 'ready', detail: AvatarOptimize.enabled() ? '已开启：列表头像懒加载 + 缩图' : '已关闭：头像用原图' }
-            : { state: 'bad' }),
+        interpret: (body) => {
+            if (!body || body.ok === false) return { state: 'bad' };
+            // 版本/能力不满足时不能允许打开——开关不允许是装饰
+            if (!Backend.available('0.8.11') || !Backend.cap('avatar')) {
+                return { state: 'unavailable', detail: '后端缩图接口不可用（需要 0.8.11 起）' };
+            }
+            return { state: 'ready', detail: AvatarOptimize.enabled() ? '已开启：列表头像懒加载 + 缩图' : '已关闭：头像用原图' };
+        },
         renderPanel: (feature) => `
                             <div class="stmd-beta-line" id="stmd_avataropt_line"></div>
                             <label class="checkbox_label"><input type="checkbox" id="stmd_avataropt_toggle"><span>开启（懒加载 + 256px 缩图）</span></label>
@@ -218,6 +228,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'bgShrink',
+        backend: true,
         page: 'memory',
         title: '背景图自动压缩',
         note: '背景目录里超过 1MB 的图压到长边 2400 / JPEG q85，原件备份。想先知道能省多少，点「估算能省多少」。',
@@ -250,6 +261,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'backupPrune',
+        backend: true,
         page: 'memory',
         title: '聊天备份清理',
         note: '酒馆每个聊天留 20 份备份，同长度的重复份会挤掉历史。这里只保留最新 5 个不同长度，其余删掉。需要 tavern-tools 插件。',
@@ -270,6 +282,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'extClean',
+        backend: true,
         page: 'memory',
         title: '扩展体积清理',
         note: '第三方扩展是 git clone 进来的，历史、依赖、备份文件会越攒越大。这里能按扩展看清体积构成，再决定清哪些。需要 tavern-tools 插件。',
@@ -283,6 +296,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'selfUpdate',
+        backend: true,
         page: 'pinned',
         title: '后端更新',
         note: '把 stmd-server 拉到最新并重跑安装脚本（只更新程序与服务，不动 nginx 与酒馆配置）。更新完需要重启一次酒馆才会加载新插件。',
@@ -315,6 +329,7 @@ export const BETA_FEATURES = [
         // 酒馆本体升级：这台机器多是「按 tag 下载的 detached HEAD」，`git pull` 没有上游，
         // 只能显式抓 tag / 分支再检出，所以单独给一个入口（后端跑 install.sh --upgrade-tavern）。
         id: 'tavernUpdate',
+        backend: true,
         page: 'pinned',
         title: '酒馆本体升级',
         warning: '升级会重启酒馆（页面断几秒）。物化文件会自动先还原；升级完若新版在审计区间会自动重新物化，'
@@ -371,6 +386,7 @@ export const BETA_FEATURES = [
     },
     {
         id: 'iosPatches',
+        backend: true,
         page: 'memory',
         title: 'iOS 专属修复',
         note: '酒馆前端在 iOS / Safari 上的两个 bug：角色卡「替换 / 更新」没反应、换壁纸菜单点不动（重命名 / 删除）。补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。',
@@ -388,6 +404,7 @@ export const BETA_FEATURES = [
     {
         // 启动加速补丁：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
         id: 'perfPatches',
+        backend: true,
         masterToggle: true,
         group: 'perf',
         page: 'perf',
@@ -407,6 +424,7 @@ export const BETA_FEATURES = [
     {
         // 保存设置压缩：从「卡顿面板」里搬出来，放到启动加速补丁下面。
         id: 'saveGzip',
+        backend: true,
         page: 'perf',
         title: '保存设置压缩',
         note: '保存设置是整包上传（实测一次 ~3.5 MB，跨境链路上 4~30 秒）。开启后先 gzip 再传（约 1 MB），失败自动退回明文重发。注意：酒馆 1.19.1 自己也会压缩保存请求，这个开关主要是给老版本用的。',

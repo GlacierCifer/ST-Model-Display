@@ -108,6 +108,9 @@ export const BetaModule = {
                                 依赖你自建的后端；<b>没装就选「未安装」——一个请求都不发，纯前端用</b>。
                                 <a href="#" id="stmd_beta_recheck">重新检测</a>
                             </div>
+                            <div class="stmd-banner" id="stmd_backend_pure_banner" style="display: none;">
+                                纯前端模式：下面所有<b>后端功能</b>已全部关闭（不探测、不挂载、不发请求）。要启用它们，先勾选上面的「这台机器装了后端扩展」。
+                            </div>
                             <div class="stmd-beta-row" data-beta="backendMode">
                                 <div class="stmd-beta-head">
                                     <label class="checkbox_label" title="装了后端扩展才勾选">
@@ -238,6 +241,8 @@ ${rows}
         }
         const recheck = document.getElementById('stmd_beta_recheck');
         if (recheck) recheck.style.display = installed ? '' : 'none';
+        const banner = document.getElementById('stmd_backend_pure_banner');
+        if (banner) banner.style.display = installed ? 'none' : '';
     },
 
     /** 有任意一条能力可用 = 这台机器已经装过后端 → 才显示安装指引。 */
@@ -245,14 +250,15 @@ ${rows}
         const guide = document.getElementById('stmd_beta_guide');
         const group = document.querySelector('.stmd-group[data-group="beta"]');
         const anyReady = BETA_FEATURES.some((f) => this.stateOf(f.id).state === 'ready');
+        const backendUp = Backend.mode() === 'installed' && Boolean(Backend.version());
         // 只按「后端到底在不在」决定整块要不要压暗：探测还没回来时不压暗；
         // 全部探测完、一个可用的都没有，才说明没有后端 → 灰显。
         const settled = BETA_FEATURES.every((f) => this.stateOf(f.id).state !== 'checking');
-        if (group) group.classList.toggle('stmd-group-offline', settled && !anyReady);
+        if (group) group.classList.toggle('stmd-group-offline', settled && !backendUp);
         if (!guide) return;
-        guide.style.display = anyReady ? '' : 'none';
+        guide.style.display = backendUp ? '' : 'none';
         // 已经装好后端：默认收起教程，别占着功能列表的位置；想看再点开。
-        if (anyReady && guide.dataset.autoCollapsed !== '1') {
+        if (backendUp && guide.dataset.autoCollapsed !== '1') {
             guide.open = false;
             guide.dataset.autoCollapsed = '1';
         }
@@ -431,7 +437,9 @@ ${rows}
         // 用户声明「没装后端」：不探测、不发请求，整组按「未检测到后端」显示
         if (Backend.mode() !== 'installed') {
             for (const feature of BETA_FEATURES) {
-                this.setState(feature, { state: 'missing', detail: '纯前端模式（未声明已安装后端）：不探测、不发请求' });
+                this.setState(feature, feature.backend === false
+                    ? { state: 'ready', detail: '前端功能（不依赖后端）' }
+                    : { state: 'missing', detail: '纯前端模式：后端功能已关闭，不探测、不发请求' });
             }
             this.renderBackendMode();
             this.updateGuide();
@@ -611,9 +619,12 @@ ${rows}
         const ready = state.state === 'ready';
 
         if (toggle) {
+            // 纯前端模式：所有后端功能一律显示「未勾选 + 不可用」——它们就是关着的，
+            // 不因为 localStorage 里还留着上次的偏好而看起来「开着」。
+            const pureFrontend = feature.backend !== false && Backend.mode() !== 'installed';
             // 只有「可用」才允许勾选；其余一律置灰，界面上不给操作入口。
-            toggle.disabled = !ready;
-            toggle.checked = ready && enabled;
+            toggle.disabled = pureFrontend || !ready;
+            toggle.checked = !pureFrontend && ready && enabled;
         }
 
         if (!ready) {

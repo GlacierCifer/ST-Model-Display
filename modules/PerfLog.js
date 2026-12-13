@@ -312,20 +312,34 @@ export const PerfLog = {
 
         const genToggle = document.getElementById('stmd_genproxy_toggle');
         const note = document.getElementById('stmd_genproxy_note');
-        const syncNote = () => {
+        const syncGen = () => {
+            // 每次都重新读：面板可能比「勾选已安装」先建好，不能把当时的纯前端状态记死
+            const pureFrontend = Backend.mode() !== 'installed';
+            const backendUsable = !pureFrontend && Backend.available('0.8.2') && Backend.cap('generation');
+            if (genToggle) {
+                genToggle.checked = backendUsable ? localStorage.getItem('stmd.genproxy.enabled') !== '0' : false;
+                genToggle.disabled = !backendUsable;
+            }
             if (!note) return;
-            note.textContent = genToggle?.checked
-                ? '生成请求会经过插件代理（切后台回来可恢复）'
-                : '代理已关闭：切后台会丢失生成内容，建议打开';
+            if (pureFrontend) {
+                note.textContent = '后端功能（纯前端模式已关闭）：要启用，先勾选「测试中 → 这台机器装了后端扩展」。';
+            } else if (!backendUsable) {
+                note.textContent = '后端不可用或版本不支持：这项功能无法开启。';
+            } else {
+                note.textContent = genToggle?.checked
+                    ? '生成请求会经过插件代理（切后台回来可恢复）'
+                    : '代理已关闭：切后台会丢失生成内容，建议打开';
+            }
         };
         if (genToggle) {
-            genToggle.checked = localStorage.getItem('stmd.genproxy.enabled') !== '0';
             genToggle.addEventListener('change', () => {
                 localStorage.setItem('stmd.genproxy.enabled', genToggle.checked ? '1' : '0');
-                syncNote();
+                syncGen();
             });
         }
-        syncNote();
+        document.addEventListener('stmd:backend', syncGen);
+        document.addEventListener('stmd:features', syncGen);
+        syncGen();
 
 
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');

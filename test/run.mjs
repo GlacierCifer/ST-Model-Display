@@ -798,6 +798,14 @@ test('内网判定：公网地址/域名 → 正常接管', () => {
     }
 });
 
+console.log('features.js 分类');
+
+test('后端功能分类：「小优化集（测试中）」整组都是后端', () => {
+    for (const feature of BETA_FEATURES) {
+        assert.equal(feature.backend, true, feature.id + ' 整组都应标记为后端功能');
+    }
+});
+
 console.log('Backend.js');
 
 test('后端记忆：没探测到 = 不可用，不猜', async () => {
