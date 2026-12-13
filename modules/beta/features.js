@@ -558,7 +558,32 @@ export const BETA_FEATURES = [
         isEnabled: () => Boolean(globalThis.__stmdWorldInfoDrag?.isEnabled()),
         onToggle: (enabled) => globalThis.__stmdWorldInfoDrag?.setEnabled(enabled),
     },
+    {
+        id: 'wiToolbar',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '世界书：工具栏收纳',
+        benefit: '书级 / 条目级只留最常用的入口，导入导出、改名复制删除、展开收起等收进「⋯」',
+        note: '挪的是原按钮节点，事件绑定不动；关掉开关会把按钮按原位置放回去。',
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoToolbar?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoToolbar?.setEnabled(enabled),
+    },
+    {
+        id: 'wiGroups',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '世界书：分组过滤',
+        benefit: '工具栏按分组筛选条目，行首小圆点给条目分组；分组只用于过滤，不写进世界书',
+        note: '分组数据存在扩展设置里（按书名分），不写条目、不改 enabled；换设备/备份靠扩展设置同步。'
+            + '过滤走酒馆自己的 worldInfoFilter，分页/搜索/排序都基于过滤后的结果。',
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoGroups?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoGroups?.setEnabled(enabled),
+    },
 ];
+
+
 
 
 
