@@ -24,6 +24,7 @@ import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.j
 import { BETA_FEATURES } from './beta/features.js';
 import { BootModule } from './Boot.js';
 import { PerfLog } from './PerfLog.js';
+import { SettingsPersist } from './SettingsPersist.js';
 
 export { versionAtLeast, classifyHttp, classifyProbe, PROBE_TIMEOUT_MS, parseVersion } from './beta/classify.js';
 export { BETA_FEATURES } from './beta/features.js';
@@ -166,6 +167,7 @@ ${pinnedRows}
                                 ${BootModule.renderHtml()}
 ${PerfLog.renderHtml()}
 ${perfRows}
+${SettingsPersist.renderHtml()}
 ${PerfLog.renderRecoverHtml()}
                             </div>`;
         }

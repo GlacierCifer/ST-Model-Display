@@ -17,6 +17,10 @@ const ENABLED_KEY = 'stmd.avatar.enabled';
 const THUMB_BASE = '/api/plugins/tavern-tools/avatar-thumb';
 const WIDTH = 256;
 const AVATAR_SRC_RE = /User(?:%20| )Avatars\//;
+// 1.19.1 起人设列表用的是酒馆自己的缩略图接口（/thumbnail?type=persona&file=…），
+// 已经不是 /User Avatars/ 原图了。这种 URL 只加懒加载、**不**换成我们的缩图
+// （酒馆的缩略图更小，换成 256px 反而更大）。
+const PERSONA_THUMB_RE = /\/thumbnail\?type=persona\b/;
 const CONTAINERS = '#user_avatar_block, #persona_management, #persona_management_list, #user_avatar';
 
 let installed = false;
@@ -51,12 +55,17 @@ function fileNameOf(src) {
 
 function applyToImage(img) {
     if (!(img instanceof HTMLImageElement)) return;
+    const src = img.getAttribute('src') || '';
+    const isAvatar = AVATAR_SRC_RE.test(src);
+    const isPersonaThumb = PERSONA_THUMB_RE.test(src);
+    if (!isAvatar && !isPersonaThumb) return;
     if (img.dataset.stmdAvatar === '1') return;
-    if (!AVATAR_SRC_RE.test(img.getAttribute('src') || '')) return;
     img.dataset.stmdAvatar = '1';
     // 懒加载：容器不可见时浏览器干脆不加载
     if (!img.getAttribute('loading')) img.setAttribute('loading', 'lazy');
     img.setAttribute('decoding', 'async');
+    // 酒馆自己的缩略图已经很小：只加懒加载，不换地址
+    if (!isAvatar) return;
     if (img.dataset.stmdThumb === '1') return; // 已经是缩图地址，别二次改写
 
     if (!AvatarOptimize.enabled()) return;
@@ -140,6 +149,12 @@ export const AvatarOptimize = {
                     img.dataset.stmdAvatar = '0';
                     img.dataset.stmdTried = '0';
                     if (original) img.setAttribute('src', original);
+                }
+            } else {
+                // 关掉时把 stmdAvatar 置成了 '1'，再开时 applyToImage 会直接早退 →
+                // 清掉标记才能真的重新套缩图（不然用户会觉得「开关亮了但没变化」）
+                for (const img of document.querySelectorAll(`${CONTAINERS} img`)) {
+                    if (img.dataset.stmdThumb !== '1') delete img.dataset.stmdAvatar;
                 }
             }
             scan(document);

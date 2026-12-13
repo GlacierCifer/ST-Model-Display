@@ -37,9 +37,11 @@ const timeline = {
     maxTaskMs: 0,
 };
 
-/** PerformanceObserver 收下来的资源时序，不受原生缓冲 250 条的限制。 */
-const collected = [];
-
+/**
+ * 启动测速收资源时序。**不自己存一份**：以前这里 push 到一个 collected 数组，
+ * 但全仓库没人读它 —— 等于整页生命周期里每条资源（图片、头像缩略图…）都永久占着内存。
+ * 原生 resource buffer 已经调大到 3000 条，`resourceEnd()` 直接查它就行。
+ */
 try {
     performance.setResourceTimingBufferSize(3000);
 } catch { /* 老浏览器没有这个 API：退回原生缓冲，只是可能少几条 */ }
@@ -47,7 +49,6 @@ try {
 try {
     new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-            collected.push(entry);
             touch(entry.responseEnd || 0);
             applyResourceEntry(entry);
         }
@@ -164,9 +165,8 @@ function isHidden(el) {
     return cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0;
 }
 
-/** 找到某个接口最近一次请求的完成时刻（相对导航开始）。 */
-function resourceEnd(needle) {
-    const list = performance.getEntriesByType('resource');
+/** 找到某个接口最近一次请求的完成时刻（相对导航开始）。list 由调用方一次取好，避免每 tick 扫四遍。 */
+function resourceEnd(needle, list = performance.getEntriesByType('resource')) {
     for (let i = list.length - 1; i >= 0; i -= 1) {
         if (list[i].name.includes(needle)) return Math.round(list[i].responseEnd);
     }
@@ -208,10 +208,13 @@ function sampleTimeline() {
         if (textarea && textarea.offsetParent !== null) timeline.appReady = now;
     }
     if (!timeline.homeReady && homeReadyNow()) timeline.homeReady = now;
-    if (!timeline.settings) timeline.settings = resourceEnd('/api/settings/get');
-    if (!timeline.characters) timeline.characters = resourceEnd('/api/characters/all');
-    if (!timeline.backgrounds) timeline.backgrounds = resourceEnd('/api/backgrounds/all');
-    if (!timeline.chatsRecent) timeline.chatsRecent = resourceEnd('/api/chats/recent');
+    if (!timeline.settings || !timeline.characters || !timeline.backgrounds || !timeline.chatsRecent) {
+        const resources = performance.getEntriesByType('resource');
+        if (!timeline.settings) timeline.settings = resourceEnd('/api/settings/get', resources);
+        if (!timeline.characters) timeline.characters = resourceEnd('/api/characters/all', resources);
+        if (!timeline.backgrounds) timeline.backgrounds = resourceEnd('/api/backgrounds/all', resources);
+        if (!timeline.chatsRecent) timeline.chatsRecent = resourceEnd('/api/chats/recent', resources);
+    }
     timeline.scripts = Math.max(timeline.scripts, document.querySelectorAll('script[id$="-js"]').length);
 
     if (now - timelineSavedAt > 5000) {

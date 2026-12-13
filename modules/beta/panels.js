@@ -276,7 +276,7 @@ export function bindDedupePanel(feature, module, panel) {
         const result = await post('/api/plugins/tavern-tools/maintenance/dedupe', { keep: 'chara', scope: 'all' });
         if (result.status !== 200) { module.setState(feature, classifyHttp(result.status)); return; }
         const report = result.body?.report;
-        if (!report) { setLine(body?.output || '清理完成（没有返回报告）'); return; }
+        if (!report) { setLine(result.body?.output || '清理完成（没有返回报告）'); return; }
         setLine(`已清 ${report.deduped ?? 0} 张 · 跳过内容不同的 ${report.skippedDifferentCount ?? 0} 张 · 省 ${report.savedMB ?? 0} MB`);
         await module.probe(feature);
     });

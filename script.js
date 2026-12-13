@@ -19,6 +19,7 @@ import { ResumeGen } from './modules/ResumeGen.js';
 import { SaveGzip } from './modules/SaveGzip.js';
 import { AvatarOptimize } from './modules/AvatarOptimize.js';
 import { SettingsCache } from './modules/SettingsCache.js';
+import { SettingsPersist } from './modules/SettingsPersist.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -157,6 +158,8 @@ function runIncidentInits() {
     runModule('保存压缩', () => SaveGzip.init());
     // 必须在 SaveGzip 之后装：套成最外层，被去重跳过的保存根本不会进压缩那一层
     runModule('设置复用', () => SettingsCache.init());
+    // 跨会话复用走 Service Worker：注册本身先确认后端在，没后端/非 https 时静默跳过
+    runModule('设置跨会话复用', () => SettingsPersist.init());
     runModule('苹果渲染器', () => RendererModule.init());
     runModule('打码模式', () => PrivacyMaskModule.init());
     runModule('模型显示', () => ModelDisplayModule.init());
@@ -413,6 +416,7 @@ function afterPanelBuild() {
     runModule('滚动条面板', () => ScrollbarModule.refreshUi());
     runModule('渲染器面板', () => RendererModule.refreshStatusUi());
     runModule('卡顿日志面板', () => PerfLog.bind());
+    runModule('设置跨会话复用面板', () => SettingsPersist.bind());
 }
 
 /**

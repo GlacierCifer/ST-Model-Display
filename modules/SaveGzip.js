@@ -45,7 +45,8 @@ export const SaveGzip = {
                 // 压缩率不好就别发（例如内容里有大段 base64）
                 if (compressed.byteLength > body.length * 0.8) return original(input, init);
 
-                const headers = { ...(init.headers || {}), 'Content-Encoding': 'gzip' };
+                const headers = new Headers(init.headers || {});
+                headers.set('Content-Encoding', 'gzip');
                 const started = Date.now();
                 const response = await original(url, { ...init, headers, body: compressed });
                 if (!response.ok) {

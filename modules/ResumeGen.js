@@ -17,7 +17,17 @@ const PROXY = `${PLUGIN_BASE}/gen-proxy`;
 
 let installed = false;
 
-const uuid = () => (crypto.randomUUID?.() || `\\`);
+/**
+ * 生成 id：必须真的唯一。`crypto.randomUUID` 只在安全上下文（https / localhost）有，
+ * 以前兜底成常量 `\\` —— 那样所有生成共用一个 id，服务端捕获互相覆盖，
+ * 而且 markRecovered 一次之后后台恢复就永久失效。
+ */
+const uuid = () => {
+    try {
+        if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+    } catch { /* 非安全上下文 */ }
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+};
 
 const enabled = () => localStorage.getItem(ENABLED_KEY) !== '0';
 
@@ -268,6 +278,10 @@ export const ResumeGen = {
                 this._stuck = 0;
                 return;
             }
+            // 只有拿到明确的服务端结论才累加：插件的 404/500、反代 502、响应不是 JSON 时
+            // data 都是 null —— 那不是「没在生成」，把真实生成误杀掉的代价远大于晚复位几秒。
+            const settled = Boolean(data && data.ok === true && ['ok', 'error', 'stopped'].includes(data.status));
+            if (!settled) return;
             this._stuck = (this._stuck || 0) + 1;
             if (!(this._stuck >= 2 || (force && this._stuck >= 1))) return;
 
@@ -284,6 +298,10 @@ export const ResumeGen = {
 
     /** 回来时检查：后台那次生成有没有内容。 */
     async recover() {
+        // 并发锁：recover 有 5 个入口（init / 切回前台 / 换聊天 / 看门狗 / 自己的 3s 重试），
+        // 同一瞬间进来两次会各自读到「还没恢复过」，于是同一条回复被 push 两遍、saveChat 两次。
+        if (this._recovering) return;
+        this._recovering = true;
         try {
             const headers = await getHeaders();
             const ctx = SillyTavern.getContext();
@@ -420,7 +438,9 @@ export const ResumeGen = {
             ]);
             writePending(null);
             markRecovered(data.id);
-        } catch { /* 取不到就下次再说 */ }
+        } catch { /* 取不到就下次再说 */ } finally {
+            this._recovering = false;
+        }
     },
 };
 

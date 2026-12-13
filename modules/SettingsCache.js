@@ -75,13 +75,23 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
         holdUntil = 0;
         if (!pending) return;
         try {
-            lastSavedBody = pending.body;
             cache = null;
             stats.flushed += 1;
             // 不 await：调用方要的是「已经保存了」的答复，真正的请求自己跑
             void original(pending.url, { ...pending.init, body: pending.body })
-                .then((response) => { if (!response?.ok) console.warn('[stmd-settings] 延迟保存没成功', response?.status); })
-                .catch((error) => { console.warn('[stmd-settings] 延迟保存失败', error?.message || error); });
+                .then((response) => {
+                    if (!response?.ok) {
+                        // 没成功就不能记账：否则下一份相同内容会被去重逻辑当成「已经存过了」，永久丢设置
+                        lastSavedBody = null;
+                        console.warn('[stmd-settings] 延迟保存没成功', response?.status);
+                        return;
+                    }
+                    if (typeof pending.body === 'string') lastSavedBody = pending.body;
+                })
+                .catch((error) => {
+                    lastSavedBody = null;
+                    console.warn('[stmd-settings] 延迟保存失败', error?.message || error);
+                });
         } catch (error) {
             console.warn('[stmd-settings] 延迟保存异常', error?.message || error);
         }
@@ -136,6 +146,7 @@ export function reuseFetch(original, { startupHoldMs = 0, now = () => performanc
                 // 前几份必然被后一份覆盖 —— 压到窗口结束只发最后一份。
                 const rawBody = init?.body;
                 const hasBody = rawBody !== undefined && rawBody !== null;
+                if (hasBody && typeof rawBody !== 'string') stats.nonString = (stats.nonString || 0) + 1;
                 if (hasBody && holdUntil && now() < holdUntil) {
                     pendingSave = { url, init, body: rawBody };
                     stats.deferred += 1;

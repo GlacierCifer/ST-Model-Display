@@ -15,6 +15,7 @@ import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
 import { reuseFetch } from '../modules/SettingsCache.js';
 import { AvatarOptimize } from '../modules/AvatarOptimize.js';
+import { SettingsPersist } from '../modules/SettingsPersist.js';
 
 let passed = 0;
 const queue = [];
@@ -546,7 +547,14 @@ console.log('ResumeGen.js');
 /** 临时替换全局：用完按原描述符还原（别的用例也会桩 fetch，不能留尾巴）。 */
 async function withGlobals(patch, run) {
     const saved = Object.keys(patch).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
-    for (const [key, value] of Object.entries(patch)) globalThis[key] = value;
+    for (const [key, value] of Object.entries(patch)) {
+        try {
+            globalThis[key] = value;
+        } catch {
+            // Node 里 navigator 这类是只读访问器（只有 getter），赋值会抛，得显式覆盖描述符
+            Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+        }
+    }
     try {
         return await run();
     } finally {
@@ -771,6 +779,100 @@ test('头像优化：手动开关优先于设备默认，也能恢复默认', as
         assert.equal(AvatarOptimize.hasChoice(), false, '恢复默认后不再覆盖');
         assert.equal(AvatarOptimize.enabled(), true, '恢复默认 = 跟随设备（手机 on）');
     });
+});
+
+console.log('SettingsPersist.js');
+
+test('设置跨会话复用：默认开，手动关掉后记住，再开恢复', async () => {
+    const storage = fakeStorage();
+    await withGlobals({ localStorage: storage }, async () => {
+        assert.equal(SettingsPersist.enabled(), true, '默认开启');
+        await SettingsPersist.setEnabled(false);
+        assert.equal(SettingsPersist.enabled(), false, '关掉要写进 localStorage');
+        await SettingsPersist.setEnabled(true);
+        assert.equal(SettingsPersist.enabled(), true, '再开恢复');
+    });
+});
+
+test('设置跨会话复用：没后端（hash 404）时不注册 Service Worker', async () => {
+    const registered = [];
+    await withGlobals({
+        localStorage: fakeStorage(),
+        isSecureContext: true,
+        navigator: {
+            serviceWorker: {
+                getRegistrations: async () => [],
+                register: async (url, options) => { registered.push({ url, options }); return {}; },
+            },
+        },
+        fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    }, async () => { await SettingsPersist.init(); });
+    assert.equal(registered.length, 0, '后端没有这条路由时不该在控制台刷 404');
+});
+
+test('设置跨会话复用：后端在时用整站 scope + updateViaCache=none 注册', async () => {
+    const registered = [];
+    await withGlobals({
+        localStorage: fakeStorage(),
+        isSecureContext: true,
+        navigator: {
+            serviceWorker: {
+                getRegistrations: async () => [],
+                register: async (url, options) => { registered.push({ url, options }); return {}; },
+            },
+        },
+        fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, hash: 'abc123' }) }),
+    }, async () => { await SettingsPersist.init(); });
+    assert.equal(registered.length, 1);
+    assert.equal(registered[0].url, '/api/plugins/tavern-tools/sw.js');
+    assert.equal(registered[0].options.scope, '/', '要控制整站，否则拦不到 settings/get');
+    assert.equal(registered[0].options.updateViaCache, 'none', '脚本更新不能被 HTTP 缓存挡住');
+});
+
+test('设置跨会话复用：非安全上下文（http 直连）不注册', async () => {
+    const registered = [];
+    await withGlobals({
+        localStorage: fakeStorage(),
+        isSecureContext: false,
+        navigator: {
+            serviceWorker: {
+                getRegistrations: async () => [],
+                register: async (url, options) => { registered.push({ url, options }); return {}; },
+            },
+        },
+        fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, hash: 'abc' }) }),
+    }, async () => { await SettingsPersist.init(); });
+    assert.equal(registered.length, 0);
+});
+
+test('设置跨会话复用：关掉开关 = 只注销自己的 SW + 只清自己的缓存', async () => {
+    const unregistered = [];
+    const deleted = [];
+    await withGlobals({
+        localStorage: fakeStorage({ 'stmd.settingsPersist.enabled': '0' }),
+        isSecureContext: true,
+        navigator: {
+            serviceWorker: {
+                getRegistrations: async () => [
+                    { scriptURL: 'https://h/api/plugins/tavern-tools/sw.js', unregister: async () => { unregistered.push('ours'); return true; } },
+                    { scriptURL: 'https://h/some-other-sw.js', unregister: async () => { unregistered.push('other'); return true; } },
+                ],
+                register: async () => { throw new Error('关掉时不应注册'); },
+            },
+        },
+        caches: {
+            keys: async () => ['stmd-settings-v1', 'unrelated-cache'],
+            delete: async (name) => { deleted.push(name); return true; },
+        },
+    }, async () => { await SettingsPersist.init(); });
+    assert.deepEqual(unregistered, ['ours'], '别注销别的 Service Worker');
+    assert.deepEqual(deleted, ['stmd-settings-v1']);
+});
+
+test('设置跨会话复用：面板是一个独立卡片，开关 id 唯一', () => {
+    const html = SettingsPersist.renderHtml();
+    assert.ok(html.includes('id="stmd_settings_persist_toggle"'));
+    assert.ok(html.includes('id="stmd_settings_persist_note"'));
 });
 
 console.log('Beta.js 运行环境');
