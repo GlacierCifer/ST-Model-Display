@@ -393,7 +393,19 @@ export const ResumeGen = {
             }
             if (last && last.is_user === true) {
                 try {
-                    ctx.addOneMessage({ name: ctx.name2 || 'assistant', is_user: false, mes: data.text, extra: {} });
+                    // 注意：酒馆的 addOneMessage() 只负责渲染，**不会**把消息塞进 chat 数组
+                    // （源码原话：Callers push the new message to chat before calling addOneMessage）。
+                    // 之前这里漏了这一步，结果 toast 说「已追加一条」、文件却一个字没变。
+                    const message = {
+                        name: ctx.name2 || 'assistant',
+                        is_user: false,
+                        is_system: false,
+                        send_date: new Date().toISOString(),
+                        mes: data.text,
+                        extra: {},
+                    };
+                    chat.push(message);
+                    try { ctx.addOneMessage(message); } catch { /* 渲染失败也要保存 */ }
                     // 合并完由浏览器统一保存这一次（聊天文件的唯一写入者）
                     await ctx.saveChat?.();
                     writePending(null);
