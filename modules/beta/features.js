@@ -545,6 +545,22 @@ export const BETA_FEATURES = [
             + '关掉开关会恢复原版行高。',
         isEnabled: () => Boolean(globalThis.__stmdWorldInfoUI?.isEnabled('wiCompact')),
         onToggle: (enabled) => globalThis.__stmdWorldInfoUI?.setEnabled('wiCompact', enabled),
-    },];
+    },
+    {
+        id: 'wiDrag',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '世界书：指针拖拽',
+        benefit: '手柄常显、按下即拖（移动端不用长按 750ms）；只移动幽灵和落点虚线，松手后由酒馆自己保存顺序',
+        note: '替换酒馆的 jQuery UI sortable。拖动前要先把排序切到「自定义」（否则顺序没有意义）；'
+            + '只支持当前页内拖动，跨页拖动仍然不支持（分页结构的限制）。',
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoDrag?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoDrag?.setEnabled(enabled),
+    },
+];
+
+
+
 
 

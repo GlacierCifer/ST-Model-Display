@@ -2286,3 +2286,82 @@ body[data-theme="dark"] .stmd-beta-warn {
 
 
 
+
+/* ============================================================
+   显示优化 · 世界书拖拽（WorldInfoDrag.js）
+   ============================================================ */
+
+#WorldInfo.stmd-wi-drag .world_entry .drag-handle {
+    display: none !important;
+}
+
+#WorldInfo .stmd-wi-grip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 22px;
+    margin: 0 2px 0 0;
+    padding: 0;
+    color: inherit;
+    opacity: 0.45;
+    font-size: 0.95em;
+    line-height: 1;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#WorldInfo .stmd-wi-grip:hover,
+#WorldInfo .stmd-wi-grip:active {
+    opacity: 1;
+}
+
+#WorldInfo.stmd-wi-compact .world_entry:not(.stmd-wi-open) .stmd-wi-grip {
+    height: 20px;
+}
+
+#WorldInfo .world_entry.stmd-wi-row-dragging {
+    opacity: 0.28;
+}
+
+#WorldInfo .stmd-wi-gap {
+    margin: 2px 0;
+    border: 1px dashed color-mix(in srgb, currentColor 45%, transparent);
+    border-radius: 7px;
+    background: color-mix(in srgb, currentColor 4%, transparent);
+    pointer-events: none;
+}
+
+.stmd-wi-ghost {
+    position: fixed;
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    max-width: min(560px, 90vw);
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 8px;
+    background: rgba(20, 22, 24, 0.96);
+    color: #eaeaea;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    font-size: 0.92em;
+    line-height: 1.35;
+}
+
+.stmd-wi-ghost-grip {
+    opacity: 0.55;
+    font-size: 0.9em;
+}
+
+.stmd-wi-ghost-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

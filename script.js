@@ -22,6 +22,7 @@ import { SettingsCache } from './modules/SettingsCache.js';
 import { SettingsPersist } from './modules/SettingsPersist.js';
 import { FeatureHost } from './modules/FeatureHost.js';
 import { WorldInfoUI } from './modules/WorldInfoUI.js';
+import { WorldInfoDrag } from './modules/WorldInfoDrag.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -170,8 +171,9 @@ function runIncidentInits() {
     runModule('打码模式', () => PrivacyMaskModule.init());
     runModule('模型显示', () => ModelDisplayModule.init());
     runModule('输入框', () => PlaceholderModule.init());
-    // 显示优化：世界书 chips / 紧凑条目。纯前端，不依赖后端。
+    // 显示优化：世界书 chips / 紧凑条目 / 拖拽。纯前端，不依赖后端。
     runModule('世界书显示优化', () => WorldInfoUI.init());
+    runModule('世界书拖拽', () => WorldInfoDrag.init());
     // 头像优化要后端缩图接口：启动时不接管，等 FeatureHost 查到后端再挂（见上）
     runModule('全局字体', () => GlobalFontModule.init());
     runModule('标语注入', () => SloganInjectionModule.init());
