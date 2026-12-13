@@ -346,9 +346,10 @@ export const BETA_FEATURES = [
             const latest = body.latest || '';
             const newer = latest && current.version && latest !== current.version;
             const last = body.lastUpgrade;
+            const latestLabel = body.tagsPending ? '查询中…' : (latest || (body.tagsError ? '查不到' : '未知'));
             return {
                 state: 'ready',
-                detail: `当前 ${current.version || '?'}（${where} · ${current.commit || '?'}）· 官方最新 ${latest || (body.tagsError ? '查不到' : '未知')}`
+                detail: `当前 ${current.version || '?'}（${where} · ${current.commit || '?'}）· 官方最新 ${latestLabel}`
                     + (newer ? ' · 有新版本' : '')
                     + (last ? ` · 上次升级 ${last.kind} ${last.ref}` : ''),
                 body,
@@ -379,6 +380,7 @@ export const BETA_FEATURES = [
             if (!body) return '';
             if (body.ok === false) return `没做：${body.reason || '未知原因'}`;
             if (body.busy) return '上一次升级还在跑，等它结束';
+            if (body.tagsPending) return '官方 tag 正在后台查询，稍后点「重新检查」';
             if (body.tagsError) return `查官方 tag 失败：${body.tagsError}`;
             return '';
         },
@@ -661,7 +663,6 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdRegexDrag?.setEnabled(enabled),
     },
 ];
-
 
 
 

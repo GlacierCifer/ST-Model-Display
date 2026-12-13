@@ -418,15 +418,16 @@ export function renderTavernUpdatePanel(feature, module) {
     const current = body.current || {};
     const tags = Array.isArray(body.tags) ? body.tags : [];
     const where = current.detached ? `tag ${current.tag || '?'}` : `分支 ${current.branch || '?'}`;
+    const latestLabel = body.tagsPending ? '查询中…' : (body.latest || (body.tagsError ? '查不到' : '未知'));
     const options = tags
         .map((tag) => `<option value="${tag}"${tag === current.version ? ' selected' : ''}>${tag}${tag === body.latest ? '（最新）' : ''}</option>`)
         .join('');
     return `<div class="stmd-beta-line">
-        当前 ${current.version || '?'}（${where} · ${current.commit || '?'}）· 官方最新 ${body.latest || (body.tagsError ? '查不到' : '未知')}
+        当前 ${current.version || '?'}（${where} · ${current.commit || '?'}）· 官方最新 ${latestLabel}
     </div>
     <div class="stmd-beta-line stmd-tavern-pick">
         <select id="stmd_tavern_tag" class="text_pole"${options ? '' : ' disabled'}>
-            ${options || '<option value="">（没查到版本列表）</option>'}
+            ${options || `<option value="">（${body.tagsPending ? '官方 tag 后台查询中，稍后重新检查' : '没查到版本列表'}）</option>`}
         </select>
         <button type="button" data-tavern-upgrade="selected"${options ? '' : ' disabled'}>升级到所选版本</button>
     </div>
@@ -464,4 +465,3 @@ export function bindTavernUpdatePanel(feature, module, panel) {
     });
     panel.querySelector('[data-tavern-refresh]')?.addEventListener('click', () => void module.probe(feature));
 }
-
