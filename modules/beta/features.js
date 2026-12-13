@@ -525,6 +525,7 @@ export const BETA_FEATURES = [
     {
         id: 'wiQuickPick',
         backend: false,
+        directToggle: true,
         page: 'display',
         title: '世界书：激活世界快捷选择',
         benefit: '把原生多选框换成 chips + 搜索，书多时一搜就到；取消激活只要点 ×',
@@ -536,6 +537,7 @@ export const BETA_FEATURES = [
     {
         id: 'wiCompact',
         backend: false,
+        directToggle: true,
         page: 'display',
         title: '世界书：紧凑条目',
         benefit: '折叠时只留标题 / 关键词 / 开关，位置、深度、顺序、概率收进展开区；一屏能多看几条',
@@ -544,4 +546,5 @@ export const BETA_FEATURES = [
         isEnabled: () => Boolean(globalThis.__stmdWorldInfoUI?.isEnabled('wiCompact')),
         onToggle: (enabled) => globalThis.__stmdWorldInfoUI?.setEnabled('wiCompact', enabled),
     },];
+
 
