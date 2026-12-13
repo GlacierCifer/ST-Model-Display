@@ -29,6 +29,19 @@ export { versionAtLeast, classifyHttp, classifyProbe, PROBE_TIMEOUT_MS, parseVer
 export { BETA_FEATURES } from './beta/features.js';
 export { PATCH_STATUS, EXT_ACTIONS } from './beta/panels.js';
 
+/**
+ * 功能是否被运行环境挡住。
+ * - requiresProxy：只有经过本项目的 nginx 反代才生效（比如反代里加的缓存/改写规则）；
+ * - requiresDirect：只有直连才有意义（目前没有，留位置）。
+ * env 为 null 表示还没检测到，先不拦（检测完会重新判定）。
+ */
+export function blockedByEnv(feature, env) {
+    if (!feature || !env) return '';
+    if (feature.requiresProxy && env.viaProxy === false) return '仅反代访问可用：当前是直连（127.0.0.1:8000），反代里加的东西不会生效';
+    if (feature.requiresDirect && env.viaProxy === true) return '仅直连可用：当前经过反代';
+    return '';
+}
+
 export const BetaModule = {
     name: 'stmd_beta',
 
@@ -43,6 +56,8 @@ export const BetaModule = {
     _state: {},
     _bodies: {},
     _probed: false,
+    /** 运行环境：{ viaProxy }；null = 还没探测 */
+    _env: null,
 
     getSettings() {
         const ext = this.deps.extensionSettings;
@@ -90,6 +105,7 @@ export const BetaModule = {
                                 依赖你自建的后端，没有就整块置灰、不发请求；
                                 <a href="#" id="stmd_beta_recheck">重新检测</a>
                             </div>
+                            <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">运行环境：检测中…</div>
                             <div class="stmd-beta-pinned">
 ${pinnedRows}
                                 <!-- 只在「已经装了后端」时才显示：没有后端的人看不到安装指引，
@@ -335,6 +351,7 @@ ${rows}
             return;
         }
         for (const feature of BETA_FEATURES) this.setState(feature, { state: 'checking' });
+        await this.ensureEnv();
         await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
         this.updateGuide();
         // 首次探测可能赶在会话/CSRF 就绪之前（表现为“连不上后端”），自动补几次；
@@ -354,7 +371,38 @@ ${rows}
         }
     },
 
+    /** 只探一次运行环境（反代/直连），失败就按 null 处理（不拦功能）。 */
+    async ensureEnv() {
+        if (this._env !== null) return this._env;
+        try {
+            const result = await this.fetchJson('/api/plugins/tavern-tools/env', { method: 'GET' });
+            if (result.status === 200 && result.body) this._env = result.body;
+        } catch { /* 没后端就保持 null */ }
+        this.renderEnvLine();
+        return this._env;
+    },
+
+    renderEnvLine() {
+        const el = document.getElementById('stmd_beta_env');
+        if (!el) return;
+        if (!this._env) {
+            el.textContent = '运行环境：未知（后端不可达）';
+            el.dataset.tone = 'idle';
+            return;
+        }
+        el.textContent = this._env.viaProxy
+            ? '运行环境：反代（nginx，缓存/改写类优化可用）'
+            : '运行环境：直连（127.0.0.1:8000，反代类优化不可用）';
+        el.dataset.tone = this._env.viaProxy ? 'ok' : 'warn';
+    },
+
     async probe(feature) {
+        await this.ensureEnv();
+        const blocked = blockedByEnv(feature, this._env);
+        if (blocked) {
+            this.setState(feature, { state: 'unavailable', detail: blocked });
+            return;
+        }
         const result = await this.fetchJson(feature.probePath, { method: 'GET' });
         const http = classifyHttp(result.status);
         let classified = http;
@@ -615,3 +663,5 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
+
+

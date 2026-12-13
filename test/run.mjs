@@ -10,7 +10,7 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '../modules/shared/day-night.js';
-import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule } from '../modules/Beta.js';
+import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
 import { reuseFetch } from '../modules/SettingsCache.js';
@@ -773,6 +773,25 @@ test('头像优化：手动开关优先于设备默认，也能恢复默认', as
     });
 });
 
+console.log('Beta.js 运行环境');
+
+test('环境检测：标了 requiresProxy 的功能在直连时被拦住', () => {
+    const feature = { id: 'x', requiresProxy: true };
+    assert.match(blockedByEnv(feature, { viaProxy: false }), /仅反代访问可用/);
+    assert.equal(blockedByEnv(feature, { viaProxy: true }), '');
+});
+
+test('环境检测：requiresDirect 在反代时被拦住', () => {
+    const feature = { id: 'y', requiresDirect: true };
+    assert.match(blockedByEnv(feature, { viaProxy: true }), /仅直连可用/);
+    assert.equal(blockedByEnv(feature, { viaProxy: false }), '');
+});
+
+test('环境检测：没探测到环境时不拦（避免误伤）', () => {
+    assert.equal(blockedByEnv({ id: 'z', requiresProxy: true }, null), '');
+    assert.equal(blockedByEnv({ id: 'w' }, { viaProxy: false }), '');
+});
+
 for (const item of queue) {
     try {
         await item.fn();
@@ -785,6 +804,7 @@ for (const item of queue) {
 }
 
 console.log(`\n${passed} 项通过`);
+
 
 
 
