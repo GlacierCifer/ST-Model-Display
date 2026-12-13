@@ -31,6 +31,22 @@ export { versionAtLeast, classifyHttp, classifyProbe, PROBE_TIMEOUT_MS, parseVer
 export { BETA_FEATURES } from './beta/features.js';
 export { PATCH_STATUS, EXT_ACTIONS } from './beta/panels.js';
 
+/** 弱网/手机上一次性打十几个探测会互相挤到超时：3 条一批。 */
+const PROBE_CONCURRENCY = 3;
+/** 更新检查要走 git 网络，放最后，别和首屏探测抢链路。 */
+const SLOW_PROBE_IDS = new Set(['selfUpdate', 'tavernUpdate']);
+
+async function probeInBatches(items, limit, worker) {
+    const queue = [...items];
+    const workers = Array.from({ length: Math.min(limit, queue.length) }, async () => {
+        while (queue.length) {
+            const item = queue.shift();
+            await worker(item);
+        }
+    });
+    await Promise.all(workers);
+}
+
 /**
  * 功能是否被运行环境挡住。
  * - requiresProxy：只有经过本项目的 nginx 反代才生效（比如反代里加的缓存/改写规则）；
@@ -659,8 +675,12 @@ ${rows}
             return;
         }
         await this.ensureEnv();
+        // 先探轻的，git 网络类放最后；并发压到 3，别让弱网把整轮探测挤超时
+        const ordered = [...BETA_FEATURES].sort(
+            (a, b) => Number(SLOW_PROBE_IDS.has(a.id)) - Number(SLOW_PROBE_IDS.has(b.id)),
+        );
         try {
-            await Promise.all(BETA_FEATURES.map((feature) => this.probe(feature)));
+            await probeInBatches(ordered, PROBE_CONCURRENCY, (feature) => this.probe(feature));
         } finally {
             this._probeRound = null;
         }
@@ -782,7 +802,7 @@ ${rows}
         }
         const http = classifyHttp(result.status);
         let classified = result.status === 0
-            ? { ...http, detail: '请求超时 / 网络不可达（8 秒）：后端可能慢、或被反代/CDN 拦住' }
+            ? { ...http, detail: `请求超时 / 网络不可达（${Math.round(PROBE_TIMEOUT_MS / 1000)} 秒）：后端可能慢、或被反代/CDN 拦住` }
             : http;
         if (http.state !== 'ok') {
             // 5xx 但后端说明了原因（脚本跑不起来 / 目录不存在）：这是「不可用」，
@@ -1065,7 +1085,6 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
-
 
 
 

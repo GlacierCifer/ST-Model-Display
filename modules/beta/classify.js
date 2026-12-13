@@ -1,7 +1,8 @@
 /** 探测结果分类：把 HTTP 状态码 / 响应体翻译成界面状态。纯函数，可单测。 */
 /** 探测请求的超时：后端第一次 /status 要跑一次脚本（1–2 秒），弱网下再叠加往返，
- *  3 秒太紧（会「响应头到了、body 没读完」被 abort，看起来像后端不认）。8 秒足够且不卡面板。 */
-export const PROBE_TIMEOUT_MS = 8000;
+ *  3 秒太紧（会「响应头到了、body 没读完」被 abort，看起来像后端不认）。手机弱网/首屏
+ *  还在下载时 8 秒也会误杀，改成 12 秒；探测本身已经限流，不会一次堆十几个。 */
+export const PROBE_TIMEOUT_MS = 12000;
 
 /** 把 "1.2.3" 拆成数字数组，非数字段按 0。 */
 export const parseVersion = (value) => String(value ?? '')
