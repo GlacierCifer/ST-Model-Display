@@ -15,7 +15,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
 
-const DEFAULTS = { chatLongRender: false };
+const DEFAULTS = { chatLongRender: true };
 const STYLE_ID = 'stmd-long-chat-style';
 const CHAT_CLASS = 'stmd-long-chat';
 const ITEM_CLASS = 'stmd-long-chat-item';
@@ -160,4 +160,5 @@ export const LongChat = {
         (document.head || document.documentElement).appendChild(style);
     },
 };
+
 
