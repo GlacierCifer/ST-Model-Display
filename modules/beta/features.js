@@ -460,7 +460,16 @@ export const BETA_FEATURES = [
                 return { state: 'unavailable', detail: '后端没有 settingsCache 能力（部署不完整？重跑 install.sh --update）' };
             }
             if (!SettingsPersist.isSupported()) {
-                return { state: 'unavailable', detail: '当前不是安全上下文（https / 127.0.0.1 / localhost），浏览器不允许 Service Worker' };
+                // 把实际原因写出来：浏览器不支持 SW，还是这个地址不被认为是安全上下文
+                const origin = globalThis.location?.origin || '未知地址';
+                const reasons = [];
+                if (!globalThis.isSecureContext) reasons.push('页面不是安全上下文（当前地址 ' + origin + '）');
+                if (!globalThis.navigator?.serviceWorker) reasons.push('浏览器没有 Service Worker（或已被禁用）');
+                return {
+                    state: 'unavailable',
+                    detail: '无法启用：' + (reasons.join('；') || '浏览器条件不满足')
+                        + '。Service Worker 只允许 https、http://127.0.0.1 或 http://localhost',
+                };
             }
             return { state: 'ready', detail: SettingsPersist.enabled() ? '已开启：冷启动复用设置响应' : '已关闭：每次冷启动都重新下载' };
         },
