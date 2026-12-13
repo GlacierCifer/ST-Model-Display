@@ -124,6 +124,10 @@ export const BetaModule = {
                                 <div class="stmd-beta-note" id="stmd_backend_mode_note">不勾选 = 纯前端模式：不探测、不发任何请求，后端优化全部关闭，酒馆就像没装过后端。勾选后会先探测一次，再启用你开着的后端功能。</div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">运行环境：检测中…</div>
+                            <div class="stmd-beta-warn" style="margin: 4px 0 8px;">
+                                <b>兼容性提醒</b>：和「鸡尾酒（Cocktail）」「柏宝库」等同样做后端优化 / 请求改写的插件可能冲突
+                                （重复接管设置或生成请求），建议只启用一套；TT酒馆等独立应用暂未做兼容。
+                            </div>
                             <div class="stmd-beta-pinned">
 ${pinnedRows}
                                 <!-- 没装后端的人看到安装指引（默认收起，点开才展开）；已经装好的隐藏。 -->
