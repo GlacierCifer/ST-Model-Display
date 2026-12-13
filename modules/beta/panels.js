@@ -376,3 +376,61 @@ export function bindExtPanel(feature, module, panel) {
     });
 }
 
+
+/**
+ * 酒馆本体升级面板：当前版本 + 版本下拉 + 三个动作。
+ *
+ * 为什么要有下拉而不是只给「最新版」：这台机器是 detached tag，回退/试探特定版本是很正常的操作，
+ * 而拼错版本号会让升级脚本先还原物化再失败——所以后端在还原之前就用官方 tag 列表校验过。
+ */
+export function renderTavernUpdatePanel(feature, module) {
+    const body = module.stateOf(feature.id).body || {};
+    const current = body.current || {};
+    const tags = Array.isArray(body.tags) ? body.tags : [];
+    const where = current.detached ? `tag ${current.tag || '?'}` : `分支 ${current.branch || '?'}`;
+    const options = tags
+        .map((tag) => `<option value="${tag}"${tag === current.version ? ' selected' : ''}>${tag}${tag === body.latest ? '（最新）' : ''}</option>`)
+        .join('');
+    return `<div class="stmd-beta-line">
+        当前 ${current.version || '?'}（${where} · ${current.commit || '?'}）· 官方最新 ${body.latest || (body.tagsError ? '查不到' : '未知')}
+    </div>
+    <div class="stmd-beta-line stmd-tavern-pick">
+        <select id="stmd_tavern_tag" class="text_pole"${options ? '' : ' disabled'}>
+            ${options || '<option value="">（没查到版本列表）</option>'}
+        </select>
+        <button type="button" data-tavern-upgrade="selected"${options ? '' : ' disabled'}>升级到所选版本</button>
+    </div>
+    <div class="stmd-beta-line stmd-beta-action-line" id="stmd_beta_${feature.id}_line"></div>
+    <div class="stmd-beta-actions">
+        <button type="button" id="stmd_beta_${feature.id}_reload" style="display: none;">刷新页面</button>
+        <button type="button" data-tavern-upgrade="latest">升级到最新正式版</button>
+        <button type="button" data-tavern-upgrade="release">切到 release 分支跟随</button>
+        <button type="button" data-tavern-refresh>重新检查</button>
+    </div>`;
+}
+
+export function bindTavernUpdatePanel(feature, module, panel) {
+    const upgrade = (kind, ref) => {
+        const confirmText = kind === 'tag'
+            ? `升级到 tag ${ref}？\n\n会先还原物化文件 → 抓取并检出该版本 → 必要时装依赖 → 新版仍在审计区间就自动重新物化 → 重启酒馆。\n页面会断开几秒。`
+            : `切到 ${ref} 分支并跟随更新？\n\n会先还原物化文件 → 检出该分支 → 重新物化 → 重启酒馆。\n页面会断开几秒。`;
+        return module.runAction(feature, {
+            label: kind === 'tag' ? `升级到 ${ref}` : `切到 ${ref}`,
+            path: '/api/plugins/tavern-tools/update/tavern',
+            method: 'POST',
+            body: { kind, ref },
+            refresh: true,
+            confirm: confirmText,
+        });
+    };
+    panel.querySelectorAll('[data-tavern-upgrade]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const what = button.dataset.tavernUpgrade;
+            if (what === 'latest') return void upgrade('tag', 'latest');
+            if (what === 'release') return void upgrade('branch', 'release');
+            const select = panel.querySelector('#stmd_tavern_tag');
+            if (select?.value) return void upgrade('tag', select.value);
+        });
+    });
+    panel.querySelector('[data-tavern-refresh]')?.addEventListener('click', () => void module.probe(feature));
+}

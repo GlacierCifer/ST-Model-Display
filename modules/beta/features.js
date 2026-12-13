@@ -2,6 +2,7 @@
 import {
     renderPatchesPanel, bindPatchesPanel,
     renderDedupePanel, bindDedupePanel,
+    renderTavernUpdatePanel, bindTavernUpdatePanel,
     renderExtPanel, bindExtPanel,
 } from './panels.js';
 
@@ -312,6 +313,8 @@ export const BETA_FEATURES = [
             if (body.tagsError) return `查官方 tag 失败：${body.tagsError}`;
             return '';
         },
+        renderPanel: (feature, module) => renderTavernUpdatePanel(feature, module),
+        bindPanel: (feature, module, panel) => bindTavernUpdatePanel(feature, module, panel),
         needsBackend: 'tavern-tools',
     },
     {
@@ -348,4 +351,5 @@ export const BETA_FEATURES = [
         needsBackend: 'tavern-tools',
     },
 ];
+
 
