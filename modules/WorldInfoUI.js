@@ -21,6 +21,7 @@ const DEFAULTS = {
 const SELECT_ID = 'world_info';
 const COMPACT_CLASS = 'stmd-wi-compact';
 const OPEN_CLASS = 'stmd-wi-open';
+const MOVED_HOMES = new WeakMap();
 
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -445,6 +446,7 @@ export const WorldInfoUI = {
     teardownCompact() {
         const state = this._compact;
         if (!state) return;
+        document.querySelectorAll('#world_popup_entries_list .world_entry').forEach((entry) => this.restoreHeaderLayout(entry));
         this._compact = null;
         try { state.wi.removeEventListener('click', state.onClick); } catch { /* ignore */ }
         for (const observer of state.observers) {
@@ -466,5 +468,66 @@ export const WorldInfoUI = {
         const content = entry.querySelector('.inline-drawer-content');
         const open = Boolean(content) && getComputedStyle(content).display !== 'none';
         entry.classList.toggle(OPEN_CLASS, open);
+        this.syncHeaderLayout(entry, content);
+    },
+
+    /**
+     * 展开时酒馆会把「位置/深度/顺序/触发%」和移动/复制/删除塞回头部，
+     * 导致标题变短、整行重排。这里把它们挪到展开内容顶部：
+     * 头部始终只保留 拖拽/组/开关/标题/展开，展开只往下长。
+     */
+    syncHeaderLayout(entry, content) {
+        if (!content) return;
+        const header = entry.querySelector('.inline-drawer-header');
+        if (!header) return;
+
+        const controls = header.querySelector('.WIEnteryHeaderControls');
+        const actions = [...header.querySelectorAll(':scope > .move_entry_button, :scope > .duplicate_entry_button, :scope > .delete_entry_button')];
+
+        let actionsWrap = content.querySelector(':scope > .stmd-wi-header-actions-body');
+        if (actions.length) {
+            if (!actionsWrap) {
+                actionsWrap = document.createElement('div');
+                actionsWrap.className = 'stmd-wi-header-actions-body';
+                content.prepend(actionsWrap);
+            }
+            for (const action of actions) {
+                if (action.parentElement === actionsWrap) continue;
+                MOVED_HOMES.set(action, { parent: action.parentElement, next: action.nextSibling });
+                actionsWrap.append(action);
+            }
+        }
+
+        if (controls) {
+            if (controls.parentElement !== content) {
+                MOVED_HOMES.set(controls, { parent: controls.parentElement, next: controls.nextSibling });
+                controls.classList.add('stmd-wi-header-controls-body');
+                if (actionsWrap?.parentElement === content) content.insertBefore(controls, actionsWrap.nextSibling);
+                else content.prepend(controls);
+            } else {
+                controls.classList.add('stmd-wi-header-controls-body');
+            }
+        }
+    },
+
+    restoreNode(node) {
+        const home = MOVED_HOMES.get(node);
+        if (home?.parent?.isConnected) {
+            const next = home.next && home.next.parentElement === home.parent ? home.next : null;
+            home.parent.insertBefore(node, next);
+        }
+        node.classList.remove('stmd-wi-header-controls-body');
+        MOVED_HOMES.delete(node);
+    },
+
+    restoreHeaderLayout(entry) {
+        const content = entry.querySelector('.inline-drawer-content');
+        if (!content) return;
+        content.querySelectorAll(':scope > .stmd-wi-header-actions-body').forEach((wrap) => {
+            [...wrap.children].forEach((node) => this.restoreNode(node));
+            wrap.remove();
+        });
+        content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node));
     },
 };
+

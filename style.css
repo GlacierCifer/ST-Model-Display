@@ -3084,6 +3084,7 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 
 #world_popup_entries_list .world_entry .inline-drawer-header {
     position: relative;
+    min-height: 42px;
     padding-right: 30px !important;
 }
 
@@ -3254,4 +3255,42 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 
 
 
+
+
+/* ============================================================
+   世界书条目：展开时头部保持一行，设置移到正文顶部
+   ============================================================ */
+
+#world_popup_entries_list .stmd-wi-header-actions-body {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    margin: 0 0 4px;
+}
+
+#world_popup_entries_list .stmd-wi-header-actions-body > * {
+    margin: 0;
+}
+
+#world_popup_entries_list .WIEnteryHeaderControls.stmd-wi-header-controls-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+    margin: 0 0 8px;
+    padding: 2px 0 8px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.12));
+}
+
+#world_popup_entries_list .stmd-wi-header-controls-body > .world_entry_form_control {
+    margin: 0;
+}
+
+#world_popup_entries_list .stmd-wi-header-controls-body .WIEntryHeaderTitleMobile {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 10px;
+    opacity: 0.5;
+}
 

@@ -79,20 +79,20 @@ function findCheckboxLabels(entry, names) {
 
 const ITEMS = [
     { id: 'additionalSources', group: GROUPS[0], label: '额外匹配来源', recommended: true, find: findAdditionalSources },
-    { id: 'primaryKeywords', group: GROUPS[0], label: '主要关键字', find: (entry) => controlBlocks(entry, 'textarea[name="key"],select[name="key"],.world_entry_form_control.keyprimary') },
-    { id: 'entryLogic', group: GROUPS[0], label: '逻辑（与任意 / 与所有…）', find: (entry) => controlBlocks(entry, 'select[name="entryLogicType"]') },
-    { id: 'optionalFilter', group: GROUPS[0], label: '可选过滤器', find: (entry) => controlBlocks(entry, 'textarea[name="keysecondary"],select[name="keysecondary"],.world_entry_form_control.keysecondary') },
-    { id: 'scanDepth', group: GROUPS[0], label: '扫描深度', find: (entry) => findInputFlex(entry, ['scanDepth'], '.world_entry_form_control') },
-    { id: 'caseSensitive', group: GROUPS[0], label: '区分大小写', find: (entry) => findSelectFlex(entry, 'caseSensitive', '.world_entry_form_control') },
-    { id: 'matchWholeWords', group: GROUPS[0], label: '完整单词', find: (entry) => findSelectFlex(entry, 'matchWholeWords', '.world_entry_form_control') },
-    { id: 'useGroupScoring', group: GROUPS[0], label: '组评分', find: (entry) => findSelectFlex(entry, 'useGroupScoring', '.world_entry_form_control') },
-    { id: 'automationId', group: GROUPS[0], label: '自动化 ID', find: (entry) => findInputFlex(entry, ['automationId'], '.world_entry_form_control') },
+    { id: 'primaryKeywords', group: GROUPS[0], label: '主要关键字', recommended: false, find: (entry) => controlBlocks(entry, 'textarea[name="key"],select[name="key"],.world_entry_form_control.keyprimary') },
+    { id: 'entryLogic', group: GROUPS[0], label: '逻辑（与任意 / 与所有…）', recommended: true, find: (entry) => controlBlocks(entry, 'select[name="entryLogicType"]') },
+    { id: 'optionalFilter', group: GROUPS[0], label: '可选过滤器', recommended: true, find: (entry) => controlBlocks(entry, 'textarea[name="keysecondary"],select[name="keysecondary"],.world_entry_form_control.keysecondary') },
+    { id: 'scanDepth', group: GROUPS[0], label: '扫描深度', recommended: true, find: (entry) => findInputFlex(entry, ['scanDepth'], '.world_entry_form_control') },
+    { id: 'caseSensitive', group: GROUPS[0], label: '区分大小写', recommended: true, find: (entry) => findSelectFlex(entry, 'caseSensitive', '.world_entry_form_control') },
+    { id: 'matchWholeWords', group: GROUPS[0], label: '完整单词', recommended: true, find: (entry) => findSelectFlex(entry, 'matchWholeWords', '.world_entry_form_control') },
+    { id: 'useGroupScoring', group: GROUPS[0], label: '组评分', recommended: true, find: (entry) => findSelectFlex(entry, 'useGroupScoring', '.world_entry_form_control') },
+    { id: 'automationId', group: GROUPS[0], label: '自动化 ID', recommended: true, find: (entry) => findInputFlex(entry, ['automationId'], '.world_entry_form_control') },
     { id: 'characterFilter', group: GROUPS[0], label: '绑定到角色或标签', recommended: true, find: (entry) => findSelectFlex(entry, 'characterFilter') },
     { id: 'generationTriggers', group: GROUPS[0], label: '筛选生成触发器', recommended: true, find: (entry) => findSelectFlex(entry, 'triggers') },
 
     { id: 'recursionLevel', group: GROUPS[1], label: '递归等级', recommended: true, find: (entry) => findInputFlex(entry, ['delayUntilRecursionLevel'], '.world_entry_form_control') },
-    { id: 'excludeRecursion', group: GROUPS[1], label: '不可递归', recommended: true, find: (entry) => findCheckboxLabels(entry, ['excludeRecursion']) },
-    { id: 'preventRecursion', group: GROUPS[1], label: '防止进一步递归', recommended: true, find: (entry) => findCheckboxLabels(entry, ['preventRecursion']) },
+    { id: 'excludeRecursion', group: GROUPS[1], label: '不可递归', recommended: false, find: (entry) => findCheckboxLabels(entry, ['excludeRecursion']) },
+    { id: 'preventRecursion', group: GROUPS[1], label: '防止进一步递归', recommended: false, find: (entry) => findCheckboxLabels(entry, ['preventRecursion']) },
     { id: 'delayUntilRecursion', group: GROUPS[1], label: '延迟到递归', recommended: true, find: (entry) => findCheckboxLabels(entry, ['delay_until_recursion']) },
     { id: 'ignoreBudget', group: GROUPS[1], label: '无视回复限额', recommended: true, find: (entry) => findCheckboxLabels(entry, ['ignoreBudget']) },
 
@@ -426,6 +426,7 @@ export const WorldInfoFold = {
         }
     },
 };
+
 
 
 
