@@ -2721,18 +2721,19 @@ body[data-theme="dark"] .stmd-beta-warn {
     opacity: 1;
 }
 
-#completion_prompt_manager_list > li.stmd-pm-group-head {
-    display: flex;
+#completion_prompt_manager #completion_prompt_manager_list > li.stmd-pm-group-head {
+    display: grid !important;
+    grid-template-columns: 14px 8px minmax(0, 1fr) auto auto !important;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 5px 0 2px;
-    padding: 5px 6px;
+    gap: 3px;
+    min-height: 30px;
+    margin: 4px 0 1px;
+    padding: 3px 5px;
     border-top: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
     border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.10));
     background: rgba(127, 160, 145, 0.08);
     color: var(--SmartThemeBodyColor, #ddd);
-    font-size: 0.86em;
+    font-size: 0.84em;
     list-style: none;
 }
 
@@ -2763,8 +2764,8 @@ body[data-theme="dark"] .stmd-beta-warn {
 }
 
 .stmd-pm-group-name {
-    flex: 1 1 60px;
-    min-width: 0;
+    flex: 1 1 90px;
+    min-width: 74px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2793,7 +2794,7 @@ body[data-theme="dark"] .stmd-beta-warn {
     flex: 0 0 auto;
     display: inline-flex;
     gap: 2px;
-    margin-left: auto;
+    margin-left: 0;
 }
 
 .stmd-pm-group-power,
@@ -2815,7 +2816,6 @@ body[data-theme="dark"] .stmd-beta-warn {
     opacity: 1;
 }
 
-.stmd-pm-group-head.collapsed .stmd-pm-group-count,
 .stmd-pm-group-head.collapsed .stmd-pm-group-tokens {
     display: none;
 }
@@ -3294,6 +3294,65 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     margin-bottom: 2px;
     font-size: 10px;
     opacity: 0.5;
+}
+
+
+
+/* 预设建组：选起点状态 */
+#completion_prompt_manager .stmd-pm-pick-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 6px;
+    padding: 5px 7px;
+    border: 1px dashed rgba(127, 160, 145, 0.55);
+    border-radius: 6px;
+    background: rgba(127, 160, 145, 0.10);
+    color: var(--SmartThemeBodyColor, #ddd);
+    font-size: 0.84em;
+}
+
+#completion_prompt_manager .stmd-pm-pick-text {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.35;
+}
+
+#completion_prompt_manager .stmd-pm-pick-banner .menu_button {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 2px 7px;
+    font-size: 0.9em;
+    white-space: nowrap;
+}
+
+#completion_prompt_manager.stmd-pm-picking #completion_prompt_manager_list > li.completion_prompt_manager_prompt {
+    cursor: crosshair;
+}
+
+#completion_prompt_manager.stmd-pm-picking #completion_prompt_manager_list > li.completion_prompt_manager_prompt:hover {
+    outline: 1px dashed rgba(127, 160, 145, 0.7);
+    outline-offset: -2px;
+    background: rgba(127, 160, 145, 0.10);
+}
+
+
+/* 预设分组：起止范围选择 */
+#completion_prompt_manager.stmd-pm-picking #completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-range-selectable {
+    cursor: crosshair;
+}
+
+#completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-range-inside {
+    background: rgba(127, 160, 145, 0.13) !important;
+    box-shadow: inset 0 0 0 1px rgba(127, 160, 145, 0.35);
+}
+
+#completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-range-start {
+    box-shadow: inset 3px 0 0 #7fb39f, inset 0 0 0 1px rgba(127, 160, 145, 0.45);
+}
+
+#completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-range-end {
+    box-shadow: inset -3px 0 0 #7fb39f, inset 0 0 0 1px rgba(127, 160, 145, 0.45);
 }
 
 

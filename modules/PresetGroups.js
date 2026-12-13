@@ -1,13 +1,11 @@
 /**
- * 显示优化 · 预设分组（纯前端）
+ * 显示优化 · 预设分组（起止范围式）
  *
- * 在酒馆原来的「提示词」扁平列表里插入分组头（不换框架、不接管列表）：
- *   - 分组头：折叠、改名、删除、组开关（关掉 = 这一组不参与生成，但不动每条自己的开关）
- *   - 拖条目到分组头下面 = 归入该组（沿用酒馆自己的 sortable）
- *   - 分组状态存在扩展设置里，按预设名分；不写进预设文件
+ * 参考柏宝箱的建组方式：
+ *   点「＋ 建组」→ 点起点 → 悬停预览 → 点终点 → 输入组名
+ * 分组成员用显式 map 记录，组头插在第一个成员前面。
  *
- * 组开关的实现：包 promptManager.getPromptCollection 和
- * isPromptDisabledForActiveCharacter，只在生成/判断时过滤，不改 prompt_order。
+ * 组开关只过滤生成，不改 prompt_order；分组状态存扩展设置，按预设名分。
  */
 
 import * as script from '../../../../../script.js';
@@ -21,6 +19,12 @@ const CONTAINER_ID = 'completion_prompt_manager';
 const HEAD_CLASS = 'stmd-pm-group-head';
 const HIDDEN_CLASS = 'stmd-pm-hidden';
 const DISABLED_CLASS = 'stmd-pm-group-disabled';
+const PICK_CLASS = 'stmd-pm-picking';
+const PICK_BANNER_CLASS = 'stmd-pm-pick-banner';
+const RANGE_START = 'stmd-pm-range-start';
+const RANGE_END = 'stmd-pm-range-end';
+const RANGE_INSIDE = 'stmd-pm-range-inside';
+const RANGE_SELECTABLE = 'stmd-pm-range-selectable';
 const PALETTE = ['#7fb39f', '#c9a66b', '#8ea7c9', '#b58fb5', '#c98f8f', '#9aa89f', '#8fbf9f', '#c9b47f'];
 const GATE_KEY = '__stmdPresetGroupGate';
 
@@ -50,6 +54,28 @@ function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+function toast(message) {
+    try {
+        if (globalThis.toastr?.info) globalThis.toastr.info(message);
+        else debug('[显示优化]', message);
+    } catch {
+        debug('[显示优化]', message);
+    }
+}
+
+function directPromptItems(list) {
+    return list ? [...list.querySelectorAll(':scope > li.completion_prompt_manager_prompt')] : [];
+}
+
+function promptIdsBetween(items, startId, endId) {
+    const start = items.findIndex((item) => item.dataset.pmIdentifier === startId);
+    const end = items.findIndex((item) => item.dataset.pmIdentifier === endId);
+    if (start < 0 || end < 0) return [];
+    const from = Math.min(start, end);
+    const to = Math.max(start, end);
+    return items.slice(from, to + 1).map((item) => item.dataset.pmIdentifier);
+}
+
 export const PresetGroups = {
     name: 'preset_groups',
 
@@ -65,8 +91,7 @@ export const PresetGroups = {
     },
 
     setEnabled(enabled) {
-        const settings = getDisplaySettings();
-        settings.presetGroups = Boolean(enabled);
+        getDisplaySettings().presetGroups = Boolean(enabled);
         saveSettings();
         this.apply();
     },
@@ -89,9 +114,7 @@ export const PresetGroups = {
             this.mount(container);
             return;
         }
-        // 面板可能还没切到 Chat Completion：等它出现
         if (this._waitObserver) return;
-        const panel = document.getElementById('left-nav-panel') || document.body;
         this._waitObserver = new MutationObserver(() => {
             const found = document.getElementById(CONTAINER_ID);
             if (!found) return;
@@ -99,7 +122,7 @@ export const PresetGroups = {
             this._waitObserver = null;
             if (this.isEnabled()) this.mount(found);
         });
-        this._waitObserver.observe(panel, { childList: true, subtree: true });
+        this._waitObserver.observe(document.getElementById('left-nav-panel') || document.body, { childList: true, subtree: true });
     },
 
     mount(container) {
@@ -109,26 +132,22 @@ export const PresetGroups = {
             presetName: '',
             groups: [],
             map: {},
+            legacyStartIds: {},
+            migrated: false,
+            dirty: false,
             list: null,
             containerObserver: null,
             listObserver: null,
             decorateTimer: null,
             suppressUntil: 0,
             button: null,
-            rowMenu: null,
-            onDoc: null,
-            sortBound: false,
-            onSortUpdate: null,
+            selection: null,
+            pickBanner: null,
+            onPickClick: null,
+            onPickMove: null,
+            onPickKey: null,
         };
         this._state = state;
-
-        state.onSortUpdate = () => this.syncMembershipFromDom();
-        state.onDoc = (event) => {
-            if (!state.rowMenu) return;
-            if (event.target.closest('.stmd-pm-group-menu') || event.target.closest('.stmd-pm-row-group')) return;
-            this.closeRowMenu();
-        };
-        document.addEventListener('pointerdown', state.onDoc, true);
         this.installGate();
         this.attach();
     },
@@ -144,6 +163,7 @@ export const PresetGroups = {
             if (!this.isEnabled()) return;
             this.ensureButton();
             this.observeList();
+            this.ensurePickBanner();
             this.scheduleDecorate();
         });
         state.containerObserver.observe(container, { childList: true });
@@ -166,22 +186,10 @@ export const PresetGroups = {
         state.listObserver = new MutationObserver(() => {
             if (!this.isEnabled()) return;
             if (Date.now() < state.suppressUntil) return;
-            // PointerSort 拖拽中会插/移落点虚线，别在这时候重建组头
             if (globalThis.__stmdPresetDrag?._sort?.dragging) return;
             this.scheduleDecorate();
         });
         state.listObserver.observe(list, { childList: true });
-
-        if (globalThis.jQuery) {
-            const $ = globalThis.jQuery;
-            $(list).off('sortstop.stmdPresetGroups');
-            $(list).on('sortstop.stmdPresetGroups', (event, ui) => {
-                if (!this.isEnabled()) return;
-                const item = ui?.item?.[0] || ui?.item;
-                if (item) this.assignDroppedItem(item);
-            });
-            state.sortBound = true;
-        }
     },
 
     scheduleDecorate() {
@@ -199,14 +207,14 @@ export const PresetGroups = {
         if (state.button?.isConnected) return;
         const button = document.createElement('span');
         button.className = 'menu_button stmd-pm-new-group';
-        button.textContent = '＋ 分组';
+        button.textContent = '＋ 建组';
         button.title = '新建预设分组';
         button.setAttribute('role', 'button');
         button.tabIndex = 0;
         button.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            this.createGroup();
+            this.startSelection();
         });
         header.append(button);
         state.button = button;
@@ -218,34 +226,68 @@ export const PresetGroups = {
         const presetName = currentPresetName();
         if (state.presetName === presetName) return;
         state.presetName = presetName;
-        const store = getDisplaySettings().presetGroupsStore;
-        const value = store[presetName];
+        const value = getDisplaySettings().presetGroupsStore[presetName];
         state.groups = Array.isArray(value?.groups) ? value.groups : [];
         state.map = value?.map && typeof value.map === 'object' ? value.map : {};
+        state.legacyStartIds = {};
+        state.migrated = false;
         state.groups.forEach((group, index) => {
             group.id ||= `g${index}`;
             group.color ||= PALETTE[index % PALETTE.length];
             group.enabled = group.enabled !== false;
             group.collapsed = Boolean(group.collapsed);
+            if (group.startId) state.legacyStartIds[group.id] = group.startId;
+            delete group.startId;
         });
+    },
+
+    migrateLegacy() {
+        const state = this._state;
+        if (!state || state.migrated) return;
+        const list = document.getElementById(LIST_ID);
+        if (!list) return;
+        state.migrated = true;
+        const items = directPromptItems(list);
+        const hasMap = Object.keys(state.map).length > 0;
+        let changed = false;
+
+        // 上一版是「组头起点」：把起点到下一个起点/末尾转成成员 map
+        if (!hasMap && Object.keys(state.legacyStartIds).length) {
+            const starts = Object.entries(state.legacyStartIds)
+                .map(([groupId, startId]) => ({ groupId, index: items.findIndex((item) => item.dataset.pmIdentifier === startId) }))
+                .filter((entry) => entry.index >= 0)
+                .sort((a, b) => a.index - b.index);
+            for (let i = 0; i < starts.length; i += 1) {
+                const from = starts[i].index;
+                const to = i + 1 < starts.length ? starts[i + 1].index - 1 : items.length - 1;
+                for (const item of items.slice(from, to + 1)) {
+                    const id = item.dataset.pmIdentifier;
+                    if (id) state.map[id] = starts[i].groupId;
+                }
+            }
+            changed = true;
+        }
+
+        const before = state.groups.length;
+        state.groups = state.groups.filter((group) => Object.values(state.map).includes(group.id));
+        if (state.groups.length !== before) changed = true;
+        state.legacyStartIds = {};
+        if (changed) {
+            state.dirty = true;
+            this.persist();
+        }
     },
 
     persist() {
         const state = this._state;
         if (!state || !state.presetName) return;
-        const store = getDisplaySettings().presetGroupsStore;
-        store[state.presetName] = { groups: state.groups, map: state.map };
+        getDisplaySettings().presetGroupsStore[state.presetName] = { groups: state.groups, map: state.map };
         saveSettings();
+        state.dirty = false;
     },
 
     groupById(groupId) {
         return this._state?.groups.find((group) => group.id === groupId) || null;
-    },
-
-    membersOf(groupId) {
-        const state = this._state;
-        if (!state) return [];
-        return Object.entries(state.map).filter(([, value]) => value === groupId).map(([id]) => id);
     },
 
     decorate() {
@@ -257,228 +299,301 @@ export const PresetGroups = {
         this.loadPresetState();
         this.installGate();
         this.ensureButton();
+        this.migrateLegacy();
 
-        state.suppressUntil = Date.now() + 120;
+        state.suppressUntil = Date.now() + 140;
         list.querySelectorAll(`.${HEAD_CLASS}`).forEach((head) => head.remove());
+        document.querySelectorAll('.stmd-pm-row-group').forEach((dot) => dot.remove());
         list.querySelectorAll('.completion_prompt_manager_prompt').forEach((row) => {
             row.classList.remove(HIDDEN_CLASS, DISABLED_CLASS, 'stmd-pm-member');
             row.style.removeProperty('--stmd-pm-group-color');
         });
 
-        const items = [...list.querySelectorAll(':scope > li.completion_prompt_manager_prompt')];
-        this.ensureRowGroups(items);
-        for (const group of state.groups) {
-            const members = items.filter((item) => state.map[item.dataset.pmIdentifier] === group.id);
-            const head = this.buildHeader(group, members);
-            if (members.length) members[0].before(head);
-            else list.append(head);
+        const items = directPromptItems(list);
+        const ordered = state.groups
+            .map((group) => ({
+                group,
+                members: items.filter((item) => state.map[item.dataset.pmIdentifier] === group.id),
+            }))
+            .filter(({ members }) => members.length > 0)
+            .map((entry) => ({ ...entry, firstIndex: items.indexOf(entry.members[0]) }))
+            .sort((a, b) => a.firstIndex - b.firstIndex);
 
-            const disabled = group.enabled === false;
+        const nextGroups = ordered.map((entry) => entry.group);
+        const idsBefore = state.groups.map((group) => group.id).join('|');
+        const idsAfter = nextGroups.map((group) => group.id).join('|');
+        if (idsBefore !== idsAfter) {
+            state.groups = nextGroups;
+            state.dirty = true;
+        }
+
+        for (const { group, members } of ordered) {
+            const head = this.buildHeader(group);
+            members[0].before(head);
+            this.updateHeader(head, group, members);
             for (const member of members) {
                 member.classList.add('stmd-pm-member');
                 member.style.setProperty('--stmd-pm-group-color', group.color);
                 if (group.collapsed) member.classList.add(HIDDEN_CLASS);
-                if (disabled) member.classList.add(DISABLED_CLASS);
+                if (group.enabled === false) member.classList.add(DISABLED_CLASS);
             }
         }
-    },
 
-    ensureRowGroups(items) {
-        const state = this._state;
-        if (!state) return;
-        for (const item of items) {
-            const name = item.querySelector('.completion_prompt_manager_prompt_name');
-            if (!name) continue;
-            let dot = name.querySelector(':scope > .stmd-pm-row-group');
-            if (!dot) {
-                dot = document.createElement('span');
-                dot.className = 'stmd-pm-row-group';
-                dot.title = '设置分组';
-                name.prepend(dot);
-                dot.addEventListener('click', (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    this.openRowMenu(dot, item.dataset.pmIdentifier);
-                });
-            }
-            const group = this.groupById(state.map[item.dataset.pmIdentifier]);
-            dot.classList.toggle('has', Boolean(group));
-            dot.style.setProperty('--stmd-pm-group-color', group?.color || 'transparent');
-            dot.title = group ? `分组：${group.name}` : '设置分组';
+        for (const [promptId, groupId] of Object.entries(state.map)) {
+            if (!nextGroups.some((group) => group.id === groupId)) delete state.map[promptId];
         }
+
+        this.applyRangeClasses();
+        this.ensurePickBanner();
+        if (state.dirty) this.persist();
     },
 
-    openRowMenu(anchor, promptId) {
-        const state = this._state;
-        if (!state) return;
-        this.closeRowMenu();
-        const menu = document.createElement('div');
-        menu.className = 'stmd-pm-group-menu';
-        menu.classList.toggle('stmd-wi-light', (() => {
-            try {
-                const parts = getComputedStyle(document.body).color.match(/\d+(?:\.\d+)?/g);
-                if (!parts || parts.length < 3) return false;
-                const [r, g, b] = parts.slice(0, 3).map(Number);
-                return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 140;
-            } catch { return false; }
-        })());
-        const current = state.map[promptId] || '';
-        menu.innerHTML = `
-            <div class="stmd-wi-menu-title">这条放进哪个分组</div>
-            <button type="button" class="stmd-pm-group-option ${current ? '' : 'on'}" data-gid="">
-                <span class="stmd-pm-group-dot" style="background:transparent"></span>未分组
-            </button>
-            ${state.groups.map((group) => `
-                <button type="button" class="stmd-pm-group-option ${current === group.id ? 'on' : ''}" data-gid="${group.id}">
-                    <span class="stmd-pm-group-dot" style="background:${group.color}"></span>${escapeHtml(group.name)}
-                </button>`).join('')}
-            <button type="button" class="stmd-pm-group-option" data-new-group="1">
-                <span class="stmd-pm-group-new-plus">＋</span>新建分组…
-            </button>`;
-        menu.addEventListener('click', (event) => {
-            const option = event.target.closest('[data-gid]');
-            if (option) {
-                event.preventDefault();
-                this.assignPrompt(promptId, option.dataset.gid);
-                this.closeRowMenu();
-                return;
-            }
-            if (event.target.closest('[data-new-group]')) {
-                event.preventDefault();
-                this.closeRowMenu();
-                const name = prompt('分组名', `分组 ${state.groups.length + 1}`);
-                if (!name || !name.trim()) return;
-                const id = this.createGroupWithName(name.trim());
-                if (id) this.assignPrompt(promptId, id);
-            }
-        });
-        state.container.append(menu);
-        state.rowMenu = menu;
-        this.positionAt(menu, anchor);
-    },
-
-    closeRowMenu() {
-        const state = this._state;
-        if (!state?.rowMenu) return;
-        state.rowMenu.remove();
-        state.rowMenu = null;
-    },
-
-    assignPrompt(promptId, groupId) {
-        const state = this._state;
-        if (!state) return;
-        if (groupId) state.map[promptId] = groupId;
-        else delete state.map[promptId];
-        this.persist();
-        this.decorate();
-    },
-
-    positionAt(panel, anchor) {
-        const rect = anchor?.getBoundingClientRect?.();
-        if (!rect) return;
-        const width = panel.offsetWidth || 220;
-        const height = panel.offsetHeight || 0;
-        let left = Math.min(rect.left, window.innerWidth - width - 8);
-        if (left < 8) left = 8;
-        let top = rect.bottom + 6;
-        if (height && top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
-        panel.style.left = `${Math.round(left)}px`;
-        panel.style.top = `${Math.round(top)}px`;
-        const now = panel.getBoundingClientRect();
-        const dx = now.left - left;
-        const dy = now.top - top;
-        if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) {
-            panel.style.left = `${Math.round(left - dx)}px`;
-            panel.style.top = `${Math.round(top - dy)}px`;
-        }
-    },
-
-    createGroupWithName(name) {
-        const state = this._state;
-        if (!state) return null;
-        const id = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
-        state.groups.push({
-            id,
-            name,
-            color: PALETTE[state.groups.length % PALETTE.length],
-            enabled: true,
-            collapsed: false,
-        });
-        this.persist();
-        this.decorate();
-        return id;
-    },
-
-    buildHeader(group, members) {
+    buildHeader(group) {
         const li = document.createElement('li');
         li.className = `${HEAD_CLASS} ${group.collapsed ? 'collapsed' : ''} ${group.enabled === false ? 'off' : ''}`;
         li.dataset.stmdGroup = group.id;
-        const counts = promptManager?.tokenHandler?.getCounts?.() || {};
-        const tokens = members.reduce((sum, member) => sum + Number(counts[member.dataset.pmIdentifier] || 0), 0);
         li.innerHTML = `
             <span class="stmd-pm-group-chevron" data-pm-group-action="collapse" title="折叠分组">▾</span>
             <span class="stmd-pm-group-dot" style="background:${group.color}"></span>
             <span class="stmd-pm-group-name" data-pm-group-action="rename" title="点击改名">${escapeHtml(group.name)}</span>
-            <span class="stmd-pm-group-count">${members.length} 条</span>
-            <span class="stmd-pm-group-tokens">${tokens ? Math.round(tokens / 1000 * 10) / 10 + 'k' : ''}</span>
+            <span class="stmd-pm-group-count">0 条</span>
             <span class="stmd-pm-group-actions">
-                <span class="stmd-pm-group-power" data-pm-group-action="power" title="${group.enabled === false ? '开启组（参与生成）' : '关闭组（不参与生成，不动每条开关）'}">${group.enabled === false ? '○' : '◉'}</span>
+                <span class="stmd-pm-group-power" data-pm-group-action="power" title="组开关">◉</span>
                 <span class="stmd-pm-group-del" data-pm-group-action="delete" title="删除分组">×</span>
             </span>`;
         return li;
     },
 
-    /**
-     * 只处理被拖的那一条：看它落点前面最近的组头，归入该组；找不到就移出分组。
-     * 不按「header 之后的所有行」重算，避免把没动过的条目吸进组里。
-     */
-    assignDroppedItem(item) {
-        const state = this._state;
-        if (!state) return;
-        const id = item?.dataset?.pmIdentifier;
-        if (!id) return;
-
-        let groupId = null;
-        for (let node = item.previousElementSibling; node; node = node.previousElementSibling) {
-            if (node.classList?.contains(HEAD_CLASS)) {
-                groupId = node.dataset.stmdGroup || null;
-                break;
-            }
-            if (node.classList?.contains('completion_prompt_manager_list_head')) break;
+    updateHeader(head, group, members) {
+        head.classList.toggle('collapsed', group.collapsed);
+        head.classList.toggle('off', group.enabled === false);
+        const count = head.querySelector('.stmd-pm-group-count');
+        if (count) count.textContent = `${members.length} 条`;
+        const power = head.querySelector('.stmd-pm-group-power');
+        if (power) {
+            power.textContent = group.enabled === false ? '○' : '◉';
+            power.title = group.enabled === false ? '开启组（参与生成）' : '关闭组（不参与生成，不动每条开关）';
         }
-
-        if (groupId) state.map[id] = groupId;
-        else delete state.map[id];
-        this.persist();
-        this.scheduleDecorate();
+        const name = head.querySelector('.stmd-pm-group-name');
+        if (name) name.textContent = group.name;
     },
 
-    createGroup() {
+    // ── 起止范围选择 ────────────────────────────────────────
+
+    startSelection() {
         const state = this._state;
         if (!state) return;
-        const name = prompt('分组名', `分组 ${state.groups.length + 1}`);
-        if (!name || !name.trim()) return;
+        const list = document.getElementById(LIST_ID);
+        if (!list || !directPromptItems(list).length) {
+            toast('没有可选的提示词');
+            return;
+        }
+        this.cancelSelection();
+        state.selection = { active: true, startId: null, endId: null, hoverId: null };
+        state.container.classList.add(PICK_CLASS);
+        this.ensurePickBanner();
+
+        state.onPickClick = (event) => {
+            if (!state.selection?.active) return;
+            if (event.target.closest(`.${PICK_BANNER_CLASS}`)) return;
+            const item = event.target.closest('li.completion_prompt_manager_prompt');
+            if (!item) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.handleSelectionClick(item);
+        };
+        state.onPickMove = (event) => {
+            if (!state.selection?.active || !state.selection.startId || state.selection.endId) return;
+            const item = event.target.closest?.('li.completion_prompt_manager_prompt');
+            if (!item) return;
+            const id = item.dataset.pmIdentifier;
+            if (state.selection.hoverId === id) return;
+            state.selection.hoverId = id;
+            this.applyRangeClasses();
+            this.ensurePickBanner();
+        };
+        state.onPickKey = (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                this.cancelSelection();
+            }
+        };
+        document.addEventListener('click', state.onPickClick, true);
+        document.addEventListener('pointermove', state.onPickMove, true);
+        document.addEventListener('keydown', state.onPickKey, true);
+    },
+
+    handleSelectionClick(item) {
+        const state = this._state;
+        if (!state?.selection) return;
+        const id = item.dataset.pmIdentifier;
+        if (!id) return;
+        const selection = state.selection;
+
+        if (!selection.startId) {
+            selection.startId = id;
+            selection.hoverId = id;
+            this.applyRangeClasses();
+            this.ensurePickBanner();
+            toast('请选择分组的结束条目');
+            return;
+        }
+
+        if (selection.startId === id && !selection.endId) {
+            selection.startId = null;
+            selection.hoverId = null;
+            this.applyRangeClasses();
+            this.ensurePickBanner();
+            toast('已取消起点，请重新选择起始条目');
+            return;
+        }
+
+        selection.endId = id;
+        this.applyRangeClasses();
+        this.finishRange();
+    },
+
+    finishRange() {
+        const state = this._state;
+        if (!state?.selection?.startId || !state.selection.endId) return;
+        const list = document.getElementById(LIST_ID);
+        const items = directPromptItems(list);
+        const rangeIds = promptIdsBetween(items, state.selection.startId, state.selection.endId);
+        if (!rangeIds.length) {
+            toast('没有选中可分组的条目');
+            this.cancelSelection();
+            return;
+        }
+
+        const name = prompt('分组名称', '');
+        if (name === null) {
+            state.selection.endId = null;
+            state.selection.hoverId = state.selection.startId;
+            this.applyRangeClasses();
+            this.ensurePickBanner();
+            return;
+        }
+        const trimmed = name.trim();
+        if (!trimmed) {
+            toast('分组名称不能为空');
+            state.selection.endId = null;
+            state.selection.hoverId = state.selection.startId;
+            this.applyRangeClasses();
+            this.ensurePickBanner();
+            return;
+        }
+
         const id = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
         state.groups.push({
             id,
-            name: name.trim(),
+            name: trimmed,
             color: PALETTE[state.groups.length % PALETTE.length],
             enabled: true,
-            collapsed: false,
+            collapsed: true,
         });
+        for (const promptId of rangeIds) state.map[promptId] = id;
+
+        this.cancelSelection();
         this.persist();
         this.decorate();
-        const head = document.querySelector(`.${HEAD_CLASS}[data-stmd-group="${id}"]`);
+        const head = list.querySelector(`.${HEAD_CLASS}[data-stmd-group="${id}"]`);
         head?.scrollIntoView({ block: 'nearest' });
+        toast(`已建组：${trimmed}（${rangeIds.length} 条，已折叠）`);
     },
+
+    cancelSelection() {
+        const state = this._state;
+        if (!state) return;
+        if (state.onPickClick) document.removeEventListener('click', state.onPickClick, true);
+        if (state.onPickMove) document.removeEventListener('pointermove', state.onPickMove, true);
+        if (state.onPickKey) document.removeEventListener('keydown', state.onPickKey, true);
+        state.onPickClick = null;
+        state.onPickMove = null;
+        state.onPickKey = null;
+        state.selection = null;
+        state.container?.classList.remove(PICK_CLASS);
+        document.querySelectorAll(`.${PICK_BANNER_CLASS}`).forEach((banner) => banner.remove());
+        this.clearRangeClasses();
+    },
+
+    ensurePickBanner() {
+        const state = this._state;
+        if (!state) return;
+        if (!state.selection?.active) {
+            document.querySelectorAll(`.${PICK_BANNER_CLASS}`).forEach((banner) => banner.remove());
+            return;
+        }
+        const list = document.getElementById(LIST_ID);
+        const parent = list?.parentElement;
+        if (!parent || !list) return;
+
+        let banner = parent.querySelector(`:scope > .${PICK_BANNER_CLASS}`);
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.className = PICK_BANNER_CLASS;
+            banner.innerHTML = `<span class="stmd-pm-pick-text"></span><button type="button" class="menu_button" data-pick-cancel="1">取消</button>`;
+            banner.addEventListener('click', (event) => {
+                if (event.target.closest('[data-pick-cancel]')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.cancelSelection();
+                }
+            });
+            parent.insertBefore(banner, list);
+        }
+
+        const text = banner.querySelector('.stmd-pm-pick-text');
+        const selection = state.selection;
+        if (text) {
+            if (!selection.startId) text.textContent = '点一条提示词作为分组起点';
+            else {
+                const listItems = directPromptItems(list);
+                const startItem = listItems.find((item) => item.dataset.pmIdentifier === selection.startId);
+                const rawName = startItem?.querySelector('.completion_prompt_manager_prompt_name')?.innerText || '';
+                const name = rawName.replace(/^[^\p{L}\p{N}]+/u, '').trim() || '起点';
+                text.textContent = `起点「${name}」：点结束条目；再点起点可取消`;
+            }
+        }
+        state.pickBanner = banner;
+    },
+
+    applyRangeClasses() {
+        const state = this._state;
+        this.clearRangeClasses();
+        if (!state?.selection?.active) return;
+        const list = document.getElementById(LIST_ID);
+        if (!list) return;
+        const items = directPromptItems(list);
+        const selection = state.selection;
+        const rangeEnd = selection.endId || selection.hoverId;
+        const rangeIds = selection.startId && rangeEnd
+            ? new Set(promptIdsBetween(items, selection.startId, rangeEnd))
+            : new Set();
+
+        for (const item of items) {
+            item.classList.add(RANGE_SELECTABLE);
+            const id = item.dataset.pmIdentifier;
+            if (id === selection.startId) item.classList.add(RANGE_START);
+            if (id === rangeEnd && selection.startId) item.classList.add(RANGE_END);
+            if (rangeIds.has(id)) item.classList.add(RANGE_INSIDE);
+        }
+    },
+
+    clearRangeClasses() {
+        document.querySelectorAll('.completion_prompt_manager_prompt').forEach((item) => {
+            item.classList.remove(RANGE_START, RANGE_END, RANGE_INSIDE, RANGE_SELECTABLE);
+        });
+    },
+
+    // ── 组头操作 ──────────────────────────────────────────
 
     deleteGroup(group) {
         const state = this._state;
         if (!state || !group) return;
-        if (!confirm(`删除分组「${group.name}」？组内条目会回到未分组，不会删除提示词。`)) return;
+        if (!confirm(`删除分组「${group.name}」？组内条目会回到未分组，不会删提示词。`)) return;
         state.groups = state.groups.filter((item) => item.id !== group.id);
-        for (const [id, value] of Object.entries(state.map)) {
-            if (value === group.id) delete state.map[id];
+        for (const [promptId, groupId] of Object.entries(state.map)) {
+            if (groupId === group.id) delete state.map[promptId];
         }
         this.persist();
         this.decorate();
@@ -515,7 +630,6 @@ export const PresetGroups = {
         if (!group) return;
 
         if (!action) {
-            // 点组名以外的空白：折叠
             if (event.target.closest('.stmd-pm-group-actions')) return;
             this.toggleCollapse(group);
             return;
@@ -532,6 +646,26 @@ export const PresetGroups = {
         }
     },
 
+    /** 拖拽落点：只处理被拖的那一条，看它前面最近的组头 */
+    assignDroppedItem(item) {
+        const state = this._state;
+        if (!state || !item) return;
+        const id = item.dataset?.pmIdentifier;
+        if (!id) return;
+        let groupId = null;
+        for (let node = item.previousElementSibling; node; node = node.previousElementSibling) {
+            if (node.classList?.contains(HEAD_CLASS)) {
+                groupId = node.dataset.stmdGroup || null;
+                break;
+            }
+            if (node.classList?.contains('completion_prompt_manager_list_head')) break;
+        }
+        if (groupId) state.map[id] = groupId;
+        else delete state.map[id];
+        this.persist();
+        this.scheduleDecorate();
+    },
+
     // ── 组开关：只过滤生成，不改 prompt_order ───────────────
 
     disabledPromptIds() {
@@ -542,7 +676,7 @@ export const PresetGroups = {
         return new Set(
             Object.entries(state.map)
                 .filter(([, groupId]) => disabledGroups.has(groupId))
-                .map(([id]) => id),
+                .map(([promptId]) => promptId),
         );
     },
 
@@ -591,25 +725,26 @@ export const PresetGroups = {
 
     unmount({ keepGate = false } = {}) {
         const state = this._state;
+        if (!state) {
+            document.querySelectorAll(`.${PICK_BANNER_CLASS}`).forEach((banner) => banner.remove());
+            return;
+        }
+        this.cancelSelection();
         this._state = null;
         if (this._waitObserver) {
             try { this._waitObserver.disconnect(); } catch { /* ignore */ }
             this._waitObserver = null;
         }
-        if (!state) return;
 
-        state.rowMenu?.remove();
-        document.removeEventListener('pointerdown', state.onDoc, true);
         state.containerObserver?.disconnect();
         state.listObserver?.disconnect();
         clearTimeout(state.decorateTimer);
-        if (globalThis.jQuery && state.list) {
-            try { globalThis.jQuery(state.list).off('sortupdate.stmdPresetGroups'); } catch { /* ignore */ }
-        }
         state.button?.remove();
         document.querySelectorAll(`.${HEAD_CLASS}`).forEach((head) => head.remove());
+        document.querySelectorAll('.stmd-pm-row-group').forEach((dot) => dot.remove());
         document.querySelectorAll('.completion_prompt_manager_prompt').forEach((row) => {
-            row.classList.remove(HIDDEN_CLASS, DISABLED_CLASS);
+            row.classList.remove(HIDDEN_CLASS, DISABLED_CLASS, 'stmd-pm-member');
+            row.style.removeProperty('--stmd-pm-group-color');
         });
         if (!keepGate) this.removeGate();
 
@@ -617,14 +752,11 @@ export const PresetGroups = {
     },
 };
 
-// 事件委托：列表是动态重建的，绑在 document 上最稳
+// 组头事件委托
 document.addEventListener('click', (event) => {
     if (!globalThis.__stmdPresetGroups?.isEnabled()) return;
     if (!event.target.closest(`.${HEAD_CLASS}`)) return;
     globalThis.__stmdPresetGroups.onClick(event);
 });
-
-
-
 
 
