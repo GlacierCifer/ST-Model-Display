@@ -62,12 +62,22 @@ ${actions}
     const applied = patches.filter((item) => item.status === 'applied').length;
     const children = typeof module.foldChildren === 'function' ? module.foldChildren(feature.id) : [];
     const totalItems = patches.length + children.length;
+    const enabledChildren = children.filter((child) => {
+        try {
+            return typeof child.isEnabled === 'function'
+                ? Boolean(child.isEnabled())
+                : Boolean(module.getSettings?.()[child.id]?.enabled);
+        } catch {
+            return false;
+        }
+    }).length;
+    const enabledItems = applied + enabledChildren;
     const childRows = children.length
         ? `<div class="stmd-beta-line stmd-fold-divider">其余后端优化</div>${children.map((child) => module.featureRowHtml(child)).join('')}`
         : '';
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">
-                                <summary>逐项开关（共 ${totalItems} 项：补丁 ${applied}/${patches.length} 已启用${children.length ? ` + ${children.length} 项设置` : ''}）</summary>
+                                <summary>逐项开关（${enabledItems}/${totalItems} 已启用）</summary>
                                 ${rows}
                                 ${childRows}
                             </details>`;
