@@ -17,6 +17,7 @@ import { BootModule } from './modules/Boot.js';
 import { PerfLog } from './modules/PerfLog.js';
 import { ResumeGen } from './modules/ResumeGen.js';
 import { SaveGzip } from './modules/SaveGzip.js';
+import { SettingsCache } from './modules/SettingsCache.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -153,6 +154,8 @@ function runIncidentInits() {
     runModule('卡顿日志', () => PerfLog.init());
     runModule('后台生成恢复', () => ResumeGen.init());
     runModule('保存压缩', () => SaveGzip.init());
+    // 必须在 SaveGzip 之后装：套成最外层，被去重跳过的保存根本不会进压缩那一层
+    runModule('设置复用', () => SettingsCache.init());
     runModule('苹果渲染器', () => RendererModule.init());
     runModule('打码模式', () => PrivacyMaskModule.init());
     runModule('模型显示', () => ModelDisplayModule.init());

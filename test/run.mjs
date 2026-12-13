@@ -13,6 +13,7 @@ import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '.
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
+import { reuseFetch } from '../modules/SettingsCache.js';
 
 let passed = 0;
 const queue = [];
@@ -600,6 +601,114 @@ test('停止通知：不清 pending（清掉看门狗就查不到服务端状态
         fetch: async () => ({ ok: true, status: 200 }),
     }, () => ResumeGen.stopServer());
     assert.deepEqual(JSON.parse(storage.getItem('stmd.gen.pending')), { id: 'g-3', startedAt: 1 });
+});
+
+console.log('SettingsCache.js');
+
+const jsonOut = (value) => new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+});
+
+test('设置复用：同样的 settings/get 只出网一次，第二次拿到完整内容', async () => {
+    let calls = 0;
+    const fetch = reuseFetch(async () => {
+        calls += 1;
+        return jsonOut({ settings: { a: 1 }, world_names: ['x'], quickReplyPresets: [{ n: 'q' }] });
+    });
+    const first = await (await fetch('/api/settings/get', { method: 'POST', body: '{}' })).json();
+    const second = await (await fetch('/api/settings/get', { method: 'POST', body: '{}' })).json();
+    assert.equal(calls, 1);
+    assert.deepEqual(second, first);
+    // 不能裁剪字段：历史教训是返回只含一个字段的假响应，所有调用方都中招
+    assert.deepEqual(second.world_names, ['x']);
+    assert.deepEqual(second.quickReplyPresets, [{ n: 'q' }]);
+});
+
+test('设置复用：同时发起的第二个调用等第一次的结果，不重复出网', async () => {
+    let calls = 0;
+    const fetch = reuseFetch(async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return jsonOut({ ok: true, v: 7 });
+    });
+    const [a, b] = await Promise.all([
+        fetch('/api/settings/get', { method: 'POST', body: '{}' }),
+        fetch('/api/settings/get', { method: 'POST', body: '{}' }),
+    ]);
+    assert.equal(calls, 1);
+    assert.deepEqual(await a.json(), { ok: true, v: 7 });
+    assert.deepEqual(await b.json(), { ok: true, v: 7 });
+});
+
+test('设置复用：body 不同就不复用', async () => {
+    let calls = 0;
+    const fetch = reuseFetch(async () => { calls += 1; return jsonOut({ n: calls }); });
+    await fetch('/api/settings/get', { method: 'POST', body: '{"a":1}' });
+    await fetch('/api/settings/get', { method: 'POST', body: '{"a":2}' });
+    assert.equal(calls, 2);
+});
+
+test('设置复用：别的请求一律原样透传', async () => {
+    const seen = [];
+    const fetch = reuseFetch(async (url, init) => { seen.push([url, init.body]); return new Response('x'); });
+    await fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{"p":1}' });
+    await fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{"p":1}' });
+    await fetch('/api/settings/get');
+    assert.equal(seen.length, 3, 'GET 不是 POST：不能被缓存吞掉');
+});
+
+test('设置复用：非 2xx 不缓存，下一次照常出网', async () => {
+    let calls = 0;
+    const fetch = reuseFetch(async () => { calls += 1; return new Response('nope', { status: 500 }); });
+    const first = await fetch('/api/settings/get', { method: 'POST', body: '{}' });
+    assert.equal(first.status, 500);
+    await fetch('/api/settings/get', { method: 'POST', body: '{}' });
+    assert.equal(calls, 2);
+});
+
+test('保存去重：内容一字不差的第二次保存不出网，且返回成功', async () => {
+    let saves = 0;
+    const fetch = reuseFetch(async () => { saves += 1; return jsonOut({ ok: true }); });
+    await fetch('/api/settings/save', { method: 'POST', body: '{"a":1}' });
+    const skipped = await fetch('/api/settings/save', { method: 'POST', body: '{"a":1}' });
+    assert.equal(saves, 1);
+    assert.equal(skipped.ok, true);
+    await fetch('/api/settings/save', { method: 'POST', body: '{"a":2}' });
+    assert.equal(saves, 2);
+});
+
+test('保存去重：上次保存失败不记账，重试必须真的出网', async () => {
+    let saves = 0;
+    const fetch = reuseFetch(async () => {
+        saves += 1;
+        return saves === 1 ? new Response('boom', { status: 500 }) : jsonOut({ ok: true });
+    });
+    await fetch('/api/settings/save', { method: 'POST', body: '{"a":1}' });
+    const retried = await fetch('/api/settings/save', { method: 'POST', body: '{"a":1}' });
+    assert.equal(saves, 2);
+    assert.equal(retried.ok, true);
+});
+
+test('保存去重：保存成功后拉取缓存立即失效（不读过期的设置）', async () => {
+    let gets = 0;
+    let saves = 0;
+    const fetch = reuseFetch(async (url) => {
+        if (url.includes('/api/settings/get')) {
+            gets += 1;
+            return jsonOut({ v: gets });
+        }
+        saves += 1;
+        return jsonOut({ ok: true });
+    });
+    await (await fetch('/api/settings/get', { method: 'POST', body: '{}' })).json();
+    await (await fetch('/api/settings/get', { method: 'POST', body: '{}' })).json();
+    assert.equal(gets, 1);
+    await fetch('/api/settings/save', { method: 'POST', body: '{"b":1}' });
+    const after = await (await fetch('/api/settings/get', { method: 'POST', body: '{}' })).json();
+    assert.equal(gets, 2);
+    assert.deepEqual(after, { v: 2 });
+    assert.equal(saves, 1);
 });
 
 for (const item of queue) {
