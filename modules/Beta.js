@@ -126,8 +126,7 @@ export const BetaModule = {
                             <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">运行环境：检测中…</div>
                             <div class="stmd-beta-pinned">
 ${pinnedRows}
-                                <!-- 只在「已经装了后端」时才显示：没有后端的人看不到安装指引，
-                                     免得还没调好就被手快的用户照着装。 -->
+                                <!-- 没装后端的人看到安装指引（默认收起，点开才展开）；已经装好的隐藏。 -->
                                 <details class="stmd-beta-guide" id="stmd_beta_guide" style="display: none;">
                                     <summary class="stmd-beta-guide-title">怎么装后端（只做一次）</summary>
                                     ${this.guideHtml()}
@@ -269,23 +268,18 @@ ${rows}
         if (banner) banner.style.display = installed ? 'none' : '';
     },
 
-    /** 有任意一条能力可用 = 这台机器已经装过后端 → 才显示安装指引。 */
+    /** 后端在不在决定安装指引的显隐：没装 -> 显示教程；装好 -> 收起。 */
     updateGuide() {
         const guide = document.getElementById('stmd_beta_guide');
         const group = document.querySelector('.stmd-group[data-group="beta"]');
-        const anyReady = BETA_FEATURES.some((f) => this.stateOf(f.id).state === 'ready');
         const backendUp = Backend.mode() === 'installed' && Boolean(Backend.version());
         // 只按「后端到底在不在」决定整块要不要压暗：探测还没回来时不压暗；
         // 全部探测完、一个可用的都没有，才说明没有后端 → 灰显。
         const settled = BETA_FEATURES.every((f) => this.stateOf(f.id).state !== 'checking');
         if (group) group.classList.toggle('stmd-group-offline', settled && !backendUp);
         if (!guide) return;
-        guide.style.display = backendUp ? '' : 'none';
-        // 已经装好后端：默认收起教程，别占着功能列表的位置；想看再点开。
-        if (backendUp && guide.dataset.autoCollapsed !== '1') {
-            guide.open = false;
-            guide.dataset.autoCollapsed = '1';
-        }
+        // 没装后端的人看到安装指引；已经装好的收起来，别占着功能列表的位置。
+        guide.style.display = backendUp ? 'none' : '';
     },
 
     // ── 内部页签 ──────────────────────────────────────────
