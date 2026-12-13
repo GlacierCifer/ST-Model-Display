@@ -4,16 +4,16 @@ export const INSTALL_COMMAND_MASKED = true;
 
 /** 安装指令（不可编辑，只能整段复制）。 */
 export const INSTALL_COMMAND = [
-    'git clone https://github.com/GlacierCifer/stmd-server.git',
-    'cd stmd-server',
-    'sudo bash install.sh',
+    'sudo git clone https://github.com/GlacierCifer/stmd-server.git /opt/stmd-server',
+    'sudo bash /opt/stmd-server/install.sh',
 ].join('\n');
 
 export const INSTALL_GUIDE = [
     {
-        title: '① 电脑（跑酒馆的那台机器）',
+        title: '① 跑酒馆的 Linux 机器',
         lines: [
-            'Windows 用 PowerShell，macOS / Linux 用 Terminal，直接在本机执行：',
+            '本机 Windows / macOS 装不了：后端要 systemd 常驻服务，得在跑酒馆的那台 Linux 上装。',
+            '先 cd 进酒馆目录（能看到 server.js 的那层），再粘贴下面的命令。酒馆版本不限。',
         ],
     },
     {
@@ -22,13 +22,13 @@ export const INSTALL_GUIDE = [
             '装 Termux（F-Droid 版），打开后先连到你的服务器：',
             'pkg install openssh',
             'ssh root@你的服务器地址',
-            '连上后再执行下面的命令。手机本身不建议直接跑后端（要 systemd 常驻服务）。',
+            '连上后先 cd 进酒馆目录，再执行下面的命令。手机本身不建议直接跑后端（要 systemd 常驻服务）。',
         ],
     },
     {
         title: '③ 云酒馆',
         lines: [
-            '在云服务商控制台打开「网页终端 / VNC / SSH」，登录到跑酒馆的实例，再执行下面的命令。',
+            '在云服务商控制台打开「网页终端 / VNC / SSH」，登录到跑酒馆的实例，先 cd 进酒馆目录，再执行下面的命令。',
         ],
     },
 ];
