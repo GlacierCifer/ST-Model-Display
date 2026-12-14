@@ -3811,3 +3811,239 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-picker-note { font-size: 0.88em; opacity: 0.72; }
 
 .stmd-branch-select { flex: 1 1 8em; min-width: 0; width: auto; }
+
+/* 人设列表：同一棵树只留当前这张卡，其余角色收进头像后的照片堆 */
+#user_avatar_block .avatar-container.stmd-branch-hidden {
+    display: none;
+}
+
+#user_avatar_block .avatar-container.stmd-stack-host {
+    overflow: visible;
+    z-index: 1;
+}
+
+#user_avatar_block .avatar-container.stmd-stack-host .avatar {
+    position: relative;
+    overflow: visible;
+    isolation: isolate;
+}
+
+#user_avatar_block .avatar-container.stmd-stack-host .avatar > img {
+    position: relative;
+    z-index: 3;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+#user_avatar_block .stmd-stack-layer {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-position: center;
+    background-size: cover;
+    border: 3px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 28%, #fff);
+    box-shadow:
+        0 10px 24px rgba(0, 0, 0, 0.16),
+        0 2px 6px rgba(0, 0, 0, 0.10);
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0.96;
+    transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* 背层的薄雾和高光：让叠在后面的照片退后，不抢当前分支的封面 */
+#user_avatar_block .stmd-stack-layer::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), transparent 44%);
+    pointer-events: none;
+}
+
+#user_avatar_block .stmd-stack-layer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.02), rgba(0, 0, 0, 0.14));
+    pointer-events: none;
+}
+
+#user_avatar_block .stmd-stack-layer[data-stmd-stack-index="1"] {
+    z-index: 1;
+    filter: brightness(0.94) saturate(0.96);
+    transform: translate(8px, -6px) rotate(4deg) scale(0.94);
+}
+
+#user_avatar_block .stmd-stack-layer[data-stmd-stack-index="2"] {
+    z-index: 0;
+    filter: brightness(0.87) saturate(0.92);
+    transform: translate(16px, -12px) rotate(8deg) scale(0.88);
+}
+
+#user_avatar_block .avatar-container.stmd-stack-host:hover .stmd-stack-layer[data-stmd-stack-index="1"] {
+    transform: translate(10px, -8px) rotate(5deg) scale(0.95);
+}
+
+#user_avatar_block .avatar-container.stmd-stack-host:hover .stmd-stack-layer[data-stmd-stack-index="2"] {
+    transform: translate(20px, -15px) rotate(10deg) scale(0.89);
+}
+
+#user_avatar_block .stmd-stack-count {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    border-radius: 999px;
+    background: rgba(16, 18, 18, 0.55);
+    -webkit-backdrop-filter: blur(6px) saturate(1.2);
+    backdrop-filter: blur(6px) saturate(1.2);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1;
+    pointer-events: none;
+}
+
+/* 点堆叠头像展开的分支列表 */
+.stmd-branch-tray-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    background: transparent;
+}
+
+.stmd-branch-tray {
+    position: fixed;
+    z-index: 9999;
+    width: max-content;
+    max-width: min(92vw, 360px);
+    padding: 10px 10px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    background-color: rgba(18, 20, 20, 0.86);
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 16%, rgba(18, 20, 20, 0.86));
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    backdrop-filter: blur(18px) saturate(1.2);
+    box-shadow:
+        0 20px 50px -12px rgba(0, 0, 0, 0.45),
+        0 2px 8px rgba(0, 0, 0, 0.15);
+    color: #f5f5f3;
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+    transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.stmd-branch-tray.is-open {
+    opacity: 1;
+    transform: none;
+}
+
+.stmd-branch-tray-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.stmd-branch-tray-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    opacity: 0.6;
+    cursor: pointer;
+    transition: background 0.16s ease, opacity 0.16s ease;
+}
+
+.stmd-branch-tray-close:hover {
+    background: rgba(255, 255, 255, 0.10);
+    opacity: 1;
+}
+
+.stmd-branch-tray-list {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 1px 4px;
+    scrollbar-width: none;
+}
+
+.stmd-branch-tray-list::-webkit-scrollbar {
+    display: none;
+}
+
+.stmd-branch-tray-item {
+    display: flex;
+    flex: 0 0 58px;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 10px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.16s ease;
+}
+
+.stmd-branch-tray-item:hover,
+.stmd-branch-tray-item:focus-visible {
+    background: rgba(255, 255, 255, 0.08);
+    outline: none;
+}
+
+.stmd-branch-tray-item img {
+    width: 42px;
+    height: 42px;
+    border: 2px solid rgba(255, 255, 255, 0.16);
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.stmd-branch-tray-item.is-current img {
+    border-color: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+}
+
+.stmd-branch-tray-name {
+    max-width: 58px;
+    overflow: hidden;
+    color: #f5f5f3;
+    font-size: 10px;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.stmd-branch-tray-note {
+    max-width: 58px;
+    overflow: hidden;
+    opacity: 0.55;
+    font-size: 9px;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #user_avatar_block .stmd-stack-layer,
+    .stmd-branch-tray,
+    #user_avatar_block .avatar-container.stmd-stack-host:hover .stmd-stack-layer[data-stmd-stack-index="1"],
+    #user_avatar_block .avatar-container.stmd-stack-host:hover .stmd-stack-layer[data-stmd-stack-index="2"] {
+        transition: none;
+    }
+}

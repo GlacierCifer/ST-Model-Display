@@ -30,6 +30,9 @@ import {
 
 const SETTINGS_KEY = 'stmd_persona_branch';
 const MARK = 'data-stmd-branch';
+const HIDDEN_CLASS = 'stmd-branch-hidden';
+const STACK_HOST_CLASS = 'stmd-stack-host';
+const STACK_LAYER_CLASS = 'stmd-stack-layer';
 
 function toast(kind, text) {
     try {
@@ -64,6 +67,13 @@ export const PersonaBranchModule = {
     _bound: false,
     _busy: false,
     _onChange: null,
+    _onClick: null,
+    _onStackAvatarClick: null,
+    _stackSig: '',
+    _tray: null,
+    _trayMask: null,
+    _onTrayKey: null,
+    _onTrayResize: null,
 
     defaultSettings() {
         return { enabled: true, avatars: {} };
@@ -368,6 +378,7 @@ export const PersonaBranchModule = {
             if (card.getAttribute('data-avatar-id') !== avatar) continue;
             const target = card.querySelector('.avatar') || card;
             target.click();
+            this.scheduleInject();
             return true;
         }
         return false;
@@ -490,6 +501,7 @@ export const PersonaBranchModule = {
         this._timer = setTimeout(() => {
             this._timer = 0;
             try { this.inject(); } catch (error) { debug('[人设分支] 注入失败:', error); }
+            try { this.decorateList(); } catch (error) { debug('[人设分支] 列表堆叠失败:', error); }
         }, 120);
     },
 
@@ -522,11 +534,275 @@ export const PersonaBranchModule = {
         };
         document.addEventListener('change', this._onChange);
 
+        // 点人设抽屉 / 人设卡时，原生可能只改 class 不重绘；补一次重算。
+        this._onClick = (event) => {
+            const target = event.target;
+            if (!target?.closest?.('#persona-management-button, #user_avatar_block')) return;
+            setTimeout(() => this.scheduleInject(), 250);
+        };
+        document.addEventListener('click', this._onClick);
+
+        // 点堆叠卡的头像：弹开这棵树的头像列表，在列表里点谁就切谁。
+        // 用 capture 抢在酒馆原生「点头像 = 选这张卡」之前，避免根/分支被错误选中。
+        this._onStackAvatarClick = (event) => {
+            const avatar = event.target?.closest?.(
+                '#user_avatar_block .avatar-container.stmd-stack-host .avatar',
+            );
+            if (!avatar) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.openBranchTray(avatar.closest('.avatar-container'));
+        };
+        document.addEventListener('click', this._onStackAvatarClick, true);
+
         // 人设面板会整块重建：盯 body 的子节点变化，重建后补一次注入
         try {
             this._observer = new MutationObserver(() => this.scheduleInject());
             this._observer.observe(document.body, { childList: true, subtree: true });
         } catch { /* 没有 MutationObserver 就只靠打开面板时注入 */ }
+    },
+
+    openBranchTray(card) {
+        if (!this.settings().enabled || !card) return;
+        if (this._tray) {
+            this.closeBranchTray();
+            return;
+        }
+        const current = this.currentAvatar();
+        const group = current ? this.group(current) : [];
+        if (group.length <= 1) return;
+        const personas = this.personas();
+        const descs = this.descriptions();
+        const cards = [...document.querySelectorAll('#user_avatar_block .avatar-container')];
+        const srcMap = new Map(cards.map((item) => [
+            item.getAttribute('data-avatar-id'),
+            this.avatarSrc(item),
+        ]));
+
+        const mask = document.createElement('div');
+        mask.className = 'stmd-branch-tray-mask';
+        mask.setAttribute('aria-hidden', 'true');
+        const tray = document.createElement('div');
+        tray.className = 'stmd-branch-tray';
+        tray.setAttribute('role', 'dialog');
+        tray.setAttribute('aria-label', '切换人设分支');
+
+        const head = document.createElement('div');
+        head.className = 'stmd-branch-tray-head';
+        const title = document.createElement('span');
+        title.textContent = `切换分支 · ${group.length} 个`;
+        const close = document.createElement('div');
+        close.className = 'stmd-branch-tray-close';
+        close.setAttribute('role', 'button');
+        close.tabIndex = 0;
+        close.setAttribute('aria-label', '关闭');
+        close.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+        close.addEventListener('click', (event) => {
+            event.stopPropagation();
+            this.closeBranchTray();
+        });
+        head.append(title, close);
+
+        const list = document.createElement('div');
+        list.className = 'stmd-branch-tray-list';
+        group.forEach((id) => {
+            const item = document.createElement('div');
+            item.className = `stmd-branch-tray-item${id === current ? ' is-current' : ''}`;
+            item.setAttribute('role', 'button');
+            item.tabIndex = 0;
+            item.dataset.avatar = id;
+
+            const img = document.createElement('img');
+            img.src = srcMap.get(id)
+                || `/thumbnail?type=avatar&file=${encodeURIComponent(id)}`;
+            img.alt = '';
+            img.loading = 'lazy';
+            img.draggable = false;
+
+            const name = document.createElement('span');
+            name.className = 'stmd-branch-tray-name';
+            name.textContent = personas[id] || id;
+            const note = document.createElement('span');
+            note.className = 'stmd-branch-tray-note';
+            note.textContent = descs[id]?.title || '';
+            item.append(img, name);
+            if (note.textContent) item.append(note);
+
+            const activate = () => {
+                this.closeBranchTray();
+                if (id !== current) this.switchTo(id);
+            };
+            item.addEventListener('click', (event) => {
+                event.stopPropagation();
+                activate();
+            });
+            item.addEventListener('keydown', (event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                event.stopPropagation();
+                activate();
+            });
+            list.appendChild(item);
+        });
+
+        tray.append(head, list);
+        // 遮罩和托盘上的点击不能再冒到 html，否则酒馆会当成「点了抽屉外面」。
+        for (const el of [mask, tray]) {
+            el.addEventListener('mousedown', (event) => event.stopPropagation());
+            el.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true });
+            el.addEventListener('click', (event) => {
+                event.stopPropagation();
+                if (el === mask) this.closeBranchTray();
+            });
+        }
+        document.body.append(mask, tray);
+        this._tray = tray;
+        this._trayMask = mask;
+
+        // 摆在头像下方；下方放不下就翻到上方，左右夹在视口里。
+        const avatarRect = card.querySelector('.avatar')?.getBoundingClientRect();
+        const trayRect = tray.getBoundingClientRect();
+        if (avatarRect) {
+            const margin = 8;
+            let left = avatarRect.left + avatarRect.width / 2 - trayRect.width / 2;
+            left = Math.max(margin, Math.min(left, window.innerWidth - trayRect.width - margin));
+            let top = avatarRect.bottom + margin;
+            if (top + trayRect.height > window.innerHeight - margin) {
+                top = avatarRect.top - trayRect.height - margin;
+            }
+            top = Math.max(margin, top);
+            tray.style.left = `${left}px`;
+            tray.style.top = `${top}px`;
+        }
+        requestAnimationFrame(() => tray.classList.add('is-open'));
+
+        this._onTrayKey = (event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.closeBranchTray();
+        };
+        this._onTrayResize = () => this.closeBranchTray();
+        document.addEventListener('keydown', this._onTrayKey, true);
+        window.addEventListener('resize', this._onTrayResize);
+    },
+
+    closeBranchTray() {
+        if (this._onTrayKey) document.removeEventListener('keydown', this._onTrayKey, true);
+        if (this._onTrayResize) window.removeEventListener('resize', this._onTrayResize);
+        this._onTrayKey = null;
+        this._onTrayResize = null;
+        this._tray?.remove();
+        this._trayMask?.remove();
+        this._tray = null;
+        this._trayMask = null;
+    },
+
+    avatarSrc(card) {
+        const img = card?.querySelector('.avatar img');
+        return img?.currentSrc || img?.src || '';
+    },
+
+    clearStackDecoration() {
+        this.closeBranchTray();
+        const block = document.querySelector('#user_avatar_block');
+        if (block) {
+            block.querySelectorAll(`.${HIDDEN_CLASS}`)
+                .forEach((el) => el.classList.remove(HIDDEN_CLASS));
+            block.querySelectorAll(`.${STACK_HOST_CLASS}`).forEach((card) => {
+                card.classList.remove(STACK_HOST_CLASS);
+                card.querySelectorAll(`.${STACK_LAYER_CLASS}`)
+                    .forEach((layer) => layer.remove());
+                card.querySelectorAll('.stmd-stack-count').forEach((badge) => badge.remove());
+            });
+        }
+        this._stackSig = '';
+    },
+
+    /**
+     * 人设列表里把同一棵树收成一张卡：
+     * 当前分支/根保留，其余同树卡片隐藏；当前卡头像后面叠 1–2 张照片。
+     * 只加 class / 图层，清掉就恢复原生列表，不动酒馆的数据和点击逻辑。
+     */
+    decorateList() {
+        if (!this.settings().enabled) return;
+        const block = document.querySelector('#user_avatar_block');
+        if (!block) {
+            this._stackSig = '';
+            return;
+        }
+
+        const avatar = this.currentAvatar();
+        const cards = [...block.querySelectorAll('.avatar-container')];
+        const currentCard = cards.find((card) => card.getAttribute('data-avatar-id') === avatar);
+        if (!currentCard || currentCard.offsetParent === null) {
+            // 当前卡不在这一页（或被搜索过滤掉了）：不碰原生列表，避免误藏。
+            this.clearStackDecoration();
+            return;
+        }
+
+        const group = avatar ? this.group(avatar) : [];
+        if (group.length <= 1) {
+            this.clearStackDecoration();
+            return;
+        }
+
+        const hiddenIds = new Set(group.filter((id) => id !== avatar));
+        const layerIds = group.filter((id) => id !== avatar).slice(0, 2);
+        const sig = [
+            avatar,
+            group.join(','),
+            cards.map((card) => card.getAttribute('data-avatar-id')).join(','),
+        ].join('|');
+        const layerCount = currentCard.querySelectorAll(`.${STACK_LAYER_CLASS}`).length;
+        const badgeCount = currentCard.querySelector('.stmd-stack-count')?.textContent;
+        const hiddenOk = cards
+            .filter((card) => hiddenIds.has(card.getAttribute('data-avatar-id')))
+            .every((card) => card.classList.contains(HIDDEN_CLASS));
+        if (this._stackSig === sig
+            && currentCard.classList.contains(STACK_HOST_CLASS)
+            && layerCount === layerIds.length
+            && badgeCount === String(group.length)
+            && hiddenOk) {
+            return;
+        }
+        this._stackSig = sig;
+
+        // 同一棵树只留当前这一张；当前卡永远不隐藏。
+        cards.forEach((card) => {
+            const id = card.getAttribute('data-avatar-id');
+            card.classList.toggle(HIDDEN_CLASS, hiddenIds.has(id));
+        });
+
+        currentCard.classList.add(STACK_HOST_CLASS);
+        const avatarEl = currentCard.querySelector('.avatar');
+        if (!avatarEl) return;
+        avatarEl.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
+
+        const srcMap = new Map(cards.map((card) => [
+            card.getAttribute('data-avatar-id'),
+            this.avatarSrc(card),
+        ]));
+        layerIds.forEach((id, index) => {
+            const src = srcMap.get(id)
+                || `/thumbnail?type=avatar&file=${encodeURIComponent(id)}`;
+            const layer = document.createElement('span');
+            layer.className = STACK_LAYER_CLASS;
+            layer.setAttribute('aria-hidden', 'true');
+            layer.dataset.stmdStackIndex = String(index + 1);
+            layer.style.backgroundImage = `url("${String(src).replace(/"/g, '%22')}")`;
+            avatarEl.insertBefore(layer, avatarEl.firstChild);
+        });
+
+        let badge = currentCard.querySelector('.stmd-stack-count');
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'stmd-stack-count';
+            badge.setAttribute('aria-hidden', 'true');
+            avatarEl.appendChild(badge);
+        }
+        badge.textContent = String(group.length);
+        badge.title = `同一棵树共 ${group.length} 个`;
     },
 
     /** 关掉开关时把注入物、观察器、还没关的弹窗一起收干净。 */
@@ -540,7 +816,15 @@ export const PersonaBranchModule = {
         if (this._bound && this._onChange) {
             document.removeEventListener('change', this._onChange);
         }
+        if (this._bound && this._onClick) {
+            document.removeEventListener('click', this._onClick);
+        }
+        if (this._bound && this._onStackAvatarClick) {
+            document.removeEventListener('click', this._onStackAvatarClick, true);
+        }
         this._onChange = null;
+        this._onClick = null;
+        this._onStackAvatarClick = null;
         this._bound = false;
         document.querySelectorAll(`.stmd-branch-bar[${MARK}]`).forEach((el) => el.remove());
         document.querySelectorAll(`optgroup[${MARK}]`).forEach((el) => el.remove());
@@ -548,6 +832,8 @@ export const PersonaBranchModule = {
         document.querySelectorAll('.persona_management_right_column[data-stmd-sig]')
             .forEach((el) => el.removeAttribute('data-stmd-sig'));
         this._lorebookBefore = null;
+        this.closeBranchTray();
+        this.clearStackDecoration();
     },
 
     /** 设置面板的总开关。关掉后控件消失，但分支关系仍留在设置里。 */
