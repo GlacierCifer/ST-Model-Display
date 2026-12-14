@@ -41,6 +41,7 @@ export const PersonaBranchModule = {
     name: 'stmd_persona_branch',
     _observer: null,
     _timer: 0,
+    _lorebookBefore: null,   // 注入选项前记下当前人设真正的世界书，切分支后要还原
 
     defaultSettings() {
         return { enabled: true, avatars: {} };
@@ -264,6 +265,20 @@ export const PersonaBranchModule = {
         const avatar = this.currentAvatar();
         const group = avatar ? this.group(avatar) : [];
         const others = group.filter((item) => item !== avatar);
+        const personas = this.personas();
+        const descs = this.descriptions();
+
+        // 幂等：内容没变就直接返回。否则 inject 自己造成的 DOM 变化会再次触发
+        // MutationObserver → 无限重建（流式生成时 body 每帧都在变，会变成每 120ms 重建一次）
+        const sig = [
+            avatar,
+            others.map((item) => `${item}:${descs[item]?.title || ''}`).join(','),
+            group.length,
+        ].join('|');
+        const barExists = Boolean(block.querySelector(`.stmd-branch-bar[${MARK}]`));
+        if (block.getAttribute('data-stmd-sig') === sig && barExists) return;
+        block.setAttribute('data-stmd-sig', sig);
+        this._lorebookBefore = avatar ? { avatar, lorebook: descs[avatar]?.lorebook || '' } : null;
 
         // 1) 下拉里的分支组：每次都重建，人设增删后自然同步
         select.querySelectorAll(`optgroup[${MARK}]`).forEach((el) => el.remove());
@@ -271,12 +286,11 @@ export const PersonaBranchModule = {
             const og = document.createElement('optgroup');
             og.setAttribute(MARK, '1');
             og.label = '切换分支';
-            const personas = this.personas();
             for (const item of others) {
                 const option = document.createElement('option');
                 option.setAttribute(MARK, '1');
                 option.value = `stmd-branch:${item}`;
-                option.textContent = branchLabel(personas[item], this.descriptions()[item]?.title || '');
+                option.textContent = branchLabel(personas[item], descs[item]?.title || '');
                 og.appendChild(option);
             }
             select.appendChild(og);
@@ -325,10 +339,20 @@ export const PersonaBranchModule = {
             const value = String(select.value || '');
             if (!value.startsWith('stmd-branch:')) return;
             const target = value.slice('stmd-branch:'.length);
+            const before = this._lorebookBefore;
             const ok = this.switchTo(target);
-            // 无论成没成，都把下拉恢复成当前人设真正的世界书，别把「世界书 = 切换分支」写进设置
-            const lorebook = this.descriptions()[this.currentAvatar()]?.lorebook || '';
-            select.value = lorebook;
+            // 酒馆自己的 change 处理器可能已经把 stmd-branch:xxx 写进世界的字段了，
+            // 这里把原值写回去（设置里绝不能留下这个假世界书名）
+            if (before) {
+                const desc = this.descriptions()[before.avatar];
+                if (desc && desc.lorebook !== before.lorebook) {
+                    desc.lorebook = before.lorebook;
+                    this.save();
+                }
+            }
+            // 下拉显示回「当前人设真正的世界书」；面板若被重建，这个引用已经失效，赋值无害
+            select.value = this.descriptions()[this.currentAvatar()]?.lorebook || '';
+            this.scheduleInject();
             if (!ok) toast('warning', '没找到这张人设卡，先在人设面板里翻到它');
         });
 
