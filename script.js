@@ -850,7 +850,8 @@ function bindMainSettingsEvents() {
         const betaWrap = document.querySelector('#misc_beautify_settings .stmd-beta-wrap');
         if (betaWrap) {
             const haystack = `${betaWrap.dataset.stmdSearch || ''} ${betaWrap.textContent || ''}`.toLowerCase();
-            const show = (searching || inTab(betaWrap)) && !onlyOn && (!query || haystack.includes(query));
+            // 小优化集是特殊分组：不参与「只看已开」的开关判断，也不看组里有没有开功能。
+            const show = (searching || inTab(betaWrap)) && (!query || haystack.includes(query));
             betaWrap.hidden = !show;
             if (show) visible += 1;
         }
