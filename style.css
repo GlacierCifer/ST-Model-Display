@@ -40,6 +40,237 @@
     font-size: 1em;
 }
 
+/* ── 单页卡片面板：搜索 + 卡片 + 开关 ───────────────────────── */
+#misc_beautify_settings [hidden] {
+    display: none !important;
+}
+
+#misc_beautify_settings .stmd-search-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 9px;
+}
+
+html body #misc_beautify_settings .stmd-search {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 18%, transparent);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 5%, transparent);
+}
+
+html body #misc_beautify_settings .stmd-search i {
+    font-size: 11px;
+    opacity: 0.45;
+}
+
+html body #misc_beautify_settings .stmd-search input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+}
+
+html body #misc_beautify_settings .stmd-search input::placeholder {
+    color: inherit;
+    opacity: 0.42;
+}
+
+html body #misc_beautify_settings .stmd-only-on {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    font-size: 11px;
+    opacity: 0.62;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+html body #misc_beautify_settings .stmd-only-on input {
+    margin: 0;
+}
+
+#misc_beautify_settings .stmd-section {
+    margin: 0 0 10px;
+}
+
+#misc_beautify_settings .stmd-section-label {
+    margin: 7px 2px 5px;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    opacity: 0.42;
+}
+
+html body #misc_beautify_settings .stmd-card {
+    margin: 0 0 7px;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 15%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 5%, transparent);
+    overflow: hidden;
+}
+
+html body #misc_beautify_settings .stmd-card-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 48px;
+    padding: 10px 12px;
+    cursor: default;
+    user-select: none;
+}
+
+html body #misc_beautify_settings .stmd-card-expandable .stmd-card-head {
+    cursor: pointer;
+}
+
+html body #misc_beautify_settings .stmd-card-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 28%, transparent);
+    transition: background 0.16s, box-shadow 0.16s;
+}
+
+html body #misc_beautify_settings .stmd-card-dot.on {
+    background: #41b883;
+    box-shadow: 0 0 0 3px rgba(65, 184, 131, 0.12);
+}
+
+html body #misc_beautify_settings .stmd-card-main {
+    flex: 1;
+    min-width: 0;
+}
+
+html body #misc_beautify_settings .stmd-card-title {
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 1.35;
+}
+
+html body #misc_beautify_settings .stmd-card-sub {
+    margin-top: 2px;
+    font-size: 11px;
+    opacity: 0.55;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+html body #misc_beautify_settings .stmd-card-chev {
+    flex: none;
+    margin-left: 1px;
+    font-size: 10px;
+    opacity: 0.45;
+    transition: transform 0.18s ease;
+}
+
+html body #misc_beautify_settings .stmd-card-open .stmd-card-chev {
+    transform: rotate(180deg);
+}
+
+html body #misc_beautify_settings .stmd-card-off .stmd-card-title,
+html body #misc_beautify_settings .stmd-card-off .stmd-card-sub,
+html body #misc_beautify_settings .stmd-card-off .stmd-card-dot {
+    opacity: 0.5;
+}
+
+html body #misc_beautify_settings .stmd-card-body {
+    padding: 0 12px 12px;
+}
+
+html body #misc_beautify_settings .stmd-card-body > .sub-setting-description {
+    margin: 0 0 4px;
+}
+
+/* 卡片右侧的 iOS 风格开关：整块可点，触控目标比原生小圆点大 */
+html body #misc_beautify_settings .stmd-switch {
+    position: relative;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 22px;
+    margin: 0;
+    cursor: pointer;
+}
+
+html body #misc_beautify_settings .stmd-switch input {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+html body #misc_beautify_settings .stmd-switch-track {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 22%, transparent);
+    transition: background 0.16s ease;
+    pointer-events: none;
+}
+
+html body #misc_beautify_settings .stmd-switch-knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+    transition: transform 0.16s ease;
+}
+
+html body #misc_beautify_settings .stmd-switch input:checked + .stmd-switch-track {
+    background: #41b883;
+}
+
+html body #misc_beautify_settings .stmd-switch input:checked + .stmd-switch-track .stmd-switch-knob {
+    transform: translateX(16px);
+}
+
+html body #misc_beautify_settings .stmd-switch input:focus-visible + .stmd-switch-track {
+    outline: 2px solid var(--SmartThemeBodyColor, #888);
+    outline-offset: 2px;
+}
+
+#misc_beautify_settings .stmd-card-off .stmd-switch-track {
+    opacity: 0.72;
+}
+
+#misc_beautify_settings .stmd-beta-wrap {
+    margin: 12px 0 4px;
+}
+
+#misc_beautify_settings .stmd-advanced {
+    margin-top: 4px;
+    opacity: 0.8;
+}
+
+#misc_beautify_settings .stmd-search-empty {
+    padding: 22px 8px;
+    text-align: center;
+    font-size: 12px;
+    opacity: 0.45;
+}
+
 .placeholder-panel {
     margin-top: 10px;
 }
@@ -404,25 +635,6 @@
     white-space: nowrap;
     font-size: 0.85em;
     padding: 2px 10px;
-}
-
-/* 停用功能抽屉：装未启用的分组 */.stmd-group-disabled {
-    margin-top: 10px;
-    opacity: 0.85;
-}
-
-.stmd-group-disabled > .stmd-group-head {
-    background: rgba(255, 255, 255, 0.03);
-    font-weight: 500;
-}
-
-.stmd-group-disabled .stmd-group {
-    margin: 6px 0 0 10px;
-}
-
-.stmd-group-disabled .stmd-group-head {
-    background: transparent;
-    border: 1px solid var(--SmartThemeBorderColor, #555);
 }
 
 /* 未启用的行与分组淡显，便于区分 */

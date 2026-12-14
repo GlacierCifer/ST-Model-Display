@@ -445,11 +445,10 @@ export const ThemeColorModule = {
         if (this._settingsBound) return;
 
         this._settingsBound = true;
-        $(document).on('change.miscBeautify', '#misc_theme_color_toggle', (event) => {
-            const settings = this.getSettings();
-            settings.enabled = $(event.currentTarget).is(':checked');
-            $('#theme_color_settings_panel').toggle(settings.enabled);
-            this.saveSettings();
+    $(document).on('change.miscBeautify', '#misc_theme_color_toggle', (event) => {
+        const settings = this.getSettings();
+        settings.enabled = $(event.currentTarget).is(':checked');
+        this.saveSettings();
             if (settings.enabled) {
                 this.extract('manual');
                 if (settings.auto) this.watch();

@@ -89,40 +89,37 @@ function runModule(name, fn) {
 }
 
 /**
- * 标准设置行：勾选框 + （可选）详细设置子面板。
- * 这几段 HTML 原本复制了 7 份，改一个 ID 要同步改三处，很容易走样。
+ * 单页卡片：右侧开关只负责开/关，点卡片其它地方展开详情。
+ * 详情容器保留原来的 id（模块会往里面 render / bind），但不再用「详细设置」再折一层。
  */
-function renderToggleRow({ id, label, checked, panelId, panelHtml = '', panelClass = '', note = '', withToggle = true }) {
-    const body = withToggle
-        ? `<div class="sub-setting-toggle">
-                            <b>详细设置</b>
-                            <div class="sub-setting-icon fa-solid fa-chevron-down"></div>
-                        </div>
-
-                        <div class="sub-setting-content" style="display: none;">
-                            ${panelHtml}
-                        </div>`
-        : (note
-            ? `<div class="sub-setting-description">
-                            ${note}
-                        </div>`
-            : panelHtml);
+function renderFeatureCard({ key, title, search, checked, toggleId, panelId, panelHtml = '', note = '' }) {
+    const bodyHtml = panelHtml || (note
+        ? `<div class="sub-setting-description">${note}</div>`
+        : '');
+    const hasBody = Boolean(bodyHtml);
     return `
-                    <label class="checkbox_label">
-                        <input
-                            type="checkbox"
-                            id="${id}"
-                            ${checked ? 'checked' : ''}
-                        >
-                        <span>${label}</span>
-                    </label>
+                    <div class="stmd-card${hasBody ? ' stmd-card-expandable' : ''}${checked ? '' : ' stmd-card-off'}" data-stmd-card="${key}" data-stmd-search="${search}">
+                        <div class="stmd-card-head"${hasBody ? ' role="button" tabindex="0" aria-expanded="false"' : ''}>
+                            <span class="stmd-card-dot${checked ? ' on' : ''}" aria-hidden="true"></span>
+                            <div class="stmd-card-main">
+                                <div class="stmd-card-title">${title}</div>
+                                <div class="stmd-card-sub" data-stmd-sub="${key}">${checked ? '开' : '关'}</div>
+                            </div>
+                            <label class="stmd-switch" title="${title}：开 / 关">
+                                <input type="checkbox" id="${toggleId}" ${checked ? 'checked' : ''} aria-label="${title}">
+                                <span class="stmd-switch-track" aria-hidden="true"><span class="stmd-switch-knob"></span></span>
+                            </label>
+                            ${hasBody ? '<i class="fa-solid fa-chevron-down stmd-card-chev" aria-hidden="true"></i>' : ''}
+                        </div>
+                        ${hasBody ? `<div class="stmd-card-body" id="${panelId}" style="display: none;">${bodyHtml}</div>` : ''}
+                    </div>`;
+}
 
-                    <div
-                        id="${panelId}"
-                        class="sub-setting-container${panelClass ? ' ' + panelClass : ''}"
-                        style="${checked ? '' : 'display: none;'}"
-                    >
-                        ${body}
+function renderCardSection(label, cards) {
+    return `
+                    <div class="stmd-section">
+                        <div class="stmd-section-label">${label}</div>
+                        ${cards.join('')}
                     </div>`;
 }
 
@@ -217,173 +214,50 @@ function runIncidentInits() {
 function renderPanelContent() {
     const detailsFoldEnabled = getDetailsFoldEnabled();
     return `
-                    <div class="version-row">
-                        <i
-                            id="misc_quick_refresh_btn"
-                            class="fa-solid fa-arrows-rotate"
-                            title="刷新页面 (F5)"
-                            role="button"
-                            tabindex="0"
-                        ></i>
+                    <div class="stmd-panel-head">
+                        <div class="version-row">
+                            <i
+                                id="misc_quick_refresh_btn"
+                                class="fa-solid fa-arrows-rotate"
+                                title="刷新页面 (F5)"
+                                role="button"
+                                tabindex="0"
+                            ></i>
 
-                        <span
-                            class="version-indicator"
-                            id="model_display_version_indicator"
-                        ></span>
+                            <span
+                                class="version-indicator"
+                                id="model_display_version_indicator"
+                            ></span>
 
-                        <i
-                            id="misc_update_btn"
-                            class="fa-solid fa-cloud-arrow-down"
-                            title="检查更新"
-                            role="button"
-                            tabindex="0"
-                        ></i>
-                    </div>
-
-                    <label class="checkbox_label" title="输出各模块状态日志；排查问题时再打开，平时保持关闭">
-                        <input type="checkbox" id="misc_debug_log" ${extension_settings.misc_beautify?.debug ? 'checked' : ''}>
-                        <span>调试日志</span>
-                    </label>
-
-                    <div class="stmd-group" data-group="chat">
-                        <div class="stmd-group-head" role="button" tabindex="0">
-                            <span>聊天显示</span>
-                            <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
+                            <i
+                                id="misc_update_btn"
+                                class="fa-solid fa-cloud-arrow-down"
+                                title="检查更新"
+                                role="button"
+                                tabindex="0"
+                            ></i>
                         </div>
-                        <div class="stmd-group-body">
 
-                    <!-- 模型名称显示 -->
-                    ${renderToggleRow({
-                        id: 'misc_model_display_toggle',
-                        label: '模型名称显示',
-                        checked: ModelDisplayModule.getSettings().enabled,
-                        panelId: 'model_display_settings_panel',
-                        panelHtml: ModelDisplayModule.renderSettingsHtml(),
-                    })}
-
-                    <!-- 输入框文字替换 -->
-                    ${renderToggleRow({
-                        id: 'misc_placeholder_toggle',
-                        label: '输入框文字替换',
-                        checked: PlaceholderModule.getSettings().enabled,
-                        panelId: 'placeholder_settings_panel',
-                        panelHtml: PlaceholderModule.renderSettingsHtml(),
-                    })}
-
-                    <!-- 折叠框底部收起 -->
-                    ${renderToggleRow({
-                        id: 'misc_details_fold_toggle',
-                        label: '折叠框底部收起',
-                        checked: detailsFoldEnabled,
-                        panelId: 'details_fold_settings_panel',
-                        panelClass: 'details-fold-settings-panel',
-                        withToggle: false,
-                        note: '为聊天消息中的折叠框添加底部收起按钮，并为可安全处理的折叠框提供开合动画。',
-                    })}
-
-                    <!-- 人设分支（人设面板里的控件） -->
-                    ${renderToggleRow({
-                        id: 'misc_persona_branch_toggle',
-                        label: '人设分支',
-                        checked: PersonaBranchModule.getSettings().enabled,
-                        panelId: 'persona_branch_settings_panel',
-                        withToggle: false,
-                        note: '打开后，人设面板的「当前人设」下面会多一排控件：建立分支、成为分支，以及同一棵树里的切换下拉。关掉只隐藏控件，已有的分支关系仍保留。',
-                    })}
-
-                    <!-- 滚动条美化（带总开关） -->
-                    ${renderToggleRow({
-                        id: 'misc_scrollbar_toggle',
-                        label: '滚动条美化',
-                        checked: ScrollbarModule.getSettings().featureEnabled,
-                        panelId: 'scrollbar_settings_panel',
-                        panelHtml: ScrollbarModule.renderSettingsHtml(),
-                    })}
-
+                        <div class="stmd-search-row">
+                            <label class="stmd-search">
+                                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                                <input
+                                    type="search"
+                                    id="stmd_settings_search"
+                                    placeholder="搜索功能，例如「昼夜」「打码」"
+                                    autocomplete="off"
+                                >
+                            </label>
+                            <label class="stmd-only-on" title="只显示已开启的功能">
+                                <input type="checkbox" id="stmd_only_enabled">
+                                <span>只看已开</span>
+                            </label>
                         </div>
                     </div>
 
-                    <div class="stmd-group" data-group="appearance">
-                        <div class="stmd-group-head" role="button" tabindex="0">
-                            <span>外观</span>
-                            <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
-                        </div>
-                        <div class="stmd-group-body">
-
-                    <!-- 全局字体替换 -->
-                    ${renderToggleRow({
-                        id: 'misc_global_font_toggle',
-                        label: '全局字体替换',
-                        checked: GlobalFontModule.getSettings().enabled,
-                        panelId: 'global_font_settings_panel',
-                        panelHtml: GlobalFontModule.renderSettingsHtml(),
-                    })}
-
-                    <!-- 壁纸取色 -->
-                    ${renderToggleRow({
-                        id: 'misc_theme_color_toggle',
-                        label: '壁纸取色',
-                        checked: ThemeColorModule.getSettings().enabled !== false,
-                        panelId: 'theme_color_settings_panel',
-                        panelHtml: ThemeColorModule.renderSettingsHtml(),
-                    })}
-
-                    <!-- 昼夜模式 -->
-                    ${renderToggleRow({
-                        id: 'misc_day_night_toggle',
-                        label: '昼夜模式',
-                        checked: DayNightModule.getSettings().enabled,
-                        panelId: 'day_night_settings_panel',
-                        panelHtml: DayNightModule.renderSettingsHtml(),
-                    })}
-
-                    <!-- 角色卡头像优化已移走：它依赖自建后端 tavern-avatar，普通用户没有那套后端会偶发失败请求；
-                         现在由云酒馆的服务端插件 tavern-avatar 自己往前端注入脚本，不再随本扩展发布。 -->
-
-
-                        </div>
-                    </div>
-
-                    <div class="stmd-group" data-group="privacy">
-                        <div class="stmd-group-head" role="button" tabindex="0">
-                            <span>隐私</span>
-                            <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
-                        </div>
-                        <div class="stmd-group-body">
-
-                    ${renderToggleRow({
-                        id: 'misc_privacy_mask_toggle',
-                        label: '打码模式',
-                        checked: PrivacyMaskModule.getSettings().enabled,
-                        panelId: 'privacy_mask_settings_panel',
-                        panelHtml: PrivacyMaskModule.renderSettingsHtml(),
-                        withToggle: false,
-                    })}
-
-                        </div>
-                    </div>
-
-                    <div class="stmd-group" data-group="home">
-                        <div class="stmd-group-head" role="button" tabindex="0">
-                            <span>主页</span>
-                            <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
-                        </div>
-                        <div class="stmd-group-body">
-
-                    ${renderToggleRow({
-                        id: 'misc_recent_folders_toggle',
-                        label: '主页按角色分组',
-                        checked: RecentFoldersModule.getSettings().enabled,
-                        panelId: 'recent_folders_settings_panel',
-                        panelHtml: RecentFoldersModule.renderSettingsHtml(),
-                        withToggle: false,
-                    })}
-
-                        </div>
-                    </div>
-
-                    <div class="stmd-group" data-group="render">
-                        <div class="stmd-group-head" role="button" tabindex="0">
+                    <!-- 渲染器保留原来的分组头：它是主打功能，运行状态有专门的视觉 -->
+                    <div class="stmd-group" data-group="render" data-stmd-search="渲染器 apple ios webkit 前端卡 html renderer">
+                        <div class="stmd-group-head" role="button" tabindex="0" aria-expanded="false">
                             <span>Apple 专研渲染器</span>
                             <span class="stmd-group-state" id="stmd_render_group_state"></span>
                             <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
@@ -393,11 +267,123 @@ function renderPanelContent() {
                         </div>
                     </div>
 
+                    ${renderCardSection('显示与聊天', [
+                        renderFeatureCard({
+                            key: 'model',
+                            title: '模型名称显示',
+                            search: '模型 名称 显示 model name 图标 映射',
+                            checked: ModelDisplayModule.getSettings().enabled,
+                            toggleId: 'misc_model_display_toggle',
+                            panelId: 'model_display_settings_panel',
+                            panelHtml: ModelDisplayModule.renderSettingsHtml(),
+                        }),
+                        renderFeatureCard({
+                            key: 'placeholder',
+                            title: '输入框文字替换',
+                            search: '输入框 文字 替换 标语 占位 placeholder 文案',
+                            checked: PlaceholderModule.getSettings().enabled,
+                            toggleId: 'misc_placeholder_toggle',
+                            panelId: 'placeholder_settings_panel',
+                            panelHtml: PlaceholderModule.renderSettingsHtml(),
+                        }),
+                        renderFeatureCard({
+                            key: 'detailsFold',
+                            title: '折叠框底部收起',
+                            search: '折叠框 收起 折叠 消息 details fold',
+                            checked: detailsFoldEnabled,
+                            toggleId: 'misc_details_fold_toggle',
+                            panelId: 'details_fold_settings_panel',
+                            note: '为聊天消息中的折叠框添加底部收起按钮，并为可安全处理的折叠框提供开合动画。',
+                        }),
+                        renderFeatureCard({
+                            key: 'personaBranch',
+                            title: '人设分支',
+                            search: '人设 分支 同位异构体 persona branch 角色',
+                            checked: PersonaBranchModule.getSettings().enabled,
+                            toggleId: 'misc_persona_branch_toggle',
+                            panelId: 'persona_branch_settings_panel',
+                            note: '原生人设面板的「当前人设」下面会多一排控件：建立分支、成为分支，以及同一棵树里的切换下拉。关掉只隐藏控件，已有的分支关系仍保留。',
+                        }),
+                        renderFeatureCard({
+                            key: 'scrollbar',
+                            title: '滚动条美化',
+                            search: '滚动条 美化 scrollbar 色条 图片 svg',
+                            checked: ScrollbarModule.getSettings().featureEnabled,
+                            toggleId: 'misc_scrollbar_toggle',
+                            panelId: 'scrollbar_settings_panel',
+                            panelHtml: ScrollbarModule.renderSettingsHtml(),
+                        }),
+                    ])}
+
+                    ${renderCardSection('外观', [
+                        renderFeatureCard({
+                            key: 'font',
+                            title: '全局字体替换',
+                            search: '字体 全局 font 字体文件',
+                            checked: GlobalFontModule.getSettings().enabled,
+                            toggleId: 'misc_global_font_toggle',
+                            panelId: 'global_font_settings_panel',
+                            panelHtml: GlobalFontModule.renderSettingsHtml(),
+                        }),
+                        renderFeatureCard({
+                            key: 'themeColor',
+                            title: '壁纸取色',
+                            search: '壁纸 取色 主色 重点色 theme color 颜色',
+                            checked: ThemeColorModule.getSettings().enabled !== false,
+                            toggleId: 'misc_theme_color_toggle',
+                            panelId: 'theme_color_settings_panel',
+                            panelHtml: ThemeColorModule.renderSettingsHtml(),
+                        }),
+                        renderFeatureCard({
+                            key: 'dayNight',
+                            title: '昼夜模式',
+                            search: '昼夜 模式 日夜 壁纸 主题 day night',
+                            checked: DayNightModule.getSettings().enabled,
+                            toggleId: 'misc_day_night_toggle',
+                            panelId: 'day_night_settings_panel',
+                            panelHtml: DayNightModule.renderSettingsHtml(),
+                        }),
+                    ])}
+
+                    ${renderCardSection('隐私与主页', [
+                        renderFeatureCard({
+                            key: 'privacy',
+                            title: '打码模式',
+                            search: '打码 隐私 名字 头像 屏蔽 privacy mask',
+                            checked: PrivacyMaskModule.getSettings().enabled,
+                            toggleId: 'misc_privacy_mask_toggle',
+                            panelId: 'privacy_mask_settings_panel',
+                            panelHtml: PrivacyMaskModule.renderSettingsHtml(),
+                        }),
+                        renderFeatureCard({
+                            key: 'recent',
+                            title: '主页按角色分组',
+                            search: '主页 最近聊天 分组 文件夹 recent',
+                            checked: RecentFoldersModule.getSettings().enabled,
+                            toggleId: 'misc_recent_folders_toggle',
+                            panelId: 'recent_folders_settings_panel',
+                            panelHtml: RecentFoldersModule.renderSettingsHtml(),
+                        }),
+                    ])}
+
                     <!-- 测试中：依赖自建后端。没有后端的用户看到的是一整块灰的说明，
                          不发请求、不报错；展开这一组才会探测一次。 -->
-                    ${BetaModule.renderSettingsHtml()}
+                    <div class="stmd-beta-wrap" data-stmd-search="测试 后端 小优化集 去重 头像优化 背景压缩 beta backend">
+                        ${BetaModule.renderSettingsHtml()}
+                    </div>
+
+                    <div class="stmd-section stmd-advanced">
+                        <div class="stmd-section-label">调试</div>
+                        <label class="checkbox_label" title="输出各模块状态日志；排查问题时再打开，平时保持关闭">
+                            <input type="checkbox" id="misc_debug_log" ${extension_settings.misc_beautify?.debug ? 'checked' : ''}>
+                            <span>调试日志</span>
+                        </label>
+                    </div>
+
+                    <div id="stmd_search_empty" class="stmd-search-empty" style="display: none;">没有匹配的功能</div>
     `;
 }
+
 
 /** 抽屉外壳：先让「小美化集」出现在设置区里，内容稍后再填。 */
 function mountPanelShell() {
@@ -500,7 +486,6 @@ function bindMainSettingsEvents() {
         const settings = ModelDisplayModule.getSettings();
 
         settings.enabled = enabled;
-        $('#model_display_settings_panel').toggle(enabled);
 
         ModelDisplayModule.rerenderAllModelNames(!enabled);
 
@@ -518,7 +503,6 @@ function bindMainSettingsEvents() {
         const settings = PlaceholderModule.getSettings();
 
         settings.enabled = enabled;
-        $('#placeholder_settings_panel').toggle(enabled);
 
         if (enabled) {
             PlaceholderModule.init();
@@ -543,7 +527,6 @@ function bindMainSettingsEvents() {
         const enabled = $(event.currentTarget).is(':checked');
 
         setDetailsFoldEnabled(enabled);
-        $('#details_fold_settings_panel').toggle(enabled);
 
         if (enabled) {
             DetailsFoldModule.init();
@@ -557,14 +540,12 @@ function bindMainSettingsEvents() {
     $(document).on('change.miscBeautify', '#misc_persona_branch_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         PersonaBranchModule.setEnabled(enabled);
-        $('#persona_branch_settings_panel').toggle(enabled);
         script.saveSettingsDebounced();
     });
 
     $(document).on('change.miscBeautify', '#misc_scrollbar_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         ScrollbarModule.setFeatureEnabled(enabled);
-        $('#scrollbar_settings_panel').toggle(enabled);
         script.saveSettingsDebounced();
     });
     $(document).on('change.miscBeautify', '#misc_global_font_toggle', (event) => {
@@ -572,7 +553,6 @@ function bindMainSettingsEvents() {
         const settings = GlobalFontModule.getSettings();
 
         settings.enabled = enabled;
-        $('#global_font_settings_panel').toggle(enabled);
 
         // 关掉时要真的清掉注入的字体样式，光停观察器不够
         try {
@@ -588,7 +568,6 @@ function bindMainSettingsEvents() {
     $(document).on('change.miscBeautify', '#misc_recent_folders_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         RecentFoldersModule.getSettings().enabled = enabled;
-        $('#recent_folders_settings_panel').toggle(enabled);
         RecentFoldersModule.save();
         if (enabled) RecentFoldersModule.refresh();
         else RecentFoldersModule.stop();
@@ -598,7 +577,6 @@ function bindMainSettingsEvents() {
     $(document).on('change.miscBeautify', '#misc_privacy_mask_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         PrivacyMaskModule.getSettings().enabled = enabled;
-        $('#privacy_mask_settings_panel').toggle(enabled);
         PrivacyMaskModule.save();
         if (!enabled) {
             PrivacyMaskModule._applied = null;
@@ -744,160 +722,184 @@ function bindMainSettingsEvents() {
 
     // 键盘可达性：分组头与两个图标按钮写的是 role="button" tabindex="0"，
     // 只有 click 的话键盘根本按不动（RecentFolders / Scrollbar 里早有现成写法，主面板漏了）
-    $(document).on('keydown.miscBeautify', '.stmd-group-head, #misc_quick_refresh_btn, #misc_update_btn', function (event) {
+    $(document).on('keydown.miscBeautify', '.stmd-group-head, .stmd-card-head, #misc_quick_refresh_btn, #misc_update_btn', function (event) {
         if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
+        if ($(event.target).is('input, select, button, textarea, label')) return;
         event.preventDefault();
         this.click();
     });
 
-    // Groups follow activity: anything still enabled stays on top; more than
-    // two idle groups collapse into a single "停用功能" drawer at the bottom.
-    const groupToggles = {
-        chat: ['#misc_model_display_toggle', '#misc_placeholder_toggle', '#misc_details_fold_toggle', '#misc_persona_branch_toggle'],
-        appearance: ['#misc_global_font_toggle', '#misc_theme_color_toggle', '#misc_day_night_toggle'],
-        privacy: ['#misc_privacy_mask_toggle'],
-        home: ['#misc_recent_folders_toggle'],
-    };
-    // 渲染器是主打功能：它不参与「启用/停用」排序和停用抽屉，永远固定在第一组
-    const groupOrder = ['chat', 'appearance', 'privacy', 'home'];
-
-    const isGroupActive = (name) => {
-        // 渲染器开关要经过接管确认：不能按复选框的「点击意图」算，
-        // 要以真正写进设置里的 enabled 为准，否则确认框还没点就先把标题条点亮了。
-        if (name === 'render') return !!RendererModule.getSettings().enabled;
-        // 「测试中」永远算活跃：它的开关默认就是灰的（没有后端时），
-        // 不该因为「没开任何功能」被压暗或塞进停用抽屉——那样用户根本找不到它。
-        if (name === 'beta') return true;
-        return (groupToggles[name] || []).some(selector => {
-            const input = document.querySelector(selector);
-            return input && input.checked;
-        });
-    };
-
-    const layoutGroups = (animate = false) => {
-        const content = document.querySelector('#misc_beautify_settings .inline-drawer-content');
-        if (!content) return;
-
-        const existing = content.querySelector(':scope > .stmd-group[data-group="disabled"]');
-        if (existing) {
-            existing.querySelectorAll('.stmd-group').forEach(group => {
-                group.classList.remove('open');
-                content.insertBefore(group, existing);
-            });
-            existing.remove();
+    // ── 单页卡片：点卡片展开详情，点开关只切换；一次只开一张，页面不会越撑越长 ──
+    const cardSummary = (key) => {
+        const on = (id) => !!document.getElementById(id)?.checked;
+        switch (key) {
+            case 'model':
+                return on('misc_model_display_toggle') ? '开 · 模型名与图标映射' : '关';
+            case 'placeholder':
+                return on('misc_placeholder_toggle') ? '开 · 输入框文案替换' : '关';
+            case 'detailsFold':
+                return on('misc_details_fold_toggle') ? '开 · 消息底部收起' : '关';
+            case 'personaBranch':
+                return on('misc_persona_branch_toggle') ? '开 · 原生人设面板内' : '关';
+            case 'scrollbar': {
+                if (!on('misc_scrollbar_toggle')) return '关';
+                const settings = ScrollbarModule.getSettings();
+                return `开 · ${settings.mode === 'overlay' ? '自绘滚动条' : '系统条染色'}`;
+            }
+            case 'font': {
+                if (!on('misc_global_font_toggle')) return '关';
+                const name = GlobalFontModule.getActiveFontName?.();
+                return name ? `开 · ${name}` : '开 · 全局字体';
+            }
+            case 'themeColor':
+                return on('misc_theme_color_toggle') ? '开 · 壁纸主色 / 重点色' : '关';
+            case 'dayNight': {
+                if (!on('misc_day_night_toggle')) return '关';
+                const settings = DayNightModule.getSettings();
+                const mode = { follow: '跟随设备', day: '固定日间', night: '固定夜间' }[settings.mode]
+                    || settings.mode || '自定义';
+                const acts = [];
+                if (settings.wallpaper?.enabled) acts.push('壁纸');
+                if (settings.theme?.enabled) acts.push('主题');
+                return `开 · ${mode}${acts.length ? ' · ' + acts.join(' + ') : ''}`;
+            }
+            case 'privacy': {
+                if (!on('misc_privacy_mask_toggle')) return '关';
+                const count = PrivacyMaskModule.getSettings().rules?.length || 0;
+                return `开 · ${count} 条规则`;
+            }
+            case 'recent':
+                return on('misc_recent_folders_toggle') ? '开 · 最近聊天按角色分组' : '关';
+            default:
+                return '';
         }
+    };
 
-        const groups = new Map();
-        content.querySelectorAll(':scope > .stmd-group').forEach(group => groups.set(group.dataset.group, group));
-
-        const active = [];
-        const idle = [];
-        for (const name of groupOrder) {
-            const group = groups.get(name);
-            if (!group) continue;
-            (isGroupActive(name) ? active : idle).push(group);
+    // 渲染器分组保留原来的「运行中」标题条，只把旧的排序/停用抽屉逻辑去掉。
+    const syncRendererGroup = (animate = false) => {
+        const group = document.querySelector('#misc_beautify_settings .stmd-group[data-group="render"]');
+        if (!group) return;
+        const on = !!RendererModule.getSettings().enabled;
+        const wasLive = group.classList.contains('stmd-group-live');
+        const stateEl = document.getElementById('stmd_render_group_state');
+        if (stateEl && on) {
+            clearTimeout(stateEl._stmdHideTimer);
+            stateEl.textContent = '运行中';
         }
-        const renderGroup = groups.get('render');
-        // 「测试中」永远算活跃，不参与启用/停用排序，也不进停用抽屉；
-        // 但它目前多数条目还用不了，所以固定排到最后，不挡在常用功能前面。
-        const betaGroup = groups.get('beta');
-        // 渲染器固定第一组，不参与启用/停用排序，也不进停用抽屉
-        const desired = [
-            ...(renderGroup ? [renderGroup] : []),
-            ...active, ...idle,
-            ...(betaGroup ? [betaGroup] : []),
-        ];
-        const current = [...content.children].filter(el => el.classList.contains('stmd-group') && el.dataset.group !== 'disabled');
-        const sameOrder = desired.length === current.length && desired.every((el, i) => el === current[i]);
-        // 顺序没变就别 append：appendChild 会先把节点摘下来，正在跑的过渡会被重置。
-        if (!sameOrder) desired.forEach(group => content.appendChild(group));
+        if (animate && on !== wasLive) void group.offsetWidth;
+        group.classList.toggle('stmd-group-live', on);
+        group.classList.toggle('stmd-group-idle', !on);
+        if (stateEl && !on) {
+            clearTimeout(stateEl._stmdHideTimer);
+            stateEl._stmdHideTimer = setTimeout(() => {
+                if (!group.classList.contains('stmd-group-live')) stateEl.textContent = '';
+            }, 520);
+        }
+    };
 
-        // Dim what is switched off, so the enabled rows stand out.
-        content.querySelectorAll('.checkbox_label input[type="checkbox"]').forEach(input => {
-            // 「测试中」的行例外：可用但没勾选 ≠ 不可用，那里由探测结果决定压不压暗，
-            // 否则后端明明在线、功能也能用，标题却一直灰着，像坏了一样。
-            if (input.closest('.stmd-group[data-group="beta"]')) return;
-            input.closest('.checkbox_label')?.classList.toggle('stmd-off', !input.checked);
-        });
-        content.querySelectorAll(':scope > .stmd-group').forEach(group => {
-            if (group.dataset.group === 'disabled') return;
-            group.classList.toggle('stmd-group-idle', !isGroupActive(group.dataset.group));
+    const applyFilter = () => {
+        const query = String(document.getElementById('stmd_settings_search')?.value || '').trim().toLowerCase();
+        const onlyOn = !!document.getElementById('stmd_only_enabled')?.checked;
+        let visible = 0;
+
+        document.querySelectorAll('#misc_beautify_settings .stmd-card[data-stmd-card]').forEach((card) => {
+            const on = !!card.querySelector('.stmd-switch input')?.checked;
+            const haystack = `${card.dataset.stmdSearch || ''} ${card.textContent || ''}`.toLowerCase();
+            const show = (!query || haystack.includes(query)) && (!onlyOn || on);
+            card.hidden = !show;
+            if (show) visible += 1;
         });
 
-        // 渲染器分组：开启时不只是取消灰显，标题条会有「运行中」的质感 + 角标。
-        // 渲染器开关要经过接管确认，异步完成后 Renderer 会发 stmd:render-state 事件再跑一次。
+        document.querySelectorAll('#misc_beautify_settings .stmd-section').forEach((section) => {
+            if (section.classList.contains('stmd-advanced')) {
+                section.hidden = Boolean(query) || onlyOn;
+                return;
+            }
+            const cards = [...section.querySelectorAll('.stmd-card')];
+            section.hidden = cards.length > 0 && cards.every((card) => card.hidden);
+        });
+
+        const renderGroup = document.querySelector('#misc_beautify_settings .stmd-group[data-group="render"]');
         if (renderGroup) {
-            const renderOn = isGroupActive('render');
-            const wasLive = renderGroup.classList.contains('stmd-group-live');
-            const stateEl = document.getElementById('stmd_render_group_state');
-            if (stateEl && renderOn) {
-                clearTimeout(stateEl._stmdHideTimer);
-                stateEl.textContent = '运行中';
-            }
-            // 分组刚刚被重新 append 过，直接加 class 不会触发过渡；
-            // 先强制一次样式计算，让「灰条 → 运行中」从当前状态开始动画。
-            // 只在由用户操作触发的那一次（animate=true）这样做，刷新页面不播动画。
-            if (animate && renderOn !== wasLive) void renderGroup.offsetWidth;
-            renderGroup.classList.toggle('stmd-group-live', renderOn);
-            if (stateEl && !renderOn) {
-                // 关闭时让角标先跟着收窄/淡出，文字晚一点再清，避免「字先没了、壳还在缩」
-                clearTimeout(stateEl._stmdHideTimer);
-                stateEl._stmdHideTimer = setTimeout(() => {
-                    if (!renderGroup.classList.contains('stmd-group-live')) stateEl.textContent = '';
-                }, 520);
-            }
-            if (renderOn) renderGroup.classList.remove('stmd-group-idle');
+            const on = !!RendererModule.getSettings().enabled;
+            const haystack = `${renderGroup.dataset.stmdSearch || ''} ${renderGroup.textContent || ''}`.toLowerCase();
+            const show = (!query || haystack.includes(query)) && (!onlyOn || on);
+            renderGroup.hidden = !show;
+            if (show) visible += 1;
         }
 
-        // 渲染器是主功能，停用时也不塞进「停用功能」抽屉，免得找不到入口
-        const wrappableIdle = idle.filter(group => group.dataset.group !== 'render');
-        if (wrappableIdle.length > 2) {
-            const wrapper = document.createElement('div');
-            wrapper.className = 'stmd-group stmd-group-disabled';
-            wrapper.dataset.group = 'disabled';
-            wrapper.innerHTML = `
-                <div class="stmd-group-head" role="button" tabindex="0">
-                    <span>停用功能 (${wrappableIdle.length})</span>
-                    <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
-                </div>
-                <div class="stmd-group-body"></div>`;
-            const body = wrapper.querySelector('.stmd-group-body');
-            wrappableIdle.forEach(group => body.appendChild(group));
-            content.appendChild(wrapper);
+        const betaWrap = document.querySelector('#misc_beautify_settings .stmd-beta-wrap');
+        if (betaWrap) {
+            const haystack = `${betaWrap.dataset.stmdSearch || ''} ${betaWrap.textContent || ''}`.toLowerCase();
+            const show = !onlyOn && (!query || haystack.includes(query));
+            betaWrap.hidden = !show;
+            if (show) visible += 1;
         }
+
+        const empty = document.getElementById('stmd_search_empty');
+        if (empty) empty.style.display = visible ? 'none' : '';
     };
 
-    // Accordion: only one group stays open, state remembered per browser.
-    const groupKey = 'stmd.settings.group';
-    const openGroup = (name) => {
-        document.querySelectorAll('.stmd-group').forEach(group => {
-            const open = !!name && group.dataset.group === name;
-            group.classList.toggle('open', open);
-            group.querySelector('.stmd-group-head')?.setAttribute('aria-expanded', String(open));
+    const syncCardState = () => {
+        document.querySelectorAll('#misc_beautify_settings .stmd-card[data-stmd-card]').forEach((card) => {
+            const key = card.dataset.stmdCard;
+            const on = !!card.querySelector('.stmd-switch input')?.checked;
+            card.classList.toggle('stmd-card-off', !on);
+            card.querySelector('.stmd-card-dot')?.classList.toggle('on', on);
+            const sub = card.querySelector(`[data-stmd-sub="${key}"]`);
+            if (sub) sub.textContent = cardSummary(key);
         });
-        try { localStorage.setItem(groupKey, name || ''); } catch { /* ignore */ }
+        syncRendererGroup();
+        applyFilter();
     };
+
+    const closeCards = (except) => {
+        document.querySelectorAll('#misc_beautify_settings .stmd-card.stmd-card-open').forEach((card) => {
+            if (card === except) return;
+            card.classList.remove('stmd-card-open');
+            card.querySelector('.stmd-card-head')?.setAttribute('aria-expanded', 'false');
+            $(card).children('.stmd-card-body').stop(true, true).slideUp(120);
+        });
+    };
+
+    $(document).on('click.miscBeautify', '.stmd-card-head', function (event) {
+        // 点开关只切换，不展开卡片；点标题/空白/箭头才展开。
+        if ($(event.target).closest('.stmd-switch').length) return;
+        const card = this.closest('.stmd-card');
+        const body = card?.querySelector(':scope > .stmd-card-body');
+        if (!card || !body) return;
+
+        const open = !card.classList.contains('stmd-card-open');
+        closeCards(open ? card : null);
+        card.classList.toggle('stmd-card-open', open);
+        this.setAttribute('aria-expanded', String(open));
+        $(body).stop(true, true).slideToggle(open ? 180 : 120);
+    });
+
+    // 分组只保留渲染器和「测试中」两个，各自独立开合，不再一次只开一个。
     $(document).on('click.miscBeautify', '.stmd-group-head', function () {
         const group = this.closest('.stmd-group');
         if (!group) return;
-        const name = group.dataset.group;
-        if (name === 'disabled') {
-            group.classList.toggle('open');
-            return;
-        }
-        openGroup(group.classList.contains('open') ? '' : name);
+        group.classList.toggle('open');
+        this.setAttribute('aria-expanded', String(group.classList.contains('open')));
     });
-    let savedGroup = '';
-    try { savedGroup = localStorage.getItem(groupKey) || ''; } catch { /* ignore */ }
-    openGroup(savedGroup || 'chat');
-    layoutGroups();
+
+    $(document).on('input.miscBeautify', '#stmd_settings_search', applyFilter);
+    $(document).on('change.miscBeautify', '#stmd_only_enabled', applyFilter);
+
+    // 任意设置变化后重算卡片摘要（延时到模块自己的 change 处理之后）
+    $(document).on('change.miscBeautify', '#misc_beautify_settings input, #misc_beautify_settings select', () => {
+        setTimeout(syncCardState, 0);
+    });
 
     // 渲染器开关要过接管确认，是异步的；完成后按真实设置再上色一次（这次才播过渡）
-    document.addEventListener('stmd:render-state', () => layoutGroups(true));
-
-    $(document).on('change.miscBeautify', '#misc_beautify_settings .checkbox_label input', () => {
-        layoutGroups();
+    document.addEventListener('stmd:render-state', () => {
+        syncRendererGroup(true);
+        syncCardState();
     });
+
+    syncRendererGroup();
+    syncCardState();
 
     $(document).on('click.miscBeautify', '.sub-setting-toggle', function () {
         $(this)
@@ -952,8 +954,3 @@ $(document).ready(() => {
     };
     requestAnimationFrame(tick);
 });
-
-
-
-
-

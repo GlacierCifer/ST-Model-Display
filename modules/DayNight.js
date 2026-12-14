@@ -131,11 +131,10 @@ export const DayNightModule = {
 
         // 总开关：跟「全局字体替换」「壁纸取色」一样，关掉就整块停手
         $doc.on('change.stmdDayNight', '#misc_day_night_toggle', (event) => {
-            const enabled = $(event.currentTarget).is(':checked');
-            const settings = this.getSettings();
-            settings.enabled = enabled;
-            $('#day_night_settings_panel').toggle(enabled);
-            this.saveSettings();
+        const enabled = $(event.currentTarget).is(':checked');
+        const settings = this.getSettings();
+        settings.enabled = enabled;
+        this.saveSettings();
             if (enabled) {
                 this.clearRecord();       // 重新开启时允许按当前模式再执行一次
                 this.watchLists();
