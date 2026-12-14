@@ -404,19 +404,31 @@ export const WorldInfoUI = {
         const state = {
             wi,
             onClick: null,
+            onDrawerToggle: null,
+            clickTimer: null,
             observers: [],
             timers: [],
         };
         this._compact = state;
 
+        // 展开/收起真正发生的那一刻（酒馆先注入内容、切图标，再派发这个事件，之后才 slideToggle）：
+        // 同步把头部控件搬好，动画算高度时布局已经就位，不会先按旧布局展开再跳一下。
+        state.onDrawerToggle = (event) => {
+            const entry = event.target?.closest?.('.world_entry');
+            if (!entry) return;
+            const drawer = event.target?.closest?.('.inline-drawer');
+            const icon = drawer?.querySelector(':scope > .inline-drawer-header .inline-drawer-icon');
+            // script.js 的点击处理器先 toggle 图标（up = 展开）再派发事件，这里读到的就是新状态
+            const open = icon ? icon.classList.contains('up') : undefined;
+            this.syncEntry(entry, open);
+        };
+        wi.addEventListener('inline-drawer-toggle', state.onDrawerToggle);
+
+        // 动画之后再兜一次底（事件万一没来 / 酒馆以后改了触发方式），这次只按最终 display 状态同步
         state.onClick = (event) => {
             if (!event.target.closest('.inline-drawer-toggle')) return;
-            const entry = event.target.closest('.world_entry');
-            if (!entry) return;
-            for (const delay of [0, 240, 520]) {
-                const timer = setTimeout(() => this.syncEntry(entry), delay);
-                state.timers.push(timer);
-            }
+            clearTimeout(state.clickTimer);
+            state.clickTimer = setTimeout(() => this.syncAllEntries(), 600);
         };
         wi.addEventListener('click', state.onClick);
 
@@ -459,10 +471,12 @@ export const WorldInfoUI = {
         this._compact = null;
         HEADER_NODES.clear();
         try { state.wi.removeEventListener('click', state.onClick); } catch { /* ignore */ }
+        try { state.wi.removeEventListener('inline-drawer-toggle', state.onDrawerToggle); } catch { /* ignore */ }
         for (const observer of state.observers) {
             try { observer.disconnect(); } catch { /* ignore */ }
         }
         for (const timer of state.timers) clearTimeout(timer);
+        if (state.clickTimer) clearTimeout(state.clickTimer);
         if (state.reflowTimer) clearTimeout(state.reflowTimer);
         document.querySelectorAll(`.world_entry.${OPEN_CLASS}`).forEach((entry) => entry.classList.remove(OPEN_CLASS));
     },
@@ -473,10 +487,12 @@ export const WorldInfoUI = {
         list.querySelectorAll('.world_entry').forEach((entry) => this.syncEntry(entry));
     },
 
-    syncEntry(entry) {
+    syncEntry(entry, knownOpen) {
         if (!(entry instanceof HTMLElement)) return;
         const content = entry.querySelector('.inline-drawer-content');
-        const open = Boolean(content) && getComputedStyle(content).display !== 'none';
+        const open = typeof knownOpen === 'boolean'
+            ? knownOpen
+            : Boolean(content) && getComputedStyle(content).display !== 'none';
         entry.classList.toggle(OPEN_CLASS, open);
         this.syncHeaderLayout(entry, content, open);
     },
@@ -565,9 +581,6 @@ export const WorldInfoUI = {
         content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node, header));
     },
 };
-
-
-
 
 
 

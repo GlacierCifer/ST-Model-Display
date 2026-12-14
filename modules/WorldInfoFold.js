@@ -199,6 +199,7 @@ export const WorldInfoFold = {
             panel: null,
             onDoc: null,
             onKey: null,
+            onDrawerToggle: null,
         };
         this._state = state;
         state.observer = new MutationObserver(() => {
@@ -208,6 +209,18 @@ export const WorldInfoFold = {
             state.timer = setTimeout(() => this.applyAll(), 70);
         });
         state.observer.observe(list, { childList: true, subtree: true });
+        // 条目第一次展开时，酒馆才把编辑内容注入进来（addEditorDrawerContent），
+        // 紧接着 script.js 才 slideToggle 算高度。这里必须**同步**折好：
+        // 等 MutationObserver 的 70ms 去折，动画已经按未折叠的内容算完目标高度，会先撑开再缩回去（抖一下）。
+        // 酒馆自己的监听绑在 .inline-drawer 上，先于冒泡到这里的监听执行，所以此时内容已经在 DOM 里了。
+        state.onDrawerToggle = (event) => {
+            if (!this.isEnabled()) return;
+            const entry = event.target?.closest?.('.world_entry');
+            if (!entry) return;
+            state.suppressUntil = Date.now() + 160;
+            this.applyEntry(entry);
+        };
+        list.addEventListener('inline-drawer-toggle', state.onDrawerToggle);
         this.applyAll();
     },
 
@@ -231,6 +244,9 @@ export const WorldInfoFold = {
         this._state = null;
         state.waitObserver?.disconnect();
         state.observer?.disconnect();
+        if (state.onDrawerToggle) {
+            state.list?.removeEventListener?.('inline-drawer-toggle', state.onDrawerToggle);
+        }
         clearTimeout(state.timer);
         this.closePanel();
         document.querySelectorAll('.stmd-wi-fold-reveal').forEach((el) => el.remove());
@@ -427,7 +443,6 @@ export const WorldInfoFold = {
         }
     },
 };
-
 
 
 
