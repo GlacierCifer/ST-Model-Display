@@ -36,6 +36,12 @@ function isInteractive(target) {
     return Boolean(target?.closest?.('input, textarea, select, button, a, [contenteditable="true"], .menu_button, .prompt-manager-inspect-action, .prompt-manager-edit-action, .prompt-manager-toggle-action, .prompt-manager-detach-action'));
 }
 
+/**
+ * @param {{container?: Element, itemSelector?: string, handleSelector?: string|null,
+ *          onDrop?: ((item: Element) => any)|null, canStart?: ((item: Element, event: any) => boolean)|null,
+ *          threshold?: number, ghostClass?: string, gapClass?: string,
+ *          scrollElement?: Element|null, ghostHtml?: ((item: Element) => string)|null}} options
+ */
 export function createPointerSort({
     container,
     itemSelector,

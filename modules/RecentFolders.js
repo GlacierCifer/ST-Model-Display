@@ -125,7 +125,7 @@ export const RecentFoldersModule = {
             // Selection mode injects checkboxes and a bar; rebuilding the list
             // here would throw away the listener that catches row clicks.
             if (this._selecting) return;
-            const ours = mutations.every(m => m.target?.closest?.('.stmd-select-bar, .stmd-new-chat'));
+            const ours = mutations.every(m => /** @type {Element} */ (m.target)?.closest?.('.stmd-select-bar, .stmd-new-chat'));
             if (ours) return;
             this.schedule();
         });

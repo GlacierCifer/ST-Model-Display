@@ -12,16 +12,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: 语法检查（不装依赖，避免为静态检查增加 node_modules）
+      - name: 语法检查（不装依赖，先跑最快的）
         run: |
           set -e
           node --check script.js
           node --check bundle.js
           for f in modules/*.js modules/*/*.js; do node --check "$f"; done
+      - name: 装依赖
+        run: npm ci --no-audit --no-fund
       - name: 单元测试
         run: npm test
+      - name: 类型检查（checkJs + JSDoc，不允许有错误）
+        run: npm run typecheck
       - name: 检查 bundle.js 与源码同步
         run: |
-          npm ci --no-audit --no-fund
           npm run build
           git diff --exit-code -- bundle.js
+
+  ui:
+    # 面板的布局/交互回归：不连酒馆、不连后端，离线渲染真实模块再点一遍。
+    # 单独一个 job：浏览器安装慢，别拖累 check。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 装依赖
+        run: npm ci --no-audit --no-fund
+      - name: 装 chromium
+        run: npx playwright install --with-deps chromium
+      - name: UI 夹具
+        run: npm run test:ui

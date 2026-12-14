@@ -161,7 +161,7 @@ export const WorldInfoToolbar = {
             state.records.push({ node, placeholder });
 
             rowEl.addEventListener('click', (event) => {
-                if (slot.contains(event.target)) return;
+                if (slot.contains(/** @type {Node} */ (event.target))) return;
                 try { node.click(); } catch (error) { debug('[显示优化] 菜单按钮点击失败', error); }
                 this.closeMenus();
             });

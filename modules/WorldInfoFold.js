@@ -353,7 +353,7 @@ export const WorldInfoFold = {
         this.positionAt(panel, anchor, anchorRect);
 
         panel.addEventListener('change', (event) => {
-            const input = event.target.closest('[data-fold-id]');
+            const input = /** @type {Element} */ (event.target).closest('[data-fold-id]');
             if (!input) return;
             getDisplaySettings().wiFoldBlocks[input.dataset.foldId] = Boolean(input.checked);
             saveSettings();
@@ -362,11 +362,11 @@ export const WorldInfoFold = {
         });
 
         panel.addEventListener('click', (event) => {
-            if (event.target.closest('[data-fold-close]') || event.target.closest('[data-fold-action="close"]')) {
+            if (/** @type {Element} */ (event.target).closest('[data-fold-close]') || /** @type {Element} */ (event.target).closest('[data-fold-action="close"]')) {
                 this.closePanel();
                 return;
             }
-            const action = event.target.closest('[data-fold-action]')?.dataset.foldAction;
+            const action = /** @type {Element} */ (event.target).closest('[data-fold-action]')?.dataset.foldAction;
             if (!action) return;
             if (action === 'recommended') {
                 Object.assign(getDisplaySettings().wiFoldBlocks, RECOMMENDED);

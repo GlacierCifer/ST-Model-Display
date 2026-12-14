@@ -33,7 +33,8 @@ export function detectFeatures() {
 
 /**
  * @returns {{apple:boolean, os:string, engine:string, webkit:boolean, ios:boolean,
- *            mac:boolean, iosShell:boolean, label:string, reason:string, features:object}}
+ *            mac:boolean, iosShell:boolean, label:string, reason:string, ua:string,
+ *            features:{contentVisibility:boolean, overflowAnchor:boolean, containment:boolean}}}
  */
 export function detectPlatform() {
     const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';

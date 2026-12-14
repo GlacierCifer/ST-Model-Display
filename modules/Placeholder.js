@@ -131,7 +131,8 @@ export const PlaceholderModule = {
             let debounce = null;
             this._headObserver = new MutationObserver((mutations) => {
                 for (const m of mutations) {
-                    for (const n of m.addedNodes) {
+                    // addedNodes 的声明类型是 Node；下面只处理元素节点（nodeType !== 1 已跳过）
+                    for (const n of /** @type {NodeListOf<Element>} */ (m.addedNodes)) {
                         if (n.nodeType !== 1) continue;
                         if (OWN_STYLE_IDS.includes(n.id)) continue; // 自己插的样式，别自激
                         if (n.tagName === 'STYLE' || n.tagName === 'LINK') {
@@ -170,7 +171,7 @@ export const PlaceholderModule = {
 
         const textarea = document.getElementById(this.TEXTAREA_ID);
         if (textarea) {
-            textarea.placeholder = this.resolveFallbackPlaceholder(textarea);
+            /** @type {HTMLTextAreaElement} */ (textarea).placeholder = this.resolveFallbackPlaceholder(textarea);
         }
     },
 
@@ -269,7 +270,7 @@ export const PlaceholderModule = {
             // 没有可注入的文案时，不写兜底句，把输入框交给主题 / 酒馆自己显示。
             // 但背景 SVG 主题靠 :placeholder-shown 才铺图：属性完全留空时部分内核（WebKit）
             // 会认为没有占位文案，连主题自己的图一起藏掉，所以留一个空格占位。
-            textarea.placeholder = this.findSvgPlaceholder() ? ' ' : '';
+            /** @type {HTMLTextAreaElement} */ (textarea).placeholder = this.findSvgPlaceholder() ? ' ' : '';
             return;
         }
 
@@ -361,7 +362,7 @@ export const PlaceholderModule = {
             }
             // 主题整份重写时规则条数常常不变，再带上 #custom-style 的文本长度（读 Text.data.length 是 O(1)）
             const themeNode = document.getElementById('custom-style')?.firstChild;
-            const themeLength = themeNode && themeNode.nodeType === 3 ? themeNode.data.length : 0;
+            const themeLength = themeNode && themeNode.nodeType === 3 ? /** @type {Text} */ (themeNode).data.length : 0;
             return `${document.styleSheets.length}:${rules}:${themeLength}`;
         } catch (e) {
             return String(Date.now());
@@ -390,11 +391,12 @@ export const PlaceholderModule = {
             try {
                 if (!sheet.cssRules) continue;
                 for (const rule of sheet.cssRules) {
-                    if (rule.selectorText && rule.selectorText.toLowerCase().includes('send_textarea::placeholder')) {
-                        const rawColor = rule.style.getPropertyValue('color');
-                        const rawOpacity = rule.style.getPropertyValue('opacity');
-                        const rawFill = rule.style.getPropertyValue('-webkit-text-fill-color');
-                        const rawFontSize = rule.style.getPropertyValue('font-size');
+                    const styleRule = /** @type {CSSStyleRule} */ (rule);
+                    if (styleRule.selectorText && styleRule.selectorText.toLowerCase().includes('send_textarea::placeholder')) {
+                        const rawColor = styleRule.style.getPropertyValue('color');
+                        const rawOpacity = styleRule.style.getPropertyValue('opacity');
+                        const rawFill = styleRule.style.getPropertyValue('-webkit-text-fill-color');
+                        const rawFontSize = styleRule.style.getPropertyValue('font-size');
 
                         const color = rawColor ? rawColor.replace(/\s/g, '') : '';
                         const opacity = rawOpacity ? rawOpacity.trim() : '';
@@ -491,7 +493,7 @@ export const PlaceholderModule = {
         };
 
         for (const sheet of document.styleSheets) {
-            if (OWN_STYLE_IDS.includes(sheet.ownerNode?.id)) continue;
+            if (OWN_STYLE_IDS.includes(/** @type {Element} */ (sheet.ownerNode)?.id)) continue;
             let rules; try { rules = sheet.cssRules; } catch (e) { continue; }
             if (!rules) continue;
             const found = scan(rules);
@@ -568,7 +570,7 @@ export const PlaceholderModule = {
         };
 
         for (const sheet of document.styleSheets) {
-            if (OWN_STYLE_IDS.includes(sheet.ownerNode?.id)) continue;
+            if (OWN_STYLE_IDS.includes(/** @type {Element} */ (sheet.ownerNode)?.id)) continue;
             let rules;
             try { rules = sheet.cssRules; } catch (e) { continue; }
             if (!rules) continue;

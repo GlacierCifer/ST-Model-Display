@@ -65,7 +65,7 @@ function isLightTheme() {
 }
 
 function selectedBookName() {
-    const select = document.getElementById('world_editor_select');
+    const select = /** @type {HTMLSelectElement} */ (document.getElementById('world_editor_select'));
     return String(select?.selectedOptions?.[0]?.textContent || '').trim();
 }
 
@@ -396,7 +396,7 @@ export const WorldInfoGroups = {
             banner.className = 'stmd-wi-pick-banner';
             banner.innerHTML = `<span class="stmd-wi-pick-text"></span><button type="button" class="menu_button" data-range-cancel="1">取消</button>`;
             banner.addEventListener('click', (event) => {
-                if (event.target.closest('[data-range-cancel]')) {
+                if (/** @type {Element} */ (event.target).closest('[data-range-cancel]')) {
                     event.preventDefault();
                     event.stopPropagation();
                     this.cancelRangeCreate();
@@ -582,14 +582,14 @@ export const WorldInfoGroups = {
             </button>`;
 
         menu.addEventListener('click', (event) => {
-            const option = event.target.closest('[data-gid]');
+            const option = /** @type {Element} */ (event.target).closest('[data-gid]');
             if (option) {
                 event.preventDefault();
                 this.assign(uid, option.dataset.gid);
                 this.closeRowMenu();
                 return;
             }
-            if (event.target.closest('[data-manage]')) {
+            if (/** @type {Element} */ (event.target).closest('[data-manage]')) {
                 event.preventDefault();
                 this.closeRowMenu();
                 this.openManager(anchor);
@@ -641,7 +641,7 @@ export const WorldInfoGroups = {
         this.positionAt(panel, anchor);
 
         panel.addEventListener('click', (event) => {
-            const add = event.target.closest('[data-group-add]');
+            const add = /** @type {Element} */ (event.target).closest('[data-group-add]');
             if (add) {
                 const input = panel.querySelector('.stmd-wi-group-new-input');
                 const name = String(input?.value || '').trim();
@@ -651,19 +651,19 @@ export const WorldInfoGroups = {
                 }
                 return;
             }
-            const del = event.target.closest('[data-group-delete]');
+            const del = /** @type {Element} */ (event.target).closest('[data-group-delete]');
             if (del) {
                 event.preventDefault();
                 this.deleteGroup(del.dataset.groupDelete);
                 return;
             }
-            const rename = event.target.closest('[data-group-rename]');
+            const rename = /** @type {Element} */ (event.target).closest('[data-group-rename]');
             if (rename) {
                 event.preventDefault();
                 this.startRename(rename);
                 return;
             }
-            const range = event.target.closest('[data-group-range]');
+            const range = /** @type {Element} */ (event.target).closest('[data-group-range]');
             if (range) {
                 event.preventDefault();
                 this.closeManager();
@@ -672,7 +672,7 @@ export const WorldInfoGroups = {
         });
         panel.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter') return;
-            const input = event.target.closest('.stmd-wi-group-new-input');
+            const input = /** @type {Element} */ (event.target).closest('.stmd-wi-group-new-input');
             if (!input) return;
             event.preventDefault();
             const name = String(input.value || '').trim();

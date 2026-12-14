@@ -66,7 +66,7 @@ function getSortSelect() {
 }
 
 function selectedBookName() {
-    const select = document.getElementById('world_editor_select');
+    const select = /** @type {HTMLSelectElement} */ (document.getElementById('world_editor_select'));
     return String(select?.selectedOptions?.[0]?.textContent || '').trim();
 }
 

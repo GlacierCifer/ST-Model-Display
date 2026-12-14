@@ -350,7 +350,7 @@ ${rows}
         if (!bar || bar.dataset.bound === '1') return;
         bar.dataset.bound = '1';
         bar.addEventListener('click', (event) => {
-            const tab = event.target.closest('.stmd-tab');
+            const tab = /** @type {Element} */ (event.target).closest('.stmd-tab');
             if (tab) this.setTab(tab.dataset.tab);
         });
         let saved = 'memory';
@@ -410,7 +410,12 @@ ${rows}
         }
     },
 
-    /** 折叠里的子项（父功能的 id → 子功能列表）。 */
+    /**
+     * 折叠里的子项（父功能的 id → 子功能列表）。
+     * @param {string} parentId
+     * @returns {Array<{id:string, title:string, isEnabled?:()=>boolean, onToggle?:Function, inFold?:string}>}
+     *   BETA_FEATURES 是对象字面量数组，filter 谓词会被推断成 never[]；这里按用法显式声明字段。
+     */
     foldChildren(parentId) {
         return BETA_FEATURES.filter((feature) => feature.inFold === parentId);
     },
@@ -441,7 +446,7 @@ ${rows}
         if (!input || input.dataset.bound === '1') return;
         input.dataset.bound = '1';
         input.addEventListener('change', async (event) => {
-            const enabled = Boolean(event.target.checked);
+            const enabled = Boolean(/** @type {HTMLInputElement} */ (event.target).checked);
                     if (typeof feature.onToggle === 'function') {
                         // 只有这一个开关，不再套一层面板
                         feature.onToggle(enabled);
@@ -804,6 +809,7 @@ ${rows}
             Backend.note(result.body.version, result.body.capabilities || Backend.state().caps || {});
         }
         const http = classifyHttp(result.status);
+        /** @type {{state: string, status?: any, detail?: string, body?: any}} */
         let classified = result.status === 0
             ? { ...http, detail: `请求超时 / 网络不可达（${Math.round(PROBE_TIMEOUT_MS / 1000)} 秒）：后端可能慢、或被反代/CDN 拦住` }
             : http;

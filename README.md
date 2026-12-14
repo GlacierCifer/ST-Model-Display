@@ -4,7 +4,7 @@
 
 ![设置面板总览](docs/screenshots/panel-overview.png)
 
-> 当前版本 **1.17.152** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
+> 当前版本 **1.17.156** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
 
 ## 功能一览
 
@@ -174,6 +174,13 @@ modules/
     extension-root.js  # 扩展根目录 / 版本号（打包与源码两种模式都正确）
 test/
   run.mjs              # 纯逻辑自测：node test/run.mjs
+  ui/
+    fixture-entry.js   # 面板夹具入口：假数据渲染真实模块
+    run.mjs            # UI 夹具断言：node test/ui/run.mjs（离线，不需要酒馆）
+types/
+  st-shims.d.ts        # 酒馆本体模块的占位声明（CI 拿不到它们）
+  globals.d.ts         # DOM「现实补丁」+ 酒馆全局（放宽 Element 的理由写在文件头）
+tsconfig.json          # checkJs + JSDoc 的类型检查配置（noEmit，不产出文件）
 docs/screenshots/      # README 用图
 ```
 
@@ -184,7 +191,7 @@ docs/screenshots/      # README 用图
 直连酒馆（HTTP/1.1，同源 6 连接）要排队好几轮。
 
 ```bash
-npm install        # 只装开发依赖（esbuild）
+npm install        # 只装开发依赖（esbuild / typescript / playwright，酒馆不读它们）
 npm run build      # 生成 bundle.js；版本号取自 manifest.json
 ```
 
@@ -195,6 +202,8 @@ npm run build      # 生成 bundle.js；版本号取自 manifest.json
 
 ```bash
 node test/run.mjs              # 16 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
+npm run typecheck              # tsc --checkJs + JSDoc：源码零类型错误（不产出文件）
+npm run test:ui                # 25 项面板 UI 夹具断言（离线渲染真实模块：布局/展开/排序/多选/清理组包）
 node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）
 node test/home-harness.mjs     # 9 项主页分组断言（展开/折叠/置顶/开关还原/重绘重建）
 node test/model-harness.mjs    # 9 项模型名称断言（无图标不叠标签、图标晚到、换模型重画）
@@ -202,8 +211,13 @@ node test/scrollbar-harness.mjs # 3 项滚动条断言（overlay 注入、清除
 node test/day-night-harness.mjs # 26 项昼夜模式断言（切四个轻量主题、切主题/换壁纸、跟随监听、总开关、刷新不被强制切回、面板完整性，结束前还原）
 
 # 或者一次跑完（需要浏览器与本地酒馆）
-npm run test:all               # = test（纯逻辑）+ test:dom（三个 DOM 夹具）
+npm run test:all               # = typecheck + test（纯逻辑）+ test:ui + test:dom（六个 DOM 夹具）
 ```
+
+CI 分两个 job：`check` 跑语法检查、单元测试、类型检查，并校验 `bundle.js` 与源码同步；
+`ui` 装 chromium 后跑 `test:ui`。UI 夹具不需要酒馆在跑——它渲染的是模块本身，
+断言的是「按钮有没有被挤成竖排」「详情有没有被切掉」「排序/勾选/清理有没有按预期联动」这类
+单元测试抓不到、只能量 DOM 的问题。
 
 DOM 夹具默认找 `D:/chrome-win/chrome.exe`（找不到就退到 Edge），Playwright 从
 `STMD_PLAYWRIGHT` → 当前环境 → 本机工具目录依次找；路径都会在报错里列出来。

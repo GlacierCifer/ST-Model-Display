@@ -10,6 +10,22 @@ const RECORD_KEY = 'stmd.daynight.last';
 const AUTO_REASONS = new Set(['init', 'system', 'visible']);
 
 /**
+ * apply() 的结果：plan 的字段 + 这次实际执行的结果（状态条和自测都读它）。
+ * @typedef {object} ApplyDetail
+ * @property {string} mode            follow / day / night
+ * @property {'day'|'night'} effective
+ * @property {string|null} theme      这次要切的主题名（null = 不动）
+ * @property {string|null} wallpaper  这次要换的壁纸名（null = 不动）
+ * @property {string} reason
+ * @property {boolean} skipped
+ * @property {boolean} [disabled]
+ * @property {string} [themeResult]
+ * @property {string} [wallpaperResult]
+ * @property {string} [wallpaperActual]
+ * @property {boolean} [lockedBackground]
+ */
+
+/**
  * 昼夜模式（外观组里的二级菜单）
  *
  * 三个功能：
@@ -395,6 +411,7 @@ export const DayNightModule = {
             theme: plan.theme || '',
             wallpaper: plan.wallpaper || '',
         };
+        /** @type {ApplyDetail} */
         const detail = { ...plan, reason, skipped: false };
 
         // 「上次已经切到这一档、并且生效过」就不再跑一遍。

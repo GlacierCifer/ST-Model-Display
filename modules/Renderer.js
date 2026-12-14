@@ -630,9 +630,14 @@ function applyHeight(record, next) {
 }
 
 
+/**
+ * 「只绑一次 / 只提示一次」的标记直接挂在函数对象上（JS 里常见写法）。
+ * 函数声明没法声明子类型，所以在访问处断言一次。
+ * @typedef {((...args: any[]) => any) & { bound?: boolean, notified?: boolean }} FlaggedFn
+ */
 function bindTouchState() {
-    if (bindTouchState.bound) return;
-    bindTouchState.bound = true;
+    if (/** @type {FlaggedFn} */ (bindTouchState).bound) return;
+    /** @type {FlaggedFn} */ (bindTouchState).bound = true;
     document.addEventListener('touchstart', () => { rt.touching = true; deactivateAllCards(); }, { passive: true });
     document.addEventListener('touchend', () => { setTimeout(() => { rt.touching = false; }, 60); }, { passive: true });
     document.addEventListener('touchcancel', () => { rt.touching = false; }, { passive: true });
@@ -688,8 +693,8 @@ function forwardTap(record, event) {
 }
 
 function bindCardInteraction() {
-    if (bindCardInteraction.bound) return;
-    bindCardInteraction.bound = true;
+    if (/** @type {FlaggedFn} */ (bindCardInteraction).bound) return;
+    /** @type {FlaggedFn} */ (bindCardInteraction).bound = true;
     document.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : null;
         // 我们自己的按钮（查看源码）不算「点卡片」，让它自己的 handler 干活
@@ -711,8 +716,8 @@ function handleRenderEvent(messageId) {
     if (!cfg.enabled) return;
     if (jsrRendererEnabled()) {
         // 用户可能手动又开了酒馆助手渲染器：提示一次，别让人以为坏了
-        if (!handleRenderEvent.notified) {
-            handleRenderEvent.notified = true;
+        if (!/** @type {FlaggedFn} */ (handleRenderEvent).notified) {
+            /** @type {FlaggedFn} */ (handleRenderEvent).notified = true;
             RendererModule.notify('检测到酒馆助手渲染器已开启，本渲染器暂时让位；可在面板点「重新检测并接管」。');
         }
         return;

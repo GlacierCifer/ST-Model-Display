@@ -495,7 +495,7 @@ export const WorldInfoUI = {
             this.restoreHeaderLayout(entry);
             return;
         }
-        const bookName = document.getElementById('world_editor_select')?.selectedOptions?.[0]?.textContent?.trim() || '';
+        const bookName = /** @type {HTMLSelectElement} */ (document.getElementById('world_editor_select'))?.selectedOptions?.[0]?.textContent?.trim() || '';
         const key = `${bookName}::${entry.getAttribute('uid') || ''}`;
 
         // 移动/复制/删除不常用，不放在标题行；挪到展开内容顶部，收起时自然隐藏。

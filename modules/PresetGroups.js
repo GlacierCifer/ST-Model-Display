@@ -533,7 +533,7 @@ export const PresetGroups = {
             banner.className = PICK_BANNER_CLASS;
             banner.innerHTML = `<span class="stmd-pm-pick-text"></span><button type="button" class="menu_button" data-pick-cancel="1">取消</button>`;
             banner.addEventListener('click', (event) => {
-                if (event.target.closest('[data-pick-cancel]')) {
+                if (/** @type {Element} */ (event.target).closest('[data-pick-cancel]')) {
                     event.preventDefault();
                     event.stopPropagation();
                     this.cancelSelection();
@@ -755,7 +755,7 @@ export const PresetGroups = {
 // 组头事件委托
 document.addEventListener('click', (event) => {
     if (!globalThis.__stmdPresetGroups?.isEnabled()) return;
-    if (!event.target.closest(`.${HEAD_CLASS}`)) return;
+    if (!/** @type {Element} */ (event.target).closest(`.${HEAD_CLASS}`)) return;
     globalThis.__stmdPresetGroups.onClick(event);
 });
 

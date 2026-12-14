@@ -151,7 +151,7 @@ export function installFetchWrapper() {
     const original = window.fetch.bind(window);
     originalFetch = original;
     window.fetch = async (input, init = {}) => {
-            const url = typeof input === 'string' ? input : input?.url;
+            const url = typeof input === 'string' ? input : /** @type {Request} */ (input)?.url;
             if (!url || !GEN_RE.test(url)) return original(input, init);
             // 已经确认过没有后端：直接走原地址，不再每次都撞一个 404
             if (Backend.knownAbsent()) return original(input, init);

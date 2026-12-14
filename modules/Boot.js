@@ -49,7 +49,8 @@ try {
 try {
     new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-            touch(entry.responseEnd || 0);
+            // getEntries() 的声明类型是基类 PerformanceEntry；resource 条目实际是 PerformanceResourceTiming
+            touch(/** @type {PerformanceResourceTiming} */ (entry).responseEnd || 0);
             applyResourceEntry(entry);
         }
     }).observe({ type: 'resource', buffered: true });
@@ -168,7 +169,7 @@ function isHidden(el) {
 /** 找到某个接口最近一次请求的完成时刻（相对导航开始）。list 由调用方一次取好，避免每 tick 扫四遍。 */
 function resourceEnd(needle, list = performance.getEntriesByType('resource')) {
     for (let i = list.length - 1; i >= 0; i -= 1) {
-        if (list[i].name.includes(needle)) return Math.round(list[i].responseEnd);
+        if (list[i].name.includes(needle)) return Math.round(/** @type {PerformanceResourceTiming} */ (list[i]).responseEnd);
     }
     return 0;
 }

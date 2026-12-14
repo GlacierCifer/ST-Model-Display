@@ -51,7 +51,7 @@ function wantsBackend(feature) {
 /**
  * 按当前「后端状态 + 用户开关」统一挂载/卸载。
  * 没有需要后端的模块开启时，**不会去探测后端**（省掉那一个请求）。
- * @param {{forceDiscover?: boolean}} options
+ * @param {{forceDiscover?: boolean, discover?: boolean}} options
  */
 export async function applyFeatures({ forceDiscover = false, discover = true } = {}) {
     if (applying) return applying;

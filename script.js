@@ -479,11 +479,11 @@ function schedulePanelBuild() {
     }
 
     document.addEventListener('pointerdown', (event) => {
-        if (event.target?.closest?.('#misc_beautify_settings .inline-drawer-toggle')) build();
+        if (/** @type {Element} */ (event.target)?.closest?.('#misc_beautify_settings .inline-drawer-toggle')) build();
     }, { capture: true, passive: true });
     document.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
-        if (event.target?.closest?.('#misc_beautify_settings .inline-drawer-toggle')) build();
+        if (/** @type {Element} */ (event.target)?.closest?.('#misc_beautify_settings .inline-drawer-toggle')) build();
     }, true);
 
     if (typeof requestIdleCallback === 'function') requestIdleCallback(build, { timeout: 3000 });
@@ -525,7 +525,7 @@ function bindMainSettingsEvents() {
             );
 
             if (textarea) {
-                textarea.placeholder =
+                /** @type {HTMLTextAreaElement} */ (textarea).placeholder =
                     PlaceholderModule.resolveFallbackPlaceholder(textarea);
             }
         }
@@ -791,6 +791,8 @@ function bindMainSettingsEvents() {
         if (!group) return;
         const on = !!RendererModule.getSettings().enabled;
         const wasLive = group.classList.contains('stmd-group-live');
+        // 隐藏计时器直接挂在节点上（只在这个闭包里用）
+        /** @type {HTMLElement & { _stmdHideTimer?: any }} */
         const stateEl = document.getElementById('stmd_render_group_state');
         if (stateEl && on) {
             clearTimeout(stateEl._stmdHideTimer);

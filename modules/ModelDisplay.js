@@ -309,6 +309,11 @@ export const ModelDisplayModule = {
             this.restoreAllFromHistory();
         }
     },
+    /**
+     * 深度查询：先查自己，再下钻 shadowRoot。
+     * @param {string} selector
+     * @param {Document|Element} [root] 默认整篇文档
+     */
     deepQuerySelector(selector, root = document) {
         try {
             const found = root.querySelector(selector);
@@ -659,7 +664,7 @@ export const ModelDisplayModule = {
             this.chatContentObserver = new MutationObserver(mutations => {
                 for (const mutation of mutations) {
                     if (mutation.type === 'childList') {
-                        const added = Array.from(mutation.addedNodes).filter(n => n.nodeType === 1).flatMap(n => n.matches('.mes') ? [n] : Array.from(n.querySelectorAll('.mes')));
+                        const added = Array.from(/** @type {NodeListOf<Element>} */ (mutation.addedNodes)).filter(n => n.nodeType === 1).flatMap(n => n.matches('.mes') ? [n] : Array.from(n.querySelectorAll('.mes')));
                         if (added.length > 0) { requestAnimationFrame(() => added.forEach(m => this.processAndRecordMessage(m))); }
                     }
                 }
@@ -669,7 +674,7 @@ export const ModelDisplayModule = {
         this.chatContainerObserver = new MutationObserver(mutations => {
             for (const mutation of mutations) {
                 if (mutation.type === 'childList') {
-                    for (const node of mutation.addedNodes) {
+                    for (const node of /** @type {NodeListOf<Element>} */ (mutation.addedNodes)) {
                         if (node.nodeType === 1 && node.id === 'chat') { this.restoreAllFromHistory(); this.startObservers(); break; }
                     }
                 }

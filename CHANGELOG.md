@@ -1,3 +1,18 @@
+## 1.17.156 — 2026-12-14
+
+### 工程（没有新功能，运行时行为不变）
+- **类型检查**：接入 `tsc --checkJs`（`npm run typecheck`，CI 卡住）。127 条错误清到 0，
+  全靠 JSDoc 边界断言与补齐契约，**没有一条 `@ts-ignore`**。为此加了 `tsconfig.json`、
+  `types/st-shims.d.ts`（酒馆本体模块占位）、`types/globals.d.ts`（DOM 现实补丁 + 全局声明）。
+  `Element` 统一放宽的理由写在 `types/globals.d.ts` 文件头——300 多处逐一断言不如把类型检查的
+  力气留给真正会错的契约。
+- **UI 夹具**：`npm run test:ui`（25 项，离线渲染真实面板模块，不需要酒馆在后端）。覆盖布局、
+  展开详情、排序切换、全选/反选、清理组包、窄屏按钮不被挤成竖排。CI 新增独立 `ui` job。
+- 顺带修出的真实问题：`*/scripts/*.js` 的通配环境模块从来没生效（TS 只认单个 `*`）；
+  `globals.d.ts` 的 `hidden: boolean` 与 lib.dom 的 `boolean | "until-found"` 冲突，误报约 10 条。
+- 记录一个**已知功能缺口**（这次没改行为）：`ResumeGen` / `SaveGzip` 的 fetch 包装只认字符串和
+  `Request`，`fetch(new URL(...))` 会静默不接管。要修时把 `input?.url` 换成 `input instanceof URL ? input.href : input?.url`。
+
 ## 1.17.155 — 2026-12-14
 
 ### 修复（预估会算出「可省 > 总体积」）
@@ -1941,7 +1956,6 @@
 ## 1.6.2
 
 - 主页按角色分组（初版）
-
 
 
 

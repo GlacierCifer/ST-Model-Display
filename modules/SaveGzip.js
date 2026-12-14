@@ -47,8 +47,8 @@ export const SaveGzip = {
         let gzipBroken = false;
         window.fetch = async (input, init = {}) => {
             try {
-                const url = typeof input === 'string' ? input : input?.url;
-                const method = String(init?.method || (input?.method) || 'GET').toUpperCase();
+                const url = typeof input === 'string' ? input : /** @type {Request} */ (input)?.url;
+                const method = String(init?.method || /** @type {Request} */ (input)?.method || 'GET').toUpperCase();
                 const body = init?.body;
                 if (!this.enabled() || gzipBroken || method !== 'POST' || !url || !SAVE_RE.test(url)) return original(input, init);
                 if (typeof body !== 'string' || body.length < MIN_BYTES) return original(input, init);

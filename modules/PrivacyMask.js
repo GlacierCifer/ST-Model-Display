@@ -156,7 +156,7 @@ export const PrivacyMaskModule = {
                     for (const node of mutation.addedNodes) {
                         if (node.nodeType !== Node.ELEMENT_NODE) continue;
                         // 正文由渲染前钩子处理：.mes_text 里的变化一律不看
-                        if (this.bodyByHook() && node.closest?.('.mes_text')) continue;
+                        if (this.bodyByHook() && /** @type {Element} */ (node).closest?.('.mes_text')) continue;
                         this._pending.add(node);
                         changed = true;
                     }

@@ -51,7 +51,9 @@ function bodyOf(init) {
  * 把一层缓存套在 fetch 上。返回新的 fetch —— 测试可以直接拿假 original 调它。
  *
  * @param {Function} original 原始 fetch
- * @param {{startupHoldMs?:number, now?:()=>number}} options
+ * @param {{startupHoldMs?:number, now?:()=>number,
+ *          timer?:{set:(fn:()=>void, ms:number)=>any, clear:(id:any)=>void},
+ *          canDefer?:()=>boolean}} options
  *   startupHoldMs：页面加载后这段时间内的保存先「压住」，到点只发最后一份（冷启动实测会连发 5 份
  *   内容完全相同的 3.5 MB 快照，等于白传 4 份；压住后只发 1 份）。测试默认 0 = 不压。
  */
