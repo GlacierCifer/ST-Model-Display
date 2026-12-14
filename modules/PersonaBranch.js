@@ -20,6 +20,7 @@ import { callGenericPopup, POPUP_TYPE, POPUP_RESULT } from '../../../../popup.js
 import { debug } from './util.js';
 import {
     BRANCH_TITLE,
+    rootOf,
     nextTreeIndex,
     siblingsOf,
     depthOf,
@@ -583,7 +584,8 @@ export const PersonaBranchModule = {
     async openBranchPopup(card) {
         if (!this.settings().enabled || !card || this._popupOpen) return;
         const current = this.currentAvatar();
-        const group = current ? this.group(current) : [];
+        const anchor = card.getAttribute('data-avatar-id') || current;
+        const group = anchor ? this.group(anchor) : [];
         if (group.length <= 1) return;
 
         const personas = this.personas();
@@ -702,83 +704,112 @@ export const PersonaBranchModule = {
      */
     decorateList() {
         if (!this.settings().enabled) return;
+        const panel = document.getElementById('PersonaManagement');
+        if (!panel || panel.offsetParent === null) return;
         const block = document.querySelector('#user_avatar_block');
         if (!block) {
             this._stackSig = '';
             return;
         }
 
-        const avatar = this.currentAvatar();
+        const current = this.currentAvatar();
+        const records = this.syncRecords();
+        const personas = this.personas();
         const cards = [...block.querySelectorAll('.avatar-container')];
-        const currentCard = cards.find((card) => card.getAttribute('data-avatar-id') === avatar);
-        if (!currentCard || currentCard.offsetParent === null) {
-            // 当前卡不在这一页（或被搜索过滤掉了）：不碰原生列表，避免误藏。
-            this.clearStackDecoration();
-            return;
+        const cardMap = new Map(cards.map((card) => [
+            card.getAttribute('data-avatar-id'),
+            card,
+        ]));
+
+        // 把所有人设按树分组：有分支的树都收成一张代表卡；
+        // 当前人设所在的树用当前分支当封面，其它树用根当封面。
+        const byRoot = new Map();
+        for (const avatar of Object.keys(personas)) {
+            const root = rootOf(records, avatar);
+            if (!byRoot.has(root)) byRoot.set(root, []);
+            byRoot.get(root).push(avatar);
+        }
+        const trees = [];
+        const treeByAvatar = new Map();
+        for (const [root, members] of byRoot) {
+            if (members.length <= 1) continue;
+            const rep = members.includes(current) ? current : root;
+            const card = cardMap.get(rep);
+            // 代表卡不在这一页/被搜索过滤掉时不硬藏，显示原生列表。
+            if (!card || card.offsetParent === null) continue;
+            const tree = { root, members, rep, card };
+            trees.push(tree);
+            for (const id of members) treeByAvatar.set(id, tree);
         }
 
-        const group = avatar ? this.group(avatar) : [];
-        if (group.length <= 1) {
-            this.clearStackDecoration();
-            return;
-        }
-
-        const hiddenIds = new Set(group.filter((id) => id !== avatar));
-        const layerIds = group.filter((id) => id !== avatar).slice(0, 2);
         const sig = [
-            avatar,
-            group.join(','),
+            current,
             cards.map((card) => card.getAttribute('data-avatar-id')).join(','),
+            trees.map((tree) => `${tree.rep}:${tree.members.join(',')}`).join(';'),
         ].join('|');
-        const layerCount = currentCard.querySelectorAll(`.${STACK_LAYER_CLASS}`).length;
-        const badgeCount = currentCard.querySelector('.stmd-stack-count')?.textContent;
-        const hiddenOk = cards
-            .filter((card) => hiddenIds.has(card.getAttribute('data-avatar-id')))
-            .every((card) => card.classList.contains(HIDDEN_CLASS));
-        if (this._stackSig === sig
-            && currentCard.classList.contains(STACK_HOST_CLASS)
-            && layerCount === layerIds.length
-            && badgeCount === String(group.length)
-            && hiddenOk) {
-            return;
-        }
-        this._stackSig = sig;
-
-        // 同一棵树只留当前这一张；当前卡永远不隐藏。
-        cards.forEach((card) => {
+        const hiddenOk = cards.every((card) => {
             const id = card.getAttribute('data-avatar-id');
-            card.classList.toggle(HIDDEN_CLASS, hiddenIds.has(id));
+            const tree = treeByAvatar.get(id);
+            return card.classList.contains(HIDDEN_CLASS) === Boolean(tree && tree.rep !== id);
         });
-
-        currentCard.classList.add(STACK_HOST_CLASS);
-        const avatarEl = currentCard.querySelector('.avatar');
-        if (!avatarEl) return;
-        avatarEl.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
+        const hostOk = cards.every((card) => {
+            const id = card.getAttribute('data-avatar-id');
+            const tree = treeByAvatar.get(id);
+            return card.classList.contains(STACK_HOST_CLASS) === Boolean(tree && tree.rep === id);
+        });
+        const layersOk = trees.every((tree) => (
+            tree.card.querySelectorAll(`.${STACK_LAYER_CLASS}`).length === Math.min(2, tree.members.length - 1)
+            && tree.card.querySelector('.stmd-stack-count')?.textContent === String(tree.members.length)
+        ));
+        if (this._stackSig === sig && hiddenOk && hostOk && layersOk) return;
+        this._stackSig = sig;
 
         const srcMap = new Map(cards.map((card) => [
             card.getAttribute('data-avatar-id'),
             this.avatarSrc(card),
         ]));
-        layerIds.forEach((id, index) => {
-            const src = srcMap.get(id)
-                || `/thumbnail?type=avatar&file=${encodeURIComponent(id)}`;
-            const layer = document.createElement('span');
-            layer.className = STACK_LAYER_CLASS;
-            layer.setAttribute('aria-hidden', 'true');
-            layer.dataset.stmdStackIndex = String(index + 1);
-            layer.style.backgroundImage = `url("${String(src).replace(/"/g, '%22')}")`;
-            avatarEl.insertBefore(layer, avatarEl.firstChild);
-        });
 
-        let badge = currentCard.querySelector('.stmd-stack-count');
-        if (!badge) {
-            badge = document.createElement('span');
+        // 先清掉所有非代表卡的堆叠状态，并统一设置隐藏。
+        for (const card of cards) {
+            const id = card.getAttribute('data-avatar-id');
+            const tree = treeByAvatar.get(id);
+            if (!tree || tree.rep !== id) {
+                card.classList.remove(STACK_HOST_CLASS);
+                card.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
+                card.querySelectorAll('.stmd-stack-count').forEach((badge) => badge.remove());
+            }
+            card.classList.toggle(HIDDEN_CLASS, Boolean(tree && tree.rep !== id));
+        }
+
+        // 每棵树只画代表卡：当前树的封面是当前分支，其它树是根。
+        for (const tree of trees) {
+            const card = tree.card;
+            card.classList.remove(HIDDEN_CLASS);
+            card.classList.add(STACK_HOST_CLASS);
+            const avatarEl = card.querySelector('.avatar');
+            if (!avatarEl) continue;
+            avatarEl.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
+            avatarEl.querySelectorAll('.stmd-stack-count').forEach((badge) => badge.remove());
+
+            const others = tree.members.filter((id) => id !== tree.rep).slice(0, 2);
+            others.forEach((id, index) => {
+                const src = srcMap.get(id)
+                    || `/thumbnail?type=avatar&file=${encodeURIComponent(id)}`;
+                const layer = document.createElement('span');
+                layer.className = STACK_LAYER_CLASS;
+                layer.setAttribute('aria-hidden', 'true');
+                layer.dataset.stmdStackIndex = String(index + 1);
+                layer.style.backgroundImage = `url("${String(src).replace(/"/g, '%22')}")`;
+                avatarEl.insertBefore(layer, avatarEl.firstChild);
+            });
+
+            const badge = document.createElement('span');
             badge.className = 'stmd-stack-count';
             badge.setAttribute('aria-hidden', 'true');
+            badge.textContent = String(tree.members.length);
+            badge.title = `同一棵树共 ${tree.members.length} 个`;
             avatarEl.appendChild(badge);
         }
-        badge.textContent = String(group.length);
-        badge.title = `同一棵树共 ${group.length} 个`;
     },
 
     /** 关掉开关时把注入物、观察器、还没关的弹窗一起收干净。 */
