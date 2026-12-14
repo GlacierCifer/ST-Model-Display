@@ -1980,24 +1980,15 @@ body[data-theme="dark"] .stmd-beta-warn {
 }
 
 /* ── 扩展体积清理面板 ── */
-.stmd-ext-row {
+.stmd-ext-toolbar {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
-    margin: 4px 0 8px;
+    margin: 4px 0 6px;
 }
 
-.stmd-ext-row select {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 4px 6px;
-    border-radius: 6px;
-    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-    background: transparent;
-    color: inherit;
-    font-size: 0.86em;
-}
-
-.stmd-ext-row button,
+.stmd-ext-toolbar button,
 .stmd-ext-actions button {
     padding: 4px 10px;
     border-radius: 6px;
@@ -2006,11 +1997,142 @@ body[data-theme="dark"] .stmd-beta-warn {
     color: inherit !important;
     cursor: pointer;
     font-size: 0.86em;
+    /* 按钮不许被挤窄：两个汉字被压到一行放不下时会竖着排（以前的「探测」就是这样） */
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
-.stmd-ext-total {
-    font-size: 0.86em;
-    margin: 2px 0 6px;
+.stmd-ext-toolbar button:hover,
+.stmd-ext-actions button:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent) !important;
+}
+
+.stmd-ext-toolbar button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.stmd-ext-hint {
+    font-size: 0.8em;
+    opacity: 0.6;
+    line-height: 1.5;
+}
+
+.stmd-ext-list {
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    /* 扩展多的机器上二十几行会把面板拉得很长、把下面的动作和按钮顶到屏幕外；
+       列表自己滚：上面的「全选/反选」和下面的「清理所选…」始终在手边 */
+    max-height: min(52vh, 380px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+.stmd-ext-item {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.stmd-ext-item:hover {
+    background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.stmd-ext-pick {
+    display: flex;
+    align-items: center;
+    padding: 7px 6px 0 0;
+    cursor: pointer;
+}
+
+.stmd-ext-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 0;
+    border: 0 !important;
+    background: transparent !important;
+    color: inherit !important;
+    font-size: 0.84em;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.stmd-ext-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.stmd-ext-scope {
+    flex: 0 0 auto;
+    font-size: 0.88em;
+    opacity: 0.5;
+}
+
+.stmd-ext-size {
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.stmd-ext-size.is-dim {
+    opacity: 0.45;
+}
+
+.stmd-ext-caret {
+    flex: 0 0 auto;
+    opacity: 0.55;
+}
+
+.stmd-ext-detail {
+    grid-column: 2 / -1;
+    padding: 0 0 8px;
+    font-size: 0.82em;
+}
+
+.stmd-ext-line {
+    opacity: 0.75;
+    line-height: 1.6;
+}
+
+.stmd-ext-fail {
+    color: #d05a5a;
+}
+
+.stmd-ext-cleaned {
+    color: color-mix(in srgb, #4a9a5a 80%, currentColor);
+}
+
+.stmd-ext-est-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 2px 10px;
+    margin: 4px 0;
+}
+
+.stmd-ext-est {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    opacity: 0.8;
+}
+
+.stmd-ext-est span {
+    white-space: nowrap;
+}
+
+.stmd-ext-est b {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.stmd-ext-est.is-dim {
+    opacity: 0.4;
 }
 
 .stmd-ext-bars {
@@ -2025,13 +2147,6 @@ body[data-theme="dark"] .stmd-beta-warn {
 .stmd-ext-bars span {
     opacity: 0.65;
     margin-right: 4px;
-}
-
-.stmd-ext-detail {
-    font-size: 0.78em;
-    white-space: pre-wrap;
-    opacity: 0.8;
-    margin: 6px 0 0;
 }
 
 .stmd-ext-action {
@@ -2049,11 +2164,6 @@ body[data-theme="dark"] .stmd-beta-warn {
     font-size: 0.92em;
     opacity: 0.6;
     line-height: 1.5;
-}
-
-.stmd-ext-est {
-    font-size: 0.9em;
-    opacity: 0.7;
 }
 
 .stmd-ext-danger span:nth-child(2) {

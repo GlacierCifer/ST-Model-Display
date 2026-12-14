@@ -1,5 +1,6 @@
 /** 自定义面板：角色卡去重 / 扩展体积清理 / iOS 修复。通用面板在 Beta.js，这里只放需要自己画 UI 的。 */
 import { classifyHttp } from './classify.js';
+import { escapeHtml } from '../util.js';
 
 export const PATCH_STATUS = {
     applied: { text: '已启用', tone: 'ok' },
@@ -192,33 +193,119 @@ export function bindPatchesPanel(feature, module, panel) {
 /**
  * 扩展体积清理面板。
  *
- * 交互按「先看清楚，再动手」设计：选扩展 → 探测 → 看到体积构成和每项预计回收量 →
- * 勾选动作 → 两次确认才真删。默认勾「安全」的两项（git gc / 删垃圾文件）。
+ * 交互按「先看清楚，再动手」设计：一次扫描全部 → 列表里逐项看体积构成和每项预计回收量 →
+ * 勾选要清的扩展 + 清理动作 → 两次确认才真删。默认勾「安全」的两项（git gc / 删垃圾文件）。
+ *
+ * 为什么是「先列表再逐项探测」：扩展有二十几个，逐个选下拉再点探测太慢；
+ * 全部扫描用同一个 /extensions/scan 接口并发 3 个跑，边扫边出行，扫完按体积倒序。
  */
 export const EXT_ACTIONS = [
     {
-        id: 'gc', label: '压实 git 历史（安全）', risk: 'safe',
+        id: 'gc', label: '压实 git 历史（安全）', short: '压实 git', risk: 'safe',
         desc: 'git gc --prune=now：保留完整历史，只把松散对象压实。',
         estimate: (report) => report.estimate?.gcMB || 0,
     },
     {
-        id: 'junk', label: '删垃圾文件（安全）', risk: 'safe',
+        id: 'junk', label: '删垃圾文件（安全）', short: '垃圾文件', risk: 'safe',
         desc: '只删 *.bak / *.orig / *.log / .DS_Store 这类文件，不动源码。',
         estimate: (report) => report.estimate?.junkMB || 0,
     },
     {
-        id: 'nodeModules', label: '删依赖 / 缓存目录（谨慎）', risk: 'warn',
+        id: 'nodeModules', label: '删依赖 / 缓存目录（谨慎）', short: '依赖目录', risk: 'warn',
         desc: 'node_modules、__pycache__ 等。若扩展运行时要靠它，删掉可能报错，需要重装扩展。',
         estimate: (report) => report.estimate?.nodeModulesMB || 0,
     },
     {
-        id: 'shallow', label: '裁掉 git 历史（危险）', risk: 'danger',
+        id: 'shallow', label: '裁掉 git 历史（危险）', short: '裁掉历史', risk: 'danger',
         desc: 'git fetch --depth=1：体积骤降，但历史不可回滚，之后扩展「更新」可能失败，需要重装。',
         estimate: (report) => report.estimate?.shallowMB || 0,
     },
 ];
 
-const extState = { list: [], current: '', report: null };
+/**
+ * 面板的跨渲染状态。扫描结果、勾选、展开都留在这里，
+ * 关掉开关再打开（面板重新挂载）时不用重扫一遍。
+ */
+const extState = {
+    list: [],
+    reports: new Map(),   // name → 探测报告（含 ok:false 的失败）
+    cleaned: new Map(),   // name → 上次清理结果 { savedMB, results }
+    selected: new Set(),
+    expanded: new Set(),
+    scanning: false,
+    done: 0,
+    total: 0,
+};
+
+const extSize = (name) => {
+    const report = extState.reports.get(name);
+    return report?.ok === true ? Number(report.totalMB || 0) : null;
+};
+
+/** 单行：勾选框 + 名称/范围/体积抬头（点抬头展开详情）。 */
+function extRowHtml(item) {
+    const report = extState.reports.get(item.name);
+    const size = extSize(item.name);
+    const open = extState.expanded.has(item.name);
+    const picked = extState.selected.has(item.name);
+    const sizeText = size === null
+        ? (report ? '探测失败' : (extState.scanning ? '扫描中…' : '未扫描'))
+        : extMb(size);
+    return `
+                                <div class="stmd-ext-item${open ? ' is-open' : ''}" data-ext-item="${escapeHtml(item.name)}">
+                                    <label class="stmd-ext-pick" title="选中这个扩展">
+                                        <input type="checkbox" data-ext-pick="${escapeHtml(item.name)}"${picked ? ' checked' : ''}>
+                                    </label>
+                                    <button type="button" class="stmd-ext-head" data-ext-head="${escapeHtml(item.name)}" aria-expanded="${open ? 'true' : 'false'}">
+                                        <span class="stmd-ext-name">${escapeHtml(item.name)}</span>
+                                        <span class="stmd-ext-scope">${escapeHtml(item.scope || '')}</span>
+                                        <span class="stmd-ext-size${size === null ? ' is-dim' : ''}">${sizeText}</span>
+                                        <span class="stmd-ext-caret">${open ? '▾' : '▸'}</span>
+                                    </button>
+                                    <div class="stmd-ext-detail"${open ? '' : ' hidden'}>${extDetailHtml(item)}</div>
+                                </div>`;
+}
+
+/** 展开后的详情：体积构成 + git 统计 + 每个动作预计能省多少 + 垃圾文件示例。 */
+function extDetailHtml(item) {
+    const report = extState.reports.get(item.name);
+    const cleaned = extState.cleaned.get(item.name);
+    if (!report) {
+        return extState.scanning
+            ? '<div class="stmd-ext-line">正在扫描…</div>'
+            : '<div class="stmd-ext-line">还没扫描：点上方「全部扫描」看这个扩展的体积构成。</div>';
+    }
+    if (report.ok !== true) {
+        return `<div class="stmd-ext-line stmd-ext-fail">探测失败：${escapeHtml(report.reason || '未知原因')}</div>`;
+    }
+    const parts = report.parts || {};
+    const estimates = EXT_ACTIONS.map((action) => {
+        const value = Number(action.estimate(report) || 0);
+        return `<div class="stmd-ext-est${value > 0 ? '' : ' is-dim'}"><span>${action.short}</span><b>${value > 0 ? `~${extMb(value)}` : '—'}</b></div>`;
+    }).join('');
+    const junk = (report.junkExamples || []).slice(0, 4).map(escapeHtml).join('、');
+    const where = report.isRepo
+        ? (report.branch ? `分支 ${escapeHtml(report.branch)}` : 'git 仓库')
+        : '非 git 目录';
+    const git = report.git
+        ? ` · ${report.git.count ?? '?'} 个松散对象 / 打包 ${extMb((report.git.sizeKB || 0) / 1024)}`
+        : '';
+    const lastClean = cleaned
+        ? `<div class="stmd-ext-line stmd-ext-cleaned">上次清理省 ${extMb(cleaned.savedMB)}：`
+            + `${(cleaned.results || []).map((row) => `${row.ok ? '✓' : '✗'} ${escapeHtml(row.action)} ${escapeHtml(row.detail || '')}`).join('；')}</div>`
+        : '';
+    return `
+                                        <div class="stmd-ext-bars">
+                                            <div><span>源码</span><b>${extMb(parts.sourceMB)}</b></div>
+                                            <div><span>git 历史</span><b>${extMb(parts.gitMB)}</b></div>
+                                            <div><span>依赖/缓存</span><b>${extMb(parts.nodeModulesMB)}</b></div>
+                                            <div><span>垃圾文件</span><b>${extMb(parts.junkMB)}</b></div>
+                                        </div>
+                                        <div class="stmd-ext-line">${report.files ?? '?'} 个文件 · ${where}${git}</div>
+                                        <div class="stmd-ext-est-grid">${estimates}</div>
+                                        ${junk ? `<div class="stmd-ext-line stmd-ext-junk">垃圾示例：${junk}</div>` : ''}
+                                        ${lastClean}`;
+}
 
 // ── 角色卡去重面板 ────────────────────────────────────────
 export function renderDedupePanel(feature, module) {
@@ -290,23 +377,26 @@ function extMb(value) {
 
 export function renderExtPanel(feature, module) {
     const body = module.stateOf(feature.id).body || {};
-    extState.list = body.extensions || [];
-    const options = extState.list
-        .map((item) => `<option value="${item.name}">${item.name}${item.isRepo ? '' : '（非 git）'}</option>`)
-        .join('');
+    extState.list = Array.isArray(body.extensions) ? body.extensions : [];
+    // 清掉已经不存在的扩展，别留着幽灵勾选
+    const names = new Set(extState.list.map((item) => item.name));
+    for (const name of [...extState.selected]) if (!names.has(name)) extState.selected.delete(name);
+    for (const name of [...extState.expanded]) if (!names.has(name)) extState.expanded.delete(name);
     const actionsHtml = EXT_ACTIONS.map((action) => `
                                 <label class="stmd-ext-action stmd-ext-${action.risk}">
                                     <input type="checkbox" data-ext-action="${action.id}"${action.risk === 'safe' ? ' checked' : ''}>
                                     <span>${action.label}</span>
-                                    <span class="stmd-ext-est" data-ext-est="${action.id}"></span>
                                     <span class="stmd-ext-desc">${action.desc}</span>
                                 </label>`).join('');
     return `
-                            <div class="stmd-ext-row">
-                                <select id="stmd_ext_select">${options}</select>
-                                <button type="button" id="stmd_ext_scan">探测</button>
+                            <div class="stmd-ext-toolbar">
+                                <button type="button" id="stmd_ext_scan_all">全部扫描</button>
+                                <button type="button" id="stmd_ext_all">全选</button>
+                                <button type="button" id="stmd_ext_invert">反选</button>
+                                <span class="stmd-ext-hint" id="stmd_ext_hint"></span>
                             </div>
-                            <div class="stmd-ext-report" id="stmd_ext_report"></div>
+                            <div class="stmd-beta-line" id="stmd_ext_note"></div>
+                            <div class="stmd-ext-list" id="stmd_ext_list"></div>
                             <div class="stmd-ext-actions">${actionsHtml}</div>
                             <div class="stmd-beta-actions">
                                 <button type="button" id="stmd_ext_run" disabled>清理所选…</button>
@@ -314,96 +404,215 @@ export function renderExtPanel(feature, module) {
 }
 
 export function bindExtPanel(feature, module, panel) {
-    const select = panel.querySelector('#stmd_ext_select');
-    const scanBtn = panel.querySelector('#stmd_ext_scan');
+    const listEl = panel.querySelector('#stmd_ext_list');
+    const noteEl = panel.querySelector('#stmd_ext_note');
+    const hintEl = panel.querySelector('#stmd_ext_hint');
+    const scanBtn = panel.querySelector('#stmd_ext_scan_all');
+    const allBtn = panel.querySelector('#stmd_ext_all');
+    const invertBtn = panel.querySelector('#stmd_ext_invert');
     const runBtn = panel.querySelector('#stmd_ext_run');
-    const reportEl = panel.querySelector('#stmd_ext_report');
 
-    const renderReport = (report) => {
-        if (!report || report.ok !== true) {
-            reportEl.innerHTML = `<div class="stmd-beta-line">探测失败：${report?.reason || '未知原因'}</div>`;
-            runBtn.disabled = true;
-            return;
-        }
-        extState.report = report;
-        reportEl.innerHTML = `
-                                <div class="stmd-ext-total">总体积 ${extMb(report.totalMB)} · ${report.files} 个文件${report.branch ? ` · 分支 ${report.branch}` : ''}</div>
-                                <div class="stmd-ext-bars">
-                                    <div><span>源码</span><b>${extMb(report.parts.sourceMB)}</b></div>
-                                    <div><span>git 历史</span><b>${extMb(report.parts.gitMB)}</b></div>
-                                    <div><span>依赖/缓存</span><b>${extMb(report.parts.nodeModulesMB)}</b></div>
-                                    <div><span>垃圾文件</span><b>${extMb(report.parts.junkMB)}</b></div>
-                                </div>
-                                ${report.git ? `<div class="stmd-beta-line">git：${report.git.count ?? '?'} 个松散对象 · 打包 ${extMb((report.git.sizeKB || 0) / 1024)}</div>` : ''}`;
-        for (const action of EXT_ACTIONS) {
-            const el = panel.querySelector(`[data-ext-est="${action.id}"]`);
-            if (el) el.textContent = action.estimate(report) > 0 ? `预计省 ~${extMb(action.estimate(report))}` : '';
-        }
-        runBtn.disabled = false;
+    const note = (text) => { if (noteEl) noteEl.textContent = text || ''; };
+    const checkedActions = () => [...panel.querySelectorAll('[data-ext-action]')]
+        .filter((input) => input.checked)
+        .map((input) => input.dataset.extAction);
+
+    const updateHint = () => {
+        if (!hintEl) return;
+        const scanned = [...extState.reports.values()].filter((report) => report?.ok === true);
+        const total = scanned.reduce((sum, report) => sum + Number(report.totalMB || 0), 0);
+        const pickedMB = [...extState.selected].reduce((sum, name) => sum + (extSize(name) || 0), 0);
+        const parts = [`${extState.list.length} 个扩展`];
+        if (scanned.length) parts.push(`已扫 ${scanned.length} · 合计 ${extMb(total)}`);
+        if (extState.selected.size) parts.push(`已选 ${extState.selected.size} 个 · ${extMb(pickedMB)}`);
+        hintEl.textContent = parts.join(' · ');
     };
 
-    scanBtn?.addEventListener('click', async () => {
-        const name = select?.value;
-        if (!name) return;
-        scanBtn.disabled = true;
-        reportEl.innerHTML = '<div class="stmd-beta-line">探测中…（大扩展可能要几秒）</div>';
-        const result = await module.fetchJson('/api/plugins/tavern-tools/extensions/scan', {
-            method: 'POST',
-            body: JSON.stringify({ name }),
-        });
-        scanBtn.disabled = false;
-        if (result.status !== 200) {
-            module.setState(feature, classifyHttp(result.status));
-            return;
-        }
-        extState.current = name;
-        renderReport(result.body);
-    });
+    const updateRun = () => {
+        if (!runBtn) return;
+        runBtn.disabled = extState.scanning || !extState.selected.size || !checkedActions().length;
+    };
 
-    runBtn?.addEventListener('click', async () => {
-        const name = select?.value || extState.current;
-        const actions = [...panel.querySelectorAll('[data-ext-action]')]
-            .filter((input) => input.checked)
-            .map((input) => input.dataset.extAction);
-        if (!name) return;
-        if (!actions.length) {
-            alert('先勾选要清理的项目。');
+    const renderList = () => {
+        if (!listEl) return;
+        if (!extState.list.length) {
+            listEl.innerHTML = '<div class="stmd-beta-line">后端没有列出任何扩展。</div>';
+            updateHint();
+            updateRun();
             return;
         }
-        const report = extState.report || {};
-        const lines = EXT_ACTIONS
-            .filter((action) => actions.includes(action.id))
-            .map((action) => `· ${action.label}\n  ${action.risk === 'danger' ? '⚠ ' : ''}${action.desc}`);
+        // 扫描中保持字母序（一行一行冒出来时按体积跳来跳去太晃眼），扫完再按体积倒序
+        const items = [...extState.list].sort((a, b) => {
+            if (extState.scanning) return a.name.localeCompare(b.name);
+            const sizeA = extSize(a.name);
+            const sizeB = extSize(b.name);
+            if (sizeA === null && sizeB === null) return a.name.localeCompare(b.name);
+            if (sizeA === null) return 1;
+            if (sizeB === null) return -1;
+            return sizeB - sizeA;
+        });
+        listEl.innerHTML = items.map(extRowHtml).join('');
+        updateHint();
+        updateRun();
+    };
+
+    const scanAll = async () => {
+        if (extState.scanning || !extState.list.length) return;
+        extState.scanning = true;
+        extState.done = 0;
+        extState.total = extState.list.length;
+        extState.reports.clear();
+        extState.cleaned.clear();
+        if (scanBtn) { scanBtn.disabled = true; scanBtn.textContent = '扫描中…'; }
+        note('准备扫描…');
+        renderList();
+        const queue = extState.list.map((item) => item.name);
+        let cursor = 0;
+        const worker = async () => {
+            while (cursor < queue.length) {
+                const name = queue[cursor];
+                cursor += 1;
+                let report;
+                try {
+                    const result = await module.fetchJson('/api/plugins/tavern-tools/extensions/scan', {
+                        method: 'POST',
+                        body: JSON.stringify({ name }),
+                    });
+                    report = result.status === 200
+                        ? result.body
+                        : { ok: false, reason: result.status ? `HTTP ${result.status}` : '没连上后端（超时）' };
+                } catch (error) {
+                    report = { ok: false, reason: String(error?.message || error) };
+                }
+                extState.reports.set(name, report);
+                extState.done += 1;
+                note(`扫描中 ${extState.done}/${extState.total}：${name}`);
+                renderList();
+            }
+        };
+        // 并发 3：串行扫二十几个太慢；全并发会把酒馆的同步目录遍历挤成一条长队
+        await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
+        extState.scanning = false;
+        if (scanBtn) { scanBtn.disabled = false; scanBtn.textContent = '重新扫描'; }
+        const reports = [...extState.reports.values()];
+        const failed = reports.filter((report) => report?.ok !== true).length;
+        const total = reports.reduce((sum, report) => sum + (report?.ok === true ? Number(report.totalMB || 0) : 0), 0);
+        note(`扫描完成：${reports.length - failed} 个成功${failed ? `、${failed} 个失败` : ''}，合计 ${extMb(total)}。`
+            + '点行首展开看构成；按体积从大到小排在上面');
+        renderList();
+    };
+
+    const cleanSelected = async () => {
+        const names = [...extState.selected];
+        const actions = checkedActions();
+        if (!names.length) { alert('先勾选要清理的扩展。'); return; }
+        if (!actions.length) { alert('先勾选要清理的项目。'); return; }
+        const picked = EXT_ACTIONS.filter((action) => actions.includes(action.id));
+        const estimate = names.reduce((sum, name) => {
+            const report = extState.reports.get(name);
+            if (report?.ok !== true) return sum;
+            return sum + picked.reduce((inner, action) => inner + Number(action.estimate(report) || 0), 0);
+        }, 0);
+        const lines = names.map((name) => `· ${name}（${extSize(name) === null ? '未扫描' : extMb(extSize(name))}）`);
         const first = confirm(
-            `即将清理扩展「${name}」：\n\n${lines.join('\n')}\n\n` +
-            `清理前体积：${extMb(report.totalMB)}\n\n继续吗？`,
+            `即将清理 ${names.length} 个扩展：\n\n${lines.join('\n')}\n\n`
+            + `清理动作：\n${picked.map((action) => `· ${action.label}\n  ${action.risk === 'danger' ? '⚠ ' : ''}${action.desc}`).join('\n')}\n\n`
+            + `预计可省 ~${extMb(estimate)}\n\n继续吗？`,
         );
         if (!first) return;
-        const danger = EXT_ACTIONS.some((action) => actions.includes(action.id) && action.risk !== 'safe');
-        if (danger) {
+        if (picked.some((action) => action.risk !== 'safe')) {
             const second = confirm(
-                `其中包含「不可完全回滚」的动作。\n\n` +
-                `git 历史被裁掉后无法恢复；依赖目录被删后扩展可能报错，需要重装。\n\n` +
-                `确认要继续吗？（这一步是最后确认）`,
+                '其中包含「不可完全回滚」的动作。\n\n'
+                + 'git 历史被裁掉后无法恢复；依赖目录被删后扩展可能报错，需要重装。\n\n'
+                + '确认要继续吗？（这一步是最后确认）',
             );
             if (!second) return;
         }
-        runBtn.disabled = true;
-        const result = await module.fetchJson('/api/plugins/tavern-tools/extensions/clean', {
-            method: 'POST',
-            body: JSON.stringify({ name, actions, dryRun: false }),
-        });
-        runBtn.disabled = false;
-        if (result.status !== 200) {
-            module.setState(feature, classifyHttp(result.status));
-            return;
+        updateRun();
+        let saved = 0;
+        const problems = [];
+        for (let index = 0; index < names.length; index += 1) {
+            const name = names[index];
+            note(`清理中 ${index + 1}/${names.length}：${name}`);
+            const result = await module.fetchJson('/api/plugins/tavern-tools/extensions/clean', {
+                method: 'POST',
+                body: JSON.stringify({ name, actions, dryRun: false }),
+            });
+            if (result.status !== 200) {
+                problems.push(`${name}（${result.status ? `HTTP ${result.status}` : '没连上后端'}）`);
+                continue;
+            }
+            const body = result.body || {};
+            saved += Number(body.savedMB || 0);
+            if (body.ok !== true) {
+                const bad = (body.results || []).filter((row) => !row.ok).map((row) => `${row.action}：${row.detail}`);
+                problems.push(`${name}（${bad.join('；') || '部分动作失败'}）`);
+            }
+            extState.cleaned.set(name, { savedMB: Number(body.savedMB || 0), results: body.results || [] });
+            // 清完立刻重扫这一个：列表里的数字要跟着变，不然看着像没生效
+            const rescan = await module.fetchJson('/api/plugins/tavern-tools/extensions/scan', {
+                method: 'POST',
+                body: JSON.stringify({ name }),
+            });
+            if (rescan.status === 200) extState.reports.set(name, rescan.body);
         }
-        const body = result.body || {};
-        const detail = (body.results || []).map((item) => `${item.ok ? '✓' : '✗'} ${item.action}：${item.detail}`).join('\n');
-        reportEl.innerHTML = `<div class="stmd-ext-total">清理完成：${extMb(body.beforeMB)} → ${extMb(body.afterMB)}，省 ${extMb(body.savedMB)}</div>
-                                <pre class="stmd-ext-detail">${detail}</pre>`;
-        runBtn.disabled = true;
+        note(problems.length
+            ? `清理结束：省 ${extMb(saved)}；${problems.length} 个有问题：${problems.join('；')}`
+            : `清理完成：${names.length} 个扩展，省 ${extMb(saved)}`);
+        renderList();
+    };
+
+    scanBtn?.addEventListener('click', scanAll);
+    allBtn?.addEventListener('click', () => {
+        for (const item of extState.list) extState.selected.add(item.name);
+        renderList();
     });
+    invertBtn?.addEventListener('click', () => {
+        for (const item of extState.list) {
+            if (extState.selected.has(item.name)) extState.selected.delete(item.name);
+            else extState.selected.add(item.name);
+        }
+        renderList();
+    });
+    panel.querySelectorAll('[data-ext-action]').forEach((input) => {
+        input.addEventListener('change', updateRun);
+    });
+    // 行内交互用事件委托：列表每次扫描都会重建，逐个绑定会越来越乱
+    listEl?.addEventListener('change', (event) => {
+        const input = event.target.closest('[data-ext-pick]');
+        if (!input) return;
+        const name = input.dataset.extPick;
+        if (input.checked) extState.selected.add(name);
+        else extState.selected.delete(name);
+        updateHint();
+        updateRun();
+    });
+    listEl?.addEventListener('click', (event) => {
+        const head = event.target.closest('[data-ext-head]');
+        if (!head) return;
+        const name = head.dataset.extHead;
+        const open = !extState.expanded.has(name);
+        if (open) extState.expanded.add(name);
+        else extState.expanded.delete(name);
+        const item = head.closest('[data-ext-item]');
+        item?.classList.toggle('is-open', open);
+        head.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const caret = head.querySelector('.stmd-ext-caret');
+        if (caret) caret.textContent = open ? '▾' : '▸';
+        const detail = item?.querySelector('.stmd-ext-detail');
+        if (detail) detail.hidden = !open;
+    });
+    runBtn?.addEventListener('click', cleanSelected);
+
+    // 重新挂载（关掉开关再打开）时，把上次的扫描结果直接画回来
+    renderList();
+    if (extState.scanning) {
+        if (scanBtn) { scanBtn.disabled = true; scanBtn.textContent = '扫描中…'; }
+        note('上一次扫描还在进行，等它跑完…');
+    } else if (extState.reports.size) {
+        note('这是上次扫描的结果。需要最新数字就再点一次「重新扫描」。');
+        if (scanBtn) scanBtn.textContent = '重新扫描';
+    }
 }
 
 
