@@ -999,6 +999,38 @@ test('后端发现：200 记下版本与能力，cap 只认「明确不可用」
     });
 });
 
+test('能力三态：capability() 分得清「没听说过」和「明确不可用」', async () => {
+    await withGlobals({ localStorage: fakeStorage() }, () => {
+        Backend.note('0.8.43', { extClean: { available: false, reason: '这台机器没装可清理的扩展' } });
+        assert.equal(Backend.capability('extClean')?.available, false);
+        assert.equal(Backend.capability('extClean')?.reason, '这台机器没装可清理的扩展');
+        assert.equal(Backend.capability('nope'), null, '没报过要返回 null，留给版本兜底');
+        assert.equal(Backend.cap('nope'), true, 'cap() 保持「不知道 = 不判死」');
+    });
+});
+
+test('能力补全：需要能力门控时，补一次 /status 把能力表填进缓存', async () => {
+    const urls = [];
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: async (url) => {
+            urls.push(String(url));
+            if (String(url).endsWith('/status')) {
+                return { ok: true, status: 200, json: async () => ({ ok: true, version: '0.8.43', capabilities: { extClean: { available: true } } }) };
+            }
+            return { ok: true, status: 200, json: async () => ({ ok: true, version: '0.8.43' }) };
+        },
+    }, async () => {
+        await Backend.discover();
+        assert.equal(Backend.capability('extClean'), null, '便宜端点不返回能力表');
+        assert.equal(Backend.wantCapabilities(), true, '缺失时应该发起补全');
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        assert.equal(Backend.capability('extClean')?.available, true, '后台补全的能力表要落进缓存');
+        assert.ok(urls.some((url) => url.endsWith('/status')), '应该额外问了一次 /status');
+        assert.equal(Backend.wantCapabilities(), false, '已经拿到能力表就不该再补');
+    });
+});
+
 test('后端发现：网络错 = 暂时不可用，但要 15 分钟后才重试（不是 7 天）', async () => {
     await withGlobals({
         localStorage: fakeStorage(),
@@ -1298,6 +1330,66 @@ test('模块挂载：用户选「未安装」时一个请求都不发，后端�
     FeatureHost.resetFeatures();
 });
 
+test('能力优先：后端明确说没有这项能力时，版本再新也不挂', async () => {
+    FeatureHost.resetFeatures();
+    const calls = [];
+    FeatureHost.registerFeature({
+        id: 'capOff',
+        needs: { minVersion: '0.8.1', cap: 'extClean' },
+        isEnabled: () => true,
+        mount: () => calls.push('on'),
+        unmount: () => calls.push('off'),
+    });
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        Backend.setMode('installed');
+        Backend.note('0.8.43', { extClean: { available: false, reason: '没有可清理的扩展' } });
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, [], '能力明确不可用 → 不挂');
+        Backend.note('0.8.43', { extClean: { available: true } });
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, ['on'], '能力可用 → 挂上');
+    });
+    FeatureHost.resetFeatures();
+});
+
+test('能力优先：后端报能力可用时，版本门槛不再是硬条件', async () => {
+    FeatureHost.resetFeatures();
+    const calls = [];
+    FeatureHost.registerFeature({
+        id: 'capNew',
+        needs: { minVersion: '9.9.9', cap: 'generation' },
+        isEnabled: () => true,
+        mount: () => calls.push('on'),
+        unmount: () => calls.push('off'),
+    });
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        Backend.setMode('installed');
+        Backend.note('0.8.43', { generation: { available: true } });
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, ['on'], '能力说可用就信后端，不再被一个过时的版本号卡住');
+    });
+    FeatureHost.resetFeatures();
+});
+
+test('版本兜底：后端没报这条能力时仍然看版本（老后端不能误伤也不能放行）', async () => {
+    FeatureHost.resetFeatures();
+    const calls = [];
+    FeatureHost.registerFeature({
+        id: 'oldBackend',
+        needs: { minVersion: '9.9.9', cap: 'generation' },
+        isEnabled: () => true,
+        mount: () => calls.push('on'),
+        unmount: () => {},
+    });
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        Backend.setMode('installed');
+        Backend.note('0.8.43', {});   // 老后端：capabilities 里没有这一项
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, [], '没报能力 → 退回版本判断，版本不够就不挂');
+    });
+    FeatureHost.resetFeatures();
+});
+
 console.log('SettingsPersist.js');
 
 test('设置跨会话复用：没探测到后端时一个请求都不发（没装后端的人不该看到 404）', async () => {
@@ -1450,5 +1542,3 @@ for (const item of queue) {
 }
 
 console.log(`\n${passed} 项通过`);
-
-

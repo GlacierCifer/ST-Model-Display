@@ -150,6 +150,33 @@ async function askRound() {
 }
 
 let inflight = null;
+let capsRefreshing = false;
+
+/** /status 是唯一带 capabilities 明细的端点；单独拎出来给后台补数据用。 */
+const STATUS_ENDPOINT = ENDPOINTS[ENDPOINTS.length - 1];
+
+/**
+ * 便宜端点（/env、/health）只回版本、没有 capabilities 明细。
+ * 发现成功之后顺手问一次 /status 把能力表补进缓存：不阻塞首屏，
+ * 补完 emit 一次，挂载表会按能力重新判断（FeatureHost 监听 stmd:backend）。
+ */
+async function refreshCapabilities() {
+    if (capsRefreshing) return;
+    capsRefreshing = true;
+    try {
+        const outcome = await askOne(STATUS_ENDPOINT);
+        if (outcome.kind !== 'ok' || !outcome.caps || !Object.keys(outcome.caps).length) return;
+        const current = read();
+        // 期间状态可能变了（用户切回纯前端 / 被别的探测改写）：只补 caps，不复活一个已判死的后端
+        if (current.result !== 'ok') return;
+        write({ ...current, version: current.version || outcome.version, caps: outcome.caps });
+        emit();
+    } catch {
+        /* 补不到能力表不影响主流程：后续按版本兜底 */
+    } finally {
+        capsRefreshing = false;
+    }
+}
 
 /**
  * 发现后端。默认走缓存；`force: true` 强制重查。
@@ -193,6 +220,21 @@ export function state() {
     return read();
 }
 
+/**
+ * 按需补能力表：发现走的是 /env 或 /health（只回版本），
+ * 真正需要「能力门控」的时候（面板探测、按能力挂载）再补一次 /status。
+ *
+ * 为什么不在 discover 里自动补：那会让每次探测都多一个请求，测试里也很难数清发了几个。
+ * 这里只在「后端已知可用、但能力表还是空的」时补一次，补到就 emit，让挂载表重算。
+ */
+export function wantCapabilities() {
+    const current = read();
+    if (current.result !== 'ok') return false;
+    if (current.caps && Object.keys(current.caps).length) return false;
+    void refreshCapabilities();
+    return true;
+}
+
 /** 后端版本（未知返回 ''）。 */
 export function version() {
     return read().version;
@@ -220,6 +262,17 @@ export function cap(name) {
     const value = read().caps?.[name];
     if (!value || typeof value !== 'object') return true;
     return value.available !== false;
+}
+
+/**
+ * 后端报的这条能力的原始条目；没报过返回 null。
+ *
+ * 和 cap() 的区别：cap() 把「没听说」当成「可用」（不误伤老后端），
+ * 这里保留三态（有/没有/没听说），给「能力优先、版本兜底」的判断用。
+ */
+export function capability(name) {
+    const value = read().caps?.[name];
+    return value && typeof value === 'object' ? value : null;
 }
 
 /** 手动写入一次结果（测试 / 兼容旧代码用）。 */
@@ -251,7 +304,12 @@ export function reset() {
 
 export const Backend = {
     mode, setMode,
-    discover, state, version, knownAbsent, available, cap,
+    discover, state, version, knownAbsent, available, cap, capability, wantCapabilities,
     note, noteAbsent, clear, reset, atLeast,
     TTL_PRESENT_MS, TTL_ABSENT_MS, TTL_ERROR_MS, MIN_INTERVAL_MS, ENDPOINTS,
 };
+
+// 调试/自测出口（和其它模块一致）：线上验收脚本靠它读能力表，不用猜 DOM
+try {
+    globalThis.__stmdBackend = Backend;
+} catch { /* ignore */ }

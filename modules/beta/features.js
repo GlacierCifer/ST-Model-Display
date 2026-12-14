@@ -110,6 +110,7 @@ export const BETA_FEATURES = [
     {
         id: 'dedupe',
         backend: true,
+        capability: 'dedupe',
         page: 'memory',
         title: '角色卡去重',
         note: '酒馆会把同一份角色卡数据存两遍（chara = V2，ccv3 = V3）。'
@@ -147,6 +148,7 @@ export const BETA_FEATURES = [
     {
         id: 'avatar',
         backend: true,
+        capability: 'avatar',
         page: 'memory',
         title: '角色卡头像优化',
         note: '把角色卡里的展示图剥离成派生小图，页面只加载派生图。需要服务器上的 tavern-avatar 插件（它会自己往页面注入显示逻辑，这里只管状态与重建）。',
@@ -188,6 +190,7 @@ export const BETA_FEATURES = [
         // 用户（人设）头像优化：原来挂在性能页的卡顿面板里，和「角色卡头像优化」是一类，搬到这里。
         id: 'avatarOptimize',
         backend: true,
+        capability: 'personaAvatar',
         directToggle: true,
         page: 'memory',
         title: '人设头像优化',
@@ -231,6 +234,7 @@ export const BETA_FEATURES = [
     {
         id: 'bgShrink',
         backend: true,
+        capability: 'bgShrink',
         page: 'memory',
         title: '背景图自动压缩',
         note: '背景目录里超过 1MB 的图压到长边 2400 / JPEG q85，原件备份。想先知道能省多少，点「估算能省多少」。',
@@ -264,6 +268,7 @@ export const BETA_FEATURES = [
     {
         id: 'backupPrune',
         backend: true,
+        capability: 'backupPrune',
         page: 'memory',
         title: '聊天备份清理',
         note: '酒馆每个聊天留 20 份备份，同长度的重复份会挤掉历史。这里只保留最新 5 个不同长度，其余删掉。需要 tavern-tools 插件。',
@@ -285,6 +290,7 @@ export const BETA_FEATURES = [
     {
         id: 'extClean',
         backend: true,
+        capability: 'extClean',
         page: 'memory',
         title: '扩展体积清理',
         note: '第三方扩展是 git clone 进来的，历史、依赖、备份文件会越攒越大。点「全部扫描」一次看清每个扩展的体积构成，'
@@ -300,6 +306,7 @@ export const BETA_FEATURES = [
     {
         id: 'selfUpdate',
         backend: true,
+        capability: 'selfUpdate',
         page: 'pinned',
         title: '后端更新',
         note: '把 stmd-server 拉到最新并重跑安装脚本（只更新程序与服务，不动 nginx 与酒馆配置）。更新完需要重启一次酒馆才会加载新插件。',
@@ -333,6 +340,7 @@ export const BETA_FEATURES = [
         // 只能显式抓 tag / 分支再检出，所以单独给一个入口（后端跑 install.sh --upgrade-tavern）。
         id: 'tavernUpdate',
         backend: true,
+        capability: 'tavernUpdate',
         page: 'pinned',
         title: '酒馆本体升级',
         warning: '升级会重启酒馆（页面断几秒）。物化文件会自动先还原；升级完若新版在审计区间会自动重新物化，'
@@ -392,6 +400,7 @@ export const BETA_FEATURES = [
     {
         id: 'iosPatches',
         backend: true,
+        capability: 'iosPatches',
         page: 'memory',
         title: 'iOS 专属修复',
         note: '酒馆前端在 iOS / Safari 上的两个 bug：角色卡「替换 / 更新」没反应、换壁纸菜单点不动（重命名 / 删除）。补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。',
@@ -411,6 +420,7 @@ export const BETA_FEATURES = [
         // 组里既有「改源码的补丁」，也有「不改源码、只改请求/缓存」的两项，说明写在各自的问号里。
         id: 'perfPatches',
         backend: true,
+        capability: 'perfPatches',
         group: 'perf',
         page: 'perf',
         title: '启动加速',
@@ -488,6 +498,7 @@ export const BETA_FEATURES = [
         // 设置跨会话复用：同样只保留这一个开关（原来是页面上单独一张卡片，已收进逐项开关）。
         id: 'settingsPersist',
         backend: true,
+        capability: 'settingsCache',
         directToggle: true,
         inFold: 'perfPatches',
         page: 'perf',
@@ -676,7 +687,6 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdLongChat?.setEnabled(enabled),
     },
 ];
-
 
 
 

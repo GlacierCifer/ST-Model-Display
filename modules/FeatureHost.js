@@ -37,12 +37,22 @@ export function registerFeature(definition) {
 }
 
 
+/**
+ * 「能力优先、版本兜底」。
+ *
+ * 以前只比版本号：后端拆了/换了一个功能实现，前端就得跟着改版本判断。
+ * 现在后端在 /status 里报 capabilities（每项带 available + reason）：
+ *   - 后端**报了**这条能力 → 以它为准（它说没有就是没有，跟版本无关）；
+ *   - 后端**没报** → 退回版本判断，别误伤老版本（capabilities 是 0.8.20 之后才有的）。
+ */
 function wantsBackend(feature) {
     try {
         const { minVersion = "0.0.0", cap } = feature.needs;
-        if (!Backend.available(minVersion)) return false;
-        if (cap && !Backend.cap(cap)) return false;
-        return true;
+        if (cap) {
+            const reported = Backend.capability(cap);
+            if (reported) return reported.available !== false;
+        }
+        return Backend.available(minVersion);
     } catch {
         return false;
     }
@@ -62,6 +72,8 @@ export async function applyFeatures({ forceDiscover = false, discover = true } =
         // 纯前端模式：不探测、不挂任何后端模块；前端模块（不声明 needs）不受影响。
         // discover=false：只按已有结论重算挂载（切回前台用），不再为一次前台切换去打后端。
         if (discover && installed && enabledBackend.length) await Backend.discover({ force: forceDiscover });
+        // 有按「能力」挂载的模块时，顺手把能力表补齐（只补一次；补到会 emit → 这里重算）
+        if (installed && enabledBackend.some((feature) => feature.needs?.cap)) Backend.wantCapabilities();
 
         for (const feature of features) {
             let want = false;

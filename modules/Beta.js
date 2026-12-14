@@ -610,6 +610,8 @@ ${rows}
             this.scheduleProbeRetry();
             return;
         }
+        // 后端在：顺手补一次能力表（/env、/health 只回版本），后面每行探测可以按能力直接判死
+        Backend.wantCapabilities();
         await this.ensureEnv();
         // 先探轻的，git 网络类放最后；并发压到 3，别让弱网把整轮探测挤超时
         const ordered = [...BETA_FEATURES].sort(
@@ -699,6 +701,18 @@ ${rows}
         if (feature.backend === false) {
             this.setState(feature, { state: 'ready', detail: '前端功能（不依赖后端）' });
             return;
+        }
+        // 后端在 /status 里已经明确说「这台机器没有这项能力」：别再打这个接口，
+        // 直接把原因写上（省一次请求，也不用等超时才知道）。
+        if (feature.capability) {
+            const reported = Backend.capability(feature.capability);
+            if (reported && reported.available === false) {
+                this.setState(feature, {
+                    state: 'unavailable',
+                    detail: String(reported.reason || '这台服务器上没有这项能力'),
+                });
+                return;
+            }
         }
         await this.ensureEnv();
         const blocked = blockedByEnv(feature, this._env);
@@ -1022,5 +1036,3 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
-
-
