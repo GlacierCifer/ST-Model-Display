@@ -397,6 +397,9 @@ export const PersonaBranchModule = {
             if (card.getAttribute('data-avatar-id') !== avatar) continue;
             const target = card.querySelector('.avatar') || card;
             target.click();
+            // 原生切换后可能立刻重绘列表；先补一次，rAF 再补一次，尽量不露白。
+            this.decorateList();
+            requestAnimationFrame(() => this.decorateList());
             this.scheduleInject();
             return true;
         }
@@ -557,6 +560,8 @@ export const PersonaBranchModule = {
         this._onClick = (event) => {
             const target = event.target;
             if (!target?.closest?.('#persona-management-button, #user_avatar_block')) return;
+            // 原生只改 selected class 时没有 childList 快路径，下一帧补一次，避免整表先展开再收拢。
+            requestAnimationFrame(() => this.decorateList());
             setTimeout(() => this.scheduleInject(), 250);
         };
         document.addEventListener('click', this._onClick);
@@ -574,11 +579,31 @@ export const PersonaBranchModule = {
         };
         document.addEventListener('click', this._onStackAvatarClick, true);
 
-        // 人设面板会整块重建：盯 body 的子节点变化，重建后补一次注入
+        // 人设面板会整块重建：盯 body 的子节点变化，重建后补一次注入。
+        // 人设列表本身的重绘要用「快路径」同步补堆叠，否则会有一帧整表展开的闪烁。
         try {
-            this._observer = new MutationObserver(() => this.scheduleInject());
+            this._observer = new MutationObserver((mutations) => {
+                this.scheduleInject();
+                if (!this.listTouched(mutations)) return;
+                try { this.decorateList(); } catch (error) { debug('[人设分支] 列表堆叠失败:', error); }
+            });
             this._observer.observe(document.body, { childList: true, subtree: true });
         } catch { /* 没有 MutationObserver 就只靠打开面板时注入 */ }
+    },
+
+    /** 这次 childList 变化有没有碰到人设列表（或被整块替换）。 */
+    listTouched(mutations) {
+        const block = document.querySelector('#user_avatar_block');
+        if (!block) return false;
+        return mutations.some((mutation) => {
+            if (mutation.target === block || block.contains(mutation.target)) return true;
+            return [...mutation.addedNodes, ...mutation.removedNodes].some((node) => {
+                if (node.nodeType !== 1 && node.nodeType !== 11) return false;
+                if (node === block) return true;
+                if (node.matches?.('#user_avatar_block, .avatar-container')) return true;
+                return Boolean(node.querySelector?.('#user_avatar_block, .avatar-container'));
+            });
+        });
     },
 
     async openBranchPopup(card) {
