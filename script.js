@@ -11,6 +11,7 @@ import { UpdaterModule } from './modules/Updater.js';
 import { PrivacyMaskModule } from './modules/PrivacyMask.js';
 import { ThemeColorModule } from './modules/ThemeColor.js';
 import { DayNightModule } from './modules/DayNight.js';
+import { PersonaBranchModule } from './modules/PersonaBranch.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
 import { BetaModule } from './modules/Beta.js';
@@ -204,6 +205,8 @@ function runIncidentInits() {
     // 昼夜模式要能换壁纸/换主题：等酒馆把主题下拉和壁纸列表准备好之后再跑，
     // 同时排在上面几个之后——换壁纸会让壁纸取色重算，先让它们都就位。
     runModule('昼夜模式', () => DayNightModule.init());
+    // 人设分支：只往人设面板里注入下拉组和两个按钮，面板没开时什么都不做
+    runModule('人设分支', () => PersonaBranchModule.init());
     if (getDetailsFoldEnabled()) {
         runModule('折叠框收起', () => DetailsFoldModule.init());
     }
@@ -931,7 +934,6 @@ $(document).ready(() => {
     };
     requestAnimationFrame(tick);
 });
-
 
 
 

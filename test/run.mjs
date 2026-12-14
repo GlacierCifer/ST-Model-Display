@@ -10,6 +10,7 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from '../modules/shared/day-night.js';
+import { rootOf, nextIndex, siblingsOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
@@ -375,6 +376,44 @@ test('壁纸解析：对不上就是 null（不能拿别的壁纸顶上）', () 
     assert.equal(resolveWallpaperName('   ', ['a.png']), null);
     assert.equal(resolveWallpaperName('a.png', []), null);
     assert.equal(resolveWallpaperName('a.png', null), null);
+});
+
+test('人设分支：根的判定与编号', () => {
+    const records = { b: { parent: 'a', index: 1, root: 'a' } };
+    assert.equal(rootOf(records, 'a'), 'a');       // 自己就是根
+    assert.equal(rootOf(records, 'b'), 'a');       // 跟着父走
+    assert.equal(rootOf({}, 'x'), 'x');
+    assert.equal(rootOf(records, ''), '');
+    assert.equal(nextIndex(records, 'a'), 2);      // a 下已有 1 个 → 新的是 2
+    assert.equal(nextIndex(records, 'zzz'), 1);
+});
+
+test('人设分支：同一棵树里切换的排序（根在最前，其余按序号）', () => {
+    const records = {
+        b: { parent: 'a', index: 2, root: 'a' },
+        c: { parent: 'a', index: 1, root: 'a' },
+        d: { parent: 'b', index: 1, root: 'a' },   // 孙辈也在这棵树里
+        e: { parent: 'z', index: 1, root: 'z' },   // 别人家的
+    };
+    assert.deepEqual(siblingsOf(records, ['a', 'b', 'c', 'd', 'e'], 'd'), ['a', 'c', 'b', 'd']);
+    assert.deepEqual(siblingsOf(records, ['a', 'b', 'c', 'd', 'e'], 'e'), ['e']);
+});
+
+test('人设分支：写记录不污染原对象；删人设后清孤儿', () => {
+    const before = {};
+    const after = withBranch(before, 'b', 'a', 1);
+    assert.deepEqual(before, {});                 // 入参没被改
+    assert.equal(after.b.root, 'a');
+    const pruned = pruneRecords({ b: { parent: 'a', index: 1, root: 'a' } }, ['b']);
+    assert.deepEqual(pruned, {});                 // 父 a 不在了 → 丢掉
+    assert.deepEqual(pruneRecords(after, ['a', 'b']), after);
+});
+
+test('人设分支：下拉文字', () => {
+    assert.equal(branchLabel('晏酩酊', BRANCH_TITLE(1)), '晏酩酊 · 同位异构体 1');
+    assert.equal(branchLabel('晏酩酊', ''), '晏酩酊');
+    assert.equal(branchLabel('', '备注'), '备注');
+    assert.equal(branchLabel('', ''), '(未命名)');
 });
 
 test('昼夜模式：只有「跟随 + 至少配了一个动作」才装设备监听', () => {
@@ -1396,8 +1435,6 @@ for (const item of queue) {
 }
 
 console.log(`\n${passed} 项通过`);
-
-
 
 
 
