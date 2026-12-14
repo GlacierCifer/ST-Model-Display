@@ -306,10 +306,13 @@ export const DayNightModule = {
                 .map((name) => `<option value="${this.escapeHtml(name)}">${this.escapeHtml(name)}</option>`)
                 .join('');
             // 预设的名字可能已经被删掉：仍然留在列表里并标记，避免静默失效
-            if (current && !themes.includes(current)) {
+            const known = Boolean(current) && themes.includes(current);
+            if (current && !known) {
                 select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${this.escapeHtml(current)}（不存在）</option>`);
             }
-            select.value = current;
+            // 名字已经不存在的，下拉定位到「未选择」，让用户自己重选；
+            // 不替他清掉设置里的旧值（万一文件只是临时不在/名字改回来了还能救）
+            select.value = known ? current : '';
         }
 
         const backgrounds = await this.listBackgrounds();
@@ -318,15 +321,17 @@ export const DayNightModule = {
             select.innerHTML = `<option value="">（不换壁纸）</option>` + backgrounds
                 .map((name) => `<option value="${this.escapeHtml(name)}">${this.escapeHtml(name)}</option>`)
                 .join('');
-            if (current && !backgrounds.includes(current)) {
-                // 可能只是被压成了别的后缀：能按主名对上就不用吓人，把真实文件名标出来
-                const matched = resolveWallpaperName(current, backgrounds);
+            const exact = Boolean(current) && backgrounds.includes(current);
+            // 可能只是被压成了别的后缀：能按主名对上就不用吓人，把真实文件名标出来
+            const matched = exact || !current ? current : resolveWallpaperName(current, backgrounds);
+            if (current && !exact) {
                 const label = matched
                     ? `${current}（同名：${matched}）`
                     : `${current}（找不到）`;
                 select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${this.escapeHtml(label)}</option>`);
             }
-            select.value = current;
+            // 完全对不上（连同名不同后缀都没有）→ 定位到「未选择」；能按主名对上的保持选中
+            select.value = matched ? current : '';
         }
 
         this._listsDirty = false;
