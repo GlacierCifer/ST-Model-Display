@@ -1,7 +1,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
-import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from './shared/day-night.js';
+import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from './shared/day-night.js';
 
 /** 「本机上次切到哪一档」的记录键（localStorage，每台设备各一份） */
 const RECORD_KEY = 'stmd.daynight.last';
@@ -319,7 +319,12 @@ export const DayNightModule = {
                 .map((name) => `<option value="${this.escapeHtml(name)}">${this.escapeHtml(name)}</option>`)
                 .join('');
             if (current && !backgrounds.includes(current)) {
-                select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${this.escapeHtml(current)}（找不到）</option>`);
+                // 可能只是被压成了别的后缀：能按主名对上就不用吓人，把真实文件名标出来
+                const matched = resolveWallpaperName(current, backgrounds);
+                const label = matched
+                    ? `${current}（同名：${matched}）`
+                    : `${current}（找不到）`;
+                select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${this.escapeHtml(label)}</option>`);
             }
             select.value = current;
         }
@@ -406,6 +411,8 @@ export const DayNightModule = {
         // 反过来的话，换主题时不会碰壁纸，但顺序上放前面更稳。
         detail.themeResult = plan.theme ? await this.applyTheme(plan.theme) : 'skip';
         detail.wallpaperResult = plan.wallpaper ? await this.applyWallpaper(plan.wallpaper) : 'skip';
+        // 实际落到画面上的文件名：可能是同名不同后缀的那张（见 resolveWallpaper）
+        detail.wallpaperActual = detail.wallpaperResult === 'skip' ? '' : (this._lastWallpaperActual || plan.wallpaper || '');
         // 酒馆允许给单个聊天锁背景（chat_metadata.custom_background），锁住时全局壁纸不落到画面上：
         // 我们照常换全局那张（别的聊天能用），但要告诉用户这个聊天看不到变化。
         detail.lockedBackground = Boolean(detail.wallpaper && this.context()?.chatMetadata?.custom_background);
@@ -426,7 +433,7 @@ export const DayNightModule = {
 
     /** 这一步算不算「不用再做」：切换成功、本来就已经是它、或者根本没配 */
     isDone(result) {
-        return result === 'ok' || result === 'unchanged' || result === 'skip';
+        return result === 'ok' || result === 'matched' || result === 'unchanged' || result === 'skip';
     },
 
     // ── 「本机上次做过什么」记录（localStorage，每台设备各一份） ──
@@ -474,6 +481,7 @@ export const DayNightModule = {
 
         if (detail.wallpaper) {
             parts.push(detail.wallpaperResult === 'unchanged' ? `壁纸已是「${detail.wallpaper}」`
+                : detail.wallpaperResult === 'matched' ? `壁纸 →「${detail.wallpaperActual || detail.wallpaper}」（原名 ${detail.wallpaper}）`
                 : detail.wallpaperResult === 'missing' ? `壁纸「${detail.wallpaper}」找不到`
                     : `壁纸 →「${detail.wallpaper}」`);
             if (detail.lockedBackground && detail.wallpaperResult !== 'unchanged') {
@@ -521,10 +529,32 @@ export const DayNightModule = {
     async applyWallpaper(file) {
         const ctx = this.context();
         if (!ctx?.executeSlashCommandsWithOptions) return 'missing';
-        if ((await this.currentWallpaper()) === file) return 'unchanged';
+        this._lastWallpaperActual = file;
 
-        await ctx.executeSlashCommandsWithOptions(`/bg ${this.quote(file)}`);
-        return (await this.currentWallpaper()) === file ? 'ok' : 'missing';
+        /** 按名字换一次；只有真的换上了才返回 ok。 */
+        const attempt = async (name) => {
+            try {
+                if ((await this.currentWallpaper()) === name) return 'unchanged';
+                const result = await ctx.executeSlashCommandsWithOptions(`/bg ${this.quote(name)}`);
+                if (result?.isError) return 'missing';
+                return (await this.currentWallpaper()) === name ? 'ok' : 'missing';
+            } catch {
+                return 'missing';
+            }
+        };
+
+        // 正常路径：名字没变，直接换，不多发任何请求。
+        const first = await attempt(file);
+        if (first !== 'missing') return first;
+
+        // 换不上：多半是同一张图被压成了别的后缀（xxx.png → xxx.webp）。
+        // 这一步才去读背景列表，按主名找真实文件；找不到就还是「找不到」。
+        const actual = resolveWallpaperName(file, await this.listBackgrounds());
+        if (!actual || actual === file) return 'missing';
+        const second = await attempt(actual);
+        if (second !== 'ok') return second;
+        this._lastWallpaperActual = actual;
+        return 'matched';
     },
 
     /** /bg 不带参数会返回当前壁纸名（在 pipe 里） */

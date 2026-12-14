@@ -67,3 +67,42 @@ export function sameAsRecord(record, wanted = {}) {
         && String(record.theme || '') === String(wanted.theme || '')
         && String(record.wallpaper || '') === String(wanted.wallpaper || '');
 }
+
+/** 去掉扩展名（只看最后一个点），大小写不敏感。 */
+export const wallpaperStem = (value) => String(value || '').replace(/\.[^.\\/]+$/, '').toLowerCase();
+
+/**
+ * 把预设里记下的壁纸名，解析成背景列表里「真实存在」的那个文件名。
+ *
+ * 为什么需要：背景图被压缩/转过格式之后，同一张图的文件名会变（`xxx.png` → `xxx.webp`），
+ * 预设里存的是旧名字，直接 `/bg xxx.png` 就换不上，界面上表现为「壁纸找不到」。
+ *
+ * 顺序（命中即返回）：
+ *   ① 完整名字一致 → 原样返回（没被压缩影响时的正常路径）；
+ *   ② 主名一致、后缀不同 → 用列表里那张（同一张图的另一种格式）；
+ *   ③ 都没有 → null（调用方报「找不到」）。
+ *
+ * 只按主名匹配，不做前缀/模糊匹配：宁可报缺失，也不能悄悄换成另一张壁纸。
+ *
+ * @param {string} name 预设里记的名字
+ * @param {string[]} list  `/api/backgrounds/all` 返回的文件名列表
+ * @returns {string|null}
+ */
+export function resolveWallpaperName(name, list) {
+    const wanted = String(name || '').trim();
+    if (!wanted) return null;
+    const files = Array.isArray(list) ? list.filter(Boolean) : [];
+    if (files.includes(wanted)) return wanted;
+
+    const target = wallpaperStem(wanted);
+    if (!target) return null;
+    const matches = files.filter((file) => wallpaperStem(file) === target);
+    if (!matches.length) return null;
+
+    // 同一主名有多个后缀时给固定优先级：优先原图（信息更全），再按名字排。
+    // 必须确定：否则每次可能挑到不同格式，表现为壁纸忽大忽小。
+    const priority = { png: 0, jpg: 1, jpeg: 2, webp: 3, gif: 4 };
+    const extOf = (file) => (String(file).match(/\.([^.\\/]+)$/) || [, ''])[1].toLowerCase();
+    matches.sort((a, b) => (priority[extOf(a)] ?? 9) - (priority[extOf(b)] ?? 9) || a.localeCompare(b));
+    return matches[0];
+}

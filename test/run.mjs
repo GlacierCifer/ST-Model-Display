@@ -9,7 +9,7 @@ import {
     buildRegex, blockFor, applyRules, markdownSafeToken, escapeRegExp,
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
-import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord } from '../modules/shared/day-night.js';
+import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from '../modules/shared/day-night.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
@@ -347,6 +347,34 @@ test('昼夜模式：没选这一档 / 没开开关 → 不动', () => {
 
 test('昼夜模式：名字两边的空格会被清掉', () => {
     assert.equal(resolveActions({ mode: 'night', wallpaper: { enabled: true, night: '  a b.png  ' } }).wallpaper, 'a b.png');
+});
+
+test('壁纸解析：完整名字优先，原样返回', () => {
+    const list = ['white.png', 'white.webp', 'black.webp'];
+    assert.equal(resolveWallpaperName('white.png', list), 'white.png');
+    assert.equal(resolveWallpaperName('black.webp', list), 'black.webp');
+});
+
+test('壁纸解析：被压成别的后缀后按主名兜住', () => {
+    // 预设里记的是 png，实际文件已经被压成 webp
+    assert.equal(resolveWallpaperName('white.png', ['white.webp', 'black.webp']), 'white.webp');
+    assert.equal(resolveWallpaperName('night.JPG', ['night.jpg']), 'night.jpg');   // 大小写不敏感
+    assert.equal(resolveWallpaperName('带 空格 的名字.png', ['带 空格 的名字.webp']), '带 空格 的名字.webp');
+});
+
+test('壁纸解析：同名多种格式时结果固定，不来回跳', () => {
+    const list = ['bg.webp', 'bg.png'];
+    assert.equal(resolveWallpaperName('bg.jpg', list), 'bg.png');   // 优先原图
+    assert.equal(resolveWallpaperName('bg.jpg', [...list].reverse()), 'bg.png');
+});
+
+test('壁纸解析：对不上就是 null（不能拿别的壁纸顶上）', () => {
+    assert.equal(resolveWallpaperName('white.png', ['black.webp']), null);
+    assert.equal(resolveWallpaperName('bi.png', ['big.png']), null);   // 不做前缀匹配
+    assert.equal(resolveWallpaperName('', ['a.png']), null);
+    assert.equal(resolveWallpaperName('   ', ['a.png']), null);
+    assert.equal(resolveWallpaperName('a.png', []), null);
+    assert.equal(resolveWallpaperName('a.png', null), null);
 });
 
 test('昼夜模式：只有「跟随 + 至少配了一个动作」才装设备监听', () => {
@@ -1368,8 +1396,6 @@ for (const item of queue) {
 }
 
 console.log(`\n${passed} 项通过`);
-
-
 
 
 
