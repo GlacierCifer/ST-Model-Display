@@ -33,6 +33,20 @@ export function nextIndex(records, parentAvatar) {
 }
 
 /**
+ * 同一棵树里的下一个编号：取整棵树现有最大 index + 1。
+ * 在分支上继续建分支时不要回到 1；不同角色树仍各自从 1 开始。
+ */
+export function nextTreeIndex(records, avatar) {
+    const root = rootOf(records, avatar);
+    let max = 0;
+    for (const [key, rec] of Object.entries(records || {})) {
+        if (!rec || rootOf(records, key) !== root) continue;
+        max = Math.max(max, Number(rec.index) || 0);
+    }
+    return max + 1;
+}
+
+/**
  * 同一棵树里的所有人设（根排最前，其余按分支序号，再按名字排）。
  * @param {Record<string, {parent:string,index:number,root:string}>} records
  * @param {string[]} avatars 全部头像文件名

@@ -10,7 +10,7 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from '../modules/shared/day-night.js';
-import { rootOf, nextIndex, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
+import { rootOf, nextIndex, nextTreeIndex, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
@@ -410,6 +410,18 @@ test('人设分支：写记录不污染原对象；删人设后清孤儿', () =>
     const pruned = pruneRecords({ b: { parent: 'a', index: 1, root: 'a' } }, ['b']);
     assert.deepEqual(pruned, {});                 // 父 a 不在了 → 丢掉
     assert.deepEqual(pruneRecords(after, ['a', 'b']), after);
+});
+
+test('人设分支：编号按整棵树延续', () => {
+    const records = {
+        b: { parent: 'a', index: 1, root: 'a' },
+        c: { parent: 'a', index: 2, root: 'a' },
+        d: { parent: 'b', index: 1, root: 'a' },   // 分支上再开的分支也算同一棵树
+    };
+    assert.equal(nextTreeIndex(records, 'a'), 3);
+    assert.equal(nextTreeIndex(records, 'b'), 3);
+    assert.equal(nextTreeIndex(records, 'd'), 3);
+    assert.equal(nextTreeIndex({}, 'x'), 1);
 });
 
 test('人设分支：下拉文字', () => {
@@ -1438,6 +1450,5 @@ for (const item of queue) {
 }
 
 console.log(`\n${passed} 项通过`);
-
 
 

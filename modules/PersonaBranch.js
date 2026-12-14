@@ -20,7 +20,7 @@ import { callGenericPopup, POPUP_TYPE, POPUP_RESULT } from '../../../../popup.js
 import { debug } from './util.js';
 import {
     BRANCH_TITLE,
-    nextIndex,
+    nextTreeIndex,
     siblingsOf,
     depthOf,
     withBranch,
@@ -205,7 +205,7 @@ export const PersonaBranchModule = {
             const s = this.settings();
             const parent = this.personas()[avatar] ?? '';
             const desc = this.descriptions()[avatar] ?? {};
-            const index = nextIndex(s.avatars, avatar);
+            const index = nextTreeIndex(s.avatars, avatar);
 
             // 先问头像：沿用原图（复制一份）还是自己传一张
             const picked = await this.pickAvatarMode();
@@ -360,13 +360,23 @@ export const PersonaBranchModule = {
         this._busy = true;
         try {
             const s = this.settings();
-            const index = nextIndex(s.avatars, parent);
+            const index = nextTreeIndex(s.avatars, parent);
             s.avatars = withBranch(s.avatars, avatar, parent, index);
+            const ctx = this.ctx();
+            if (ctx?.powerUserSettings && !ctx.powerUserSettings.persona_descriptions) {
+                ctx.powerUserSettings.persona_descriptions = {};
+            }
             const desc = this.descriptions()[avatar];
-            if (desc) desc.title = BRANCH_TITLE(index);
+            // 已有备注是用户自己写的，不覆盖；只有没备注才补默认的「同位异构体 N」。
+            if (!desc) {
+                this.descriptions()[avatar] = { title: BRANCH_TITLE(index) };
+            } else if (!String(desc.title || '').trim()) {
+                desc.title = BRANCH_TITLE(index);
+            }
             this.save();
 
-            toast('success', `已成为「${this.personas()[parent] || parent}」的分支：${BRANCH_TITLE(index)}`);
+            const title = this.descriptions()[avatar]?.title || '';
+            toast('success', `已成为「${this.personas()[parent] || parent}」的分支${title ? `：${title}` : ''}`);
             this.scheduleInject();
             return parent;
         } catch (error) {
