@@ -124,7 +124,11 @@ export const PersonaBranchModule = {
             const parent = this.personas()[avatar] ?? '';
             const desc = this.descriptions()[avatar] ?? {};
             const index = nextIndex(s.avatars, avatar);
-            const newAvatar = await this.copyAvatar(avatar);
+
+            // 先问头像：沿用原图（复制一份）还是自己传一张
+            const picked = await this.pickAvatarMode();
+            if (!picked) return '';
+            const newAvatar = picked.file ? await this.uploadAvatar(picked.file) : await this.copyAvatar(avatar);
             if (this.personas()[newAvatar]) throw new Error('新头像名已存在');
 
             // 和酒馆 initPersona 写的是同一处：姓名照抄、描述/位置/世界书全继承、只改备注
@@ -150,6 +154,66 @@ export const PersonaBranchModule = {
             toast('error', `建立分支失败：${error?.message || error}`);
             return '';
         }
+    },
+
+    /** 上传一张自定义头像，返回落盘后的文件名。 */
+    async uploadAvatar(file) {
+        const ctx = this.ctx();
+        const headers = ctx?.getRequestHeaders?.() ?? {};
+        const ext = (String(file?.name || '').match(/\.([a-z0-9]+)$/i) || [, 'png'])[1].toLowerCase();
+        const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext) ? ext : 'png';
+        const name = `${Date.now()}.${safeExt}`;
+        const form = new FormData();
+        form.append('avatar', new File([file], name, { type: file.type || 'image/png' }));
+        form.append('overwrite_name', name);
+        const up = await fetch('/api/avatars/upload', { method: 'POST', headers, body: form });
+        if (!up.ok) throw new Error(`上传头像失败（HTTP ${up.status}）`);
+        const data = await up.json().catch(() => ({}));
+        return String(data?.path || name);
+    },
+
+    /**
+     * 建分支前选头像：沿用 / 上传。
+     * @returns {Promise<{file?: File}|null>} null = 用户取消
+     */
+    pickAvatarMode() {
+        return new Promise((resolve) => {
+            const mask = document.createElement('div');
+            mask.className = 'stmd-picker-mask';
+            const box = document.createElement('div');
+            box.className = 'stmd-picker';
+            box.innerHTML = '<div class="stmd-picker-title">新分支用什么头像？</div>';
+            const bar = document.createElement('div');
+            bar.className = 'stmd-picker-bar';
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/png,image/jpeg,image/webp,image/gif';
+            input.style.display = 'none';
+
+            const make = (text, handler) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'menu_button';
+                button.textContent = text;
+                button.addEventListener('click', handler);
+                return button;
+            };
+
+            const close = (value) => { mask.remove(); resolve(value); };
+            bar.append(
+                make('沿用原头像', () => close({})),
+                make('上传新头像', () => input.click()),
+                make('取消', () => close(null)),
+            );
+            input.addEventListener('change', () => {
+                const file = input.files?.[0] || null;
+                if (file) close({ file });
+            });
+            box.append(bar, input);
+            mask.appendChild(box);
+            mask.addEventListener('click', (event) => { if (event.target === mask) close(null); });
+            document.body.appendChild(mask);
+        });
     },
 
     // ── 动作 2：成为分支 ────────────────────────────────────
