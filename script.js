@@ -899,10 +899,13 @@ function bindMainSettingsEvents() {
         if (!card || !body) return;
 
         const open = !card.classList.contains('stmd-card-open');
-        closeCards(open ? card : null);
+        // 只在「展开」时收起别的卡片；折叠自己时不能再走 closeCards，
+        // 否则它会先把当前卡片 slideUp，后面的 slideToggle 又把它展开，表现为要点两次才收。
+        if (open) closeCards(card);
         card.classList.toggle('stmd-card-open', open);
         this.setAttribute('aria-expanded', String(open));
-        $(body).stop(true, true).slideToggle(open ? 180 : 120);
+        if (open) $(body).stop(true, true).slideDown(180);
+        else $(body).stop(true, true).slideUp(120);
     });
 
     // 分组只保留渲染器和「测试中」两个，各自独立开合，不再一次只开一个。
