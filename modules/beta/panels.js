@@ -209,9 +209,15 @@ export function bindPatchesPanel(feature, module, panel) {
 function extEst(report) {
     const est = report.estimate || {};
     const looseMB = Number(report.git?.sizeKB ?? 0) / 1024;
+    const packMB = Number(report.git?.inPackKB ?? 0) / 1024;
+    const gitMB = Number(report.parts?.gitMB ?? 0);
     const junkMB = Number(est.junkMB ?? 0);
     const hasSafe = Number.isFinite(est.safeMB);
-    const gcMB = hasSafe ? Number(est.gcMB ?? 0) : looseMB;
+    // 松散对象按磁盘块算，可能比「.git 里 pack 以外那部分」还大；不夹上限会出现
+    // 「安全可省」比「总体积」还大的鬼话（后端 0.8.42 起自己也会夹）
+    const gcMB = hasSafe
+        ? Number(est.gcMB ?? 0)
+        : Number(Math.max(0, Math.min(looseMB, gitMB - packMB)).toFixed(2));
     return {
         gcMB,
         junkMB,
