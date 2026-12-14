@@ -200,6 +200,7 @@ export const WorldInfoFold = {
             onDoc: null,
             onKey: null,
             onDrawerToggle: null,
+            $list: null,
         };
         this._state = state;
         state.observer = new MutationObserver(() => {
@@ -220,7 +221,14 @@ export const WorldInfoFold = {
             state.suppressUntil = Date.now() + 160;
             this.applyEntry(entry);
         };
-        list.addEventListener('inline-drawer-toggle', state.onDrawerToggle);
+        // 注意：酒馆是用 jQuery 的 .trigger('inline-drawer-toggle') 派发的，
+        // 不会触达原生 addEventListener —— 这里必须走 jQuery 的 on（没有 jQuery 才退回原生）。
+        const $ = globalThis.jQuery;
+        if ($) {
+            state.$list = $(list).on('inline-drawer-toggle', state.onDrawerToggle);
+        } else {
+            list.addEventListener('inline-drawer-toggle', state.onDrawerToggle);
+        }
         this.applyAll();
     },
 
@@ -244,6 +252,7 @@ export const WorldInfoFold = {
         this._state = null;
         state.waitObserver?.disconnect();
         state.observer?.disconnect();
+        state.$list?.off?.('inline-drawer-toggle', state.onDrawerToggle);
         if (state.onDrawerToggle) {
             state.list?.removeEventListener?.('inline-drawer-toggle', state.onDrawerToggle);
         }
@@ -443,8 +452,6 @@ export const WorldInfoFold = {
         }
     },
 };
-
-
 
 
 

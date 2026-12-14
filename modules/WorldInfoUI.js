@@ -406,6 +406,8 @@ export const WorldInfoUI = {
             onClick: null,
             onDrawerToggle: null,
             clickTimer: null,
+            $toggleTarget: null,
+            toggleTargetEl: null,
             observers: [],
             timers: [],
         };
@@ -422,7 +424,15 @@ export const WorldInfoUI = {
             const open = icon ? icon.classList.contains('up') : undefined;
             this.syncEntry(entry, open);
         };
-        wi.addEventListener('inline-drawer-toggle', state.onDrawerToggle);
+        // 酒馆用 jQuery .trigger 派发这个事件，原生 addEventListener 收不到；优先走 jQuery
+        const $ = globalThis.jQuery;
+        const toggleTarget = document.getElementById('world_popup_entries_list') || wi;
+        state.toggleTargetEl = toggleTarget;
+        if ($) {
+            state.$toggleTarget = $(toggleTarget).on('inline-drawer-toggle', state.onDrawerToggle);
+        } else {
+            toggleTarget.addEventListener('inline-drawer-toggle', state.onDrawerToggle);
+        }
 
         // 动画之后再兜一次底（事件万一没来 / 酒馆以后改了触发方式），这次只按最终 display 状态同步
         state.onClick = (event) => {
@@ -471,7 +481,8 @@ export const WorldInfoUI = {
         this._compact = null;
         HEADER_NODES.clear();
         try { state.wi.removeEventListener('click', state.onClick); } catch { /* ignore */ }
-        try { state.wi.removeEventListener('inline-drawer-toggle', state.onDrawerToggle); } catch { /* ignore */ }
+        try { state.$toggleTarget?.off?.('inline-drawer-toggle', state.onDrawerToggle); } catch { /* ignore */ }
+        try { state.toggleTargetEl?.removeEventListener?.('inline-drawer-toggle', state.onDrawerToggle); } catch { /* ignore */ }
         for (const observer of state.observers) {
             try { observer.disconnect(); } catch { /* ignore */ }
         }
@@ -581,8 +592,6 @@ export const WorldInfoUI = {
         content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node, header));
     },
 };
-
-
 
 
 
