@@ -675,6 +675,18 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdRegexDrag?.setEnabled(enabled),
     },
     {
+        id: 'regexGroups',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '正则：分组文件夹',
+        benefit: '全局 / 预设 / 角色三个正则列表都能建文件夹，显示开启数/总数，组开关不动每条开关',
+        note: '列表头点「＋ 建组」→ 点起点、点终点；组开关关闭时只让这一组不参与运行，'
+            + '每条脚本自己的开关保持不变（分组存扩展设置，不写进正则脚本）。',
+        isEnabled: () => Boolean(globalThis.__stmdRegexGroups?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdRegexGroups?.setEnabled(enabled),
+    },
+    {
         id: 'chatLongRender',
         backend: false,
         directToggle: true,
@@ -687,7 +699,6 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdLongChat?.setEnabled(enabled),
     },
 ];
-
 
 
 

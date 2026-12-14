@@ -164,8 +164,13 @@ export const WorldInfoGroups = {
                     if (this._state !== state) return;
                     clearTimeout(state.refreshTimer);
                     state.refreshTimer = setTimeout(() => {
+                        const bookBefore = state.book;
                         this.syncBook();
                         this.refreshRows();
+                        // 切书/打开世界书时酒馆是异步渲染条目的：文件夹观察器可能先跑，
+                        // 那时分组还挂在旧书名下，组头就画不出来；书名真的变了才补一次，
+                        // 避免文件夹重画又触发本观察器造成循环。
+                        if (this._state === state && state.book !== bookBefore) this.refreshFolders();
                     }, 80);
                 });
                 state.observer.observe(list, { childList: true });
@@ -236,6 +241,15 @@ export const WorldInfoGroups = {
 
     getMap() {
         return this.bookState().map;
+    },
+
+    /** 文件夹开关用：某本书的某个 uid 是否属于一个被关闭的组（不改条目自己的开关）。 */
+    isEntryInDisabledGroup(world, uid) {
+        const book = getGroupStore()[String(world ?? '')];
+        if (!book) return false;
+        const groupId = book.map?.[String(uid ?? '')];
+        const group = (book.groups || []).find((item) => item.id === groupId);
+        return group?.enabled === false;
     },
 
     saveGroups() {
@@ -807,9 +821,6 @@ export const WorldInfoGroups = {
         return this.escapeHtml(value);
     },
 };
-
-
-
 
 
 

@@ -105,7 +105,9 @@ export const RegexDrag = {
                 const state = { list, sort: null, stop: null };
                 state.sort = createPointerSort({
                     container: list,
-                    itemSelector: 'li[id]',
+                    // 正则行是 div.regex-script-label（带 id），不是 li：
+                    // 以前写的 'li[id]' 在 1.19.x 一条都匹配不上，所以拖拽完全没生效
+                    itemSelector: '.regex-script-label[id]',
                     handleSelector: '.drag-handle',
                     canStart: () => {
                         this.prepare(list);
@@ -129,6 +131,14 @@ export const RegexDrag = {
                 this._stops.delete(list);
             }
         }
+    },
+
+    /** 当前是否正在拖（分组那边要避开拖拽中的 DOM 重建）。 */
+    isDragging() {
+        for (const state of this._sorts.values()) {
+            if (state.sort?.dragging) return true;
+        }
+        return false;
     },
 
     prepare(list) {
@@ -158,4 +168,3 @@ export const RegexDrag = {
         this._container = null;
     },
 };
-

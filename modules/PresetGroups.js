@@ -11,6 +11,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { oai_settings, promptManager } from '../../../../../scripts/openai.js';
+import { clearFolderBackdrops, syncFolderBackdrops } from './FolderBackdrop.js';
 import { debug } from './util.js';
 
 const DEFAULTS = { presetGroups: true };
@@ -329,6 +330,7 @@ export const PresetGroups = {
             state.dirty = true;
         }
 
+        const backdropGroups = [];
         for (const { group, members } of ordered) {
             const head = this.buildHeader(group);
             members[0].before(head);
@@ -339,7 +341,9 @@ export const PresetGroups = {
                 if (group.collapsed) member.classList.add(HIDDEN_CLASS);
                 if (group.enabled === false) member.classList.add(DISABLED_CLASS);
             }
+            backdropGroups.push({ key: group.id, rows: members, head });
         }
+        syncFolderBackdrops(list, backdropGroups);
 
         for (const [promptId, groupId] of Object.entries(state.map)) {
             if (!nextGroups.some((group) => group.id === groupId)) delete state.map[promptId];
@@ -352,7 +356,7 @@ export const PresetGroups = {
 
     buildHeader(group) {
         const li = document.createElement('li');
-        li.className = `${HEAD_CLASS} ${group.collapsed ? 'collapsed' : ''} ${group.enabled === false ? 'off' : ''}`;
+        li.className = `${HEAD_CLASS} ${group.collapsed ? 'collapsed' : 'stmd-folder-open'} ${group.enabled === false ? 'off' : ''}`;
         li.dataset.stmdGroup = group.id;
         li.innerHTML = `
             <span class="stmd-pm-group-chevron" data-pm-group-action="collapse" title="折叠分组">▾</span>
@@ -368,6 +372,7 @@ export const PresetGroups = {
 
     updateHeader(head, group, members) {
         head.classList.toggle('collapsed', group.collapsed);
+        head.classList.toggle('stmd-folder-open', !group.collapsed);
         head.classList.toggle('off', group.enabled === false);
         const count = head.querySelector('.stmd-pm-group-count');
         // 开着的条目数：酒馆自己给被禁用的 prompt 行加 completion_prompt_manager_prompt_disabled
@@ -732,6 +737,7 @@ export const PresetGroups = {
 
     unmount({ keepGate = false } = {}) {
         const state = this._state;
+        clearFolderBackdrops(document.getElementById(LIST_ID));
         if (!state) {
             document.querySelectorAll(`.${PICK_BANNER_CLASS}`).forEach((banner) => banner.remove());
             return;
@@ -765,6 +771,4 @@ document.addEventListener('click', (event) => {
     if (!/** @type {Element} */ (event.target).closest(`.${HEAD_CLASS}`)) return;
     globalThis.__stmdPresetGroups.onClick(event);
 });
-
-
 

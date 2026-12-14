@@ -9,6 +9,7 @@
 
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
+import { clearFolderBackdrops, syncFolderBackdrops } from './FolderBackdrop.js';
 import { debug } from './util.js';
 
 const DEFAULTS = { wiFolders: true };
@@ -104,6 +105,7 @@ export const WorldInfoFolders = {
             list, observer: null, rowObserver: null, timer: null, countTimer: null, suppressUntil: 0, waitObserver: null,
             // 文件夹头对应的成员行（updateCounts 用，避免每次数数都去翻 DOM 找归属）
             built: [],
+            eventHandler: null,
         };
         this._state = state;
         state.observer = new MutationObserver(() => {
@@ -124,6 +126,13 @@ export const WorldInfoFolders = {
             state.countTimer = setTimeout(() => this.updateCounts(), 70);
         });
         this.observeRows();
+        // 生成时：把被关闭文件夹里的条目在当次加载的临时副本上标记为禁用，
+        // 不改条目自己的开关，也不影响界面；相当于整组关闭参与生成。
+        state.eventHandler = (payload) => this.applyGroupGate(payload);
+        const entriesLoaded = script.event_types?.WORLDINFO_ENTRIES_LOADED;
+        if (entriesLoaded && typeof script.eventSource?.on === 'function') {
+            script.eventSource.on(entriesLoaded, state.eventHandler);
+        }
         this.render();
     },
 
@@ -156,12 +165,22 @@ export const WorldInfoFolders = {
         clearTimeout(state.timer);
         state.rowObserver?.disconnect();
         clearTimeout(state.countTimer);
+        if (state.eventHandler) {
+            const entriesLoaded = script.event_types?.WORLDINFO_ENTRIES_LOADED;
+            try {
+                if (entriesLoaded && typeof script.eventSource?.off === 'function') {
+                    script.eventSource.off(entriesLoaded, state.eventHandler);
+                }
+            } catch { /* ignore */ }
+            state.eventHandler = null;
+        }
         this._state = null;
         document.querySelectorAll(`.${HEAD_CLASS}`).forEach((head) => head.remove());
         document.querySelectorAll(`.${LIST_ID} .world_entry`).forEach((row) => {
             row.classList.remove(HIDDEN_CLASS, MEMBER_CLASS, OFF_CLASS);
         });
         document.querySelectorAll(`.${HIDDEN_CLASS}`).forEach((row) => row.classList.remove(HIDDEN_CLASS));
+        clearFolderBackdrops(document.getElementById(LIST_ID));
     },
 
     render() {
@@ -178,10 +197,14 @@ export const WorldInfoFolders = {
 
         const groups = getGroupsApi()?.getGroups?.() || [];
         const map = getGroupsApi()?.getMap?.() || {};
-        if (!groups.length) return;
+        if (!groups.length) {
+            clearFolderBackdrops(list);
+            return;
+        }
 
         const rows = [...list.querySelectorAll(':scope > .world_entry')];
         const ordered = [];
+        const backdropGroups = [];
         for (const group of groups) {
             const members = rows.filter((row) => map[String(row.getAttribute('uid'))] === group.id);
             if (!members.length) continue;
@@ -193,18 +216,22 @@ export const WorldInfoFolders = {
             const head = this.buildHeader(group, members);
             members[0].before(head);
             state.built.push({ head, members });
+            backdropGroups.push({ key: group.id, rows: members, head });
             for (const member of members) {
                 member.classList.add(MEMBER_CLASS);
                 if (group.collapsed) member.classList.add(HIDDEN_CLASS);
                 if (group.enabled === false) member.classList.add(OFF_CLASS);
             }
         }
+        syncFolderBackdrops(list, backdropGroups);
         this.observeRows();
     },
 
     buildHeader(group, members) {
         const head = document.createElement('div');
-        head.className = HEAD_CLASS;
+        const isOff = group.enabled === false;
+        head.className = `${HEAD_CLASS}${isOff ? ' off' : ''}`;
+        if (!group.collapsed) head.classList.add('stmd-folder-open');
         head.dataset.stmdGroup = group.id;
         head.dataset.stmdName = group.name;
         const enabled = members.filter(entryIsEnabled).length;
@@ -212,8 +239,27 @@ export const WorldInfoFolders = {
         head.innerHTML = `
             <span class="stmd-wi-folder-chevron ${group.collapsed ? 'collapsed' : ''}">▾</span>
             <span class="stmd-wi-folder-name">${escapeHtml(group.name)}</span>
-            <span class="stmd-wi-folder-count">${countLabel(members)}</span>`;
+            <span class="stmd-wi-folder-count">${countLabel(members)}</span>
+            <span class="stmd-wi-folder-actions">
+                <span class="stmd-wi-folder-power" data-wi-folder-action="power" title="${isOff ? '开启文件夹（参与生成）' : '关闭文件夹（不参与生成，不动每条开关）'}">${isOff ? '○' : '◉'}</span>
+                <span class="stmd-wi-folder-rename" data-wi-folder-action="rename" title="重命名文件夹">✎</span>
+                <span class="stmd-wi-folder-del" data-wi-folder-action="delete" title="取消文件夹分组">×</span>
+            </span>`;
         head.addEventListener('click', (event) => {
+            const target = /** @type {Element} */ (event.target);
+            const action = target.closest?.('[data-wi-folder-action]');
+            if (action) {
+                event.preventDefault();
+                event.stopPropagation();
+                switch (action.dataset.wiFolderAction) {
+                    case 'power': this.togglePower(group); break;
+                    case 'rename': this.renameGroup(group); break;
+                    case 'delete': this.deleteGroup(group); break;
+                    default: break;
+                }
+                return;
+            }
+            if (target.closest?.('.stmd-wi-folder-actions')) return;
             event.preventDefault();
             event.stopPropagation();
             this.toggleCollapse(group);
@@ -244,5 +290,37 @@ export const WorldInfoFolders = {
         group.enabled = group.enabled === false;
         getGroupsApi()?.saveGroups?.();
         this.render();
+    },
+
+    renameGroup(group) {
+        if (!group) return;
+        const name = prompt('重命名文件夹', group.name);
+        if (!name || !name.trim()) return;
+        group.name = name.trim();
+        const api = getGroupsApi();
+        api?.saveGroups?.();
+        api?.rebuildSelect?.();
+        api?.refreshRows?.();
+        this.render();
+    },
+
+    deleteGroup(group) {
+        if (!group) return;
+        getGroupsApi()?.deleteGroup?.(group.id);
+    },
+
+    applyGroupGate(payload) {
+        if (!this.isEnabled()) return;
+        const api = getGroupsApi();
+        if (typeof api?.isEntryInDisabledGroup !== 'function') return;
+        for (const key of ['globalLore', 'characterLore', 'chatLore', 'personaLore']) {
+            const entries = payload?.[key];
+            if (!Array.isArray(entries)) continue;
+            for (const entry of entries) {
+                if (entry && api.isEntryInDisabledGroup(entry.world, entry.uid)) {
+                    entry.disable = true;
+                }
+            }
+        }
     },
 };

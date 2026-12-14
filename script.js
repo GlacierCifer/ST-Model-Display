@@ -34,6 +34,7 @@ import { PresetGroups } from './modules/PresetGroups.js';
 import { PresetCollapse } from './modules/PresetCollapse.js';
 import { PresetDrag } from './modules/PresetDrag.js';
 import { RegexDrag } from './modules/RegexDrag.js';
+import { RegexGroups } from './modules/RegexGroups.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -184,6 +185,7 @@ function runIncidentInits() {
     runModule('预设折叠', () => PresetCollapse.init());
     runModule('预设拖拽', () => PresetDrag.init());
     runModule('正则拖拽', () => RegexDrag.init());
+    runModule('正则分组', () => RegexGroups.init());
     runModule('长聊天离屏渲染', () => LongChat.init());
     // 头像优化要后端缩图接口：启动时不接管，等 FeatureHost 查到后端再挂（见上）
     runModule('全局字体', () => GlobalFontModule.init());

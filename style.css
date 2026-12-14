@@ -3129,7 +3129,6 @@ body[data-theme="dark"] .stmd-beta-warn {
 #completion_prompt_manager .stmd-pm-new-group {
     margin-left: auto;
     padding: 1px 7px;
-    font-size: 0.78em;
     opacity: 0.82;
     white-space: nowrap;
     cursor: pointer;
@@ -3151,7 +3150,6 @@ body[data-theme="dark"] .stmd-beta-warn {
     border-radius: 0;
     background: transparent;
     color: var(--SmartThemeBodyColor, inherit);
-    font-size: 1em;
     list-style: none;
 }
 
@@ -3191,7 +3189,6 @@ body[data-theme="dark"] .stmd-beta-warn {
 .stmd-pm-group-count {
     flex: 0 0 auto;
     opacity: 0.55;
-    font-size: 0.92em;
     font-variant-numeric: tabular-nums;
 }
 
@@ -3218,7 +3215,6 @@ body[data-theme="dark"] .stmd-beta-warn {
     border-radius: 4px;
     cursor: pointer;
     opacity: 0.72;
-    font-size: 0.95em;
 }
 
 .stmd-pm-group-power:hover,
@@ -3809,7 +3805,6 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     border-radius: 10px;
     background: transparent;
     color: var(--SmartThemeBodyColor, inherit);
-    font-size: 15px;
     cursor: pointer;
 }
 
@@ -3842,8 +3837,37 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-wi-folder-count {
     flex: none;
     opacity: 0.5;
-    font-size: 0.9em;
     font-variant-numeric: tabular-nums;
+}
+
+#world_popup_entries_list > .stmd-wi-folder-head.off {
+    opacity: 0.62;
+}
+
+.stmd-wi-folder-actions {
+    flex: none;
+    display: inline-flex;
+    gap: 2px;
+}
+
+.stmd-wi-folder-power,
+.stmd-wi-folder-rename,
+.stmd-wi-folder-del {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    opacity: 0.6;
+    cursor: pointer;
+}
+
+.stmd-wi-folder-power:hover,
+.stmd-wi-folder-rename:hover,
+.stmd-wi-folder-del:hover {
+    background: rgba(127, 160, 145, 0.18);
+    opacity: 1;
 }
 
 
@@ -4154,4 +4178,188 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     #user_avatar_block .avatar-container.stmd-stack-host:hover .stmd-stack-layer[data-stmd-stack-index="2"] {
         transition: none;
     }
+}
+
+/* ============================================================
+   正则：分组文件夹
+   ============================================================ */
+/* 全局正则的标题行原本不是 flex，补成和预设/角色两块一样的单行，＋ 建组靠右 */
+.stmd-rg-block-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.stmd-rg-group-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    margin: 4px 0 2px;
+    padding: 0 6px;
+    border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+    border-radius: 8px;
+    opacity: 0.95;
+    cursor: pointer;
+}
+
+.stmd-rg-group-head.off {
+    opacity: 0.58;
+}
+
+.stmd-rg-chevron {
+    flex: none;
+    width: 14px;
+    text-align: center;
+    opacity: 0.6;
+    transition: transform 0.15s;
+}
+
+.stmd-rg-group-head.collapsed .stmd-rg-chevron {
+    transform: rotate(-90deg);
+}
+
+.stmd-rg-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.stmd-rg-count {
+    flex: none;
+    opacity: 0.55;
+    font-variant-numeric: tabular-nums;
+}
+
+.stmd-rg-actions {
+    flex: none;
+    display: inline-flex;
+    gap: 2px;
+}
+
+.stmd-rg-power,
+.stmd-rg-rename,
+.stmd-rg-del {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    opacity: 0.6;
+    cursor: pointer;
+}
+
+.stmd-rg-power:hover,
+.stmd-rg-rename:hover,
+.stmd-rg-del:hover {
+    background: rgba(127, 160, 145, 0.18);
+    opacity: 1;
+}
+
+#saved_regex_scripts > .regex-script-label.stmd-rg-hidden,
+#saved_scoped_scripts > .regex-script-label.stmd-rg-hidden,
+#saved_preset_scripts > .regex-script-label.stmd-rg-hidden {
+    display: none !important;
+}
+
+#saved_regex_scripts > .regex-script-label.stmd-rg-group-off,
+#saved_scoped_scripts > .regex-script-label.stmd-rg-group-off,
+#saved_preset_scripts > .regex-script-label.stmd-rg-group-off {
+    opacity: 0.45;
+}
+
+.stmd-rg-picking .regex-script-label {
+    cursor: crosshair;
+}
+
+.stmd-rg-pick-start {
+    box-shadow: inset 3px 0 0 #7fb39f;
+}
+
+/* ============================================================
+   自建文件夹（预设 / 世界书 / 正则）的底色层
+   不是一个条目一个底色，而是在列表底层放一块绝对定位的背景，
+   由该组的连续成员范围决定位置和高度；成员行盖在背景上面。
+   这样不用改条目自己的背景、圆角、间距，也不会破坏拖拽与顺序保存。
+   ============================================================ */
+.stmd-folder-bg-host {
+    position: relative;
+}
+
+.stmd-folder-bg {
+    /* 跟随主题强调色，不再写死绿色：红色主题就是红色淡底 */
+    --stmd-folder-tint: color-mix(in srgb, var(--SmartThemeQuoteColor, currentColor) 10%, transparent);
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 0;
+    border-radius: 12px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5));
+    background: var(--stmd-folder-tint);
+    pointer-events: none;
+}
+
+/* 贴着文件夹头的底色块：去掉顶边和顶部圆角，让头的底边直接成为窗口上沿 */
+.stmd-folder-bg.stmd-folder-bg-attached {
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+/* 展开时文件夹头下角变方，和下面的窗口拼成一个整体 */
+#completion_prompt_manager_list > li.stmd-pm-group-head.stmd-folder-open,
+#world_popup_entries_list > .stmd-wi-folder-head.stmd-folder-open,
+.stmd-rg-group-head.stmd-folder-open {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+/* 预设列表在左栏，主题的自定义 CSS 有一条
+   `#left-nav-panel .range-block :is(div, span, label):not(:focus) { background: transparent }`
+   会把列表里普通 div 的底色压掉（背景块正好是 div）。这里用两个 id 的选择器把底色拿回来，
+   不用 !important，也不改主题。 */
+#left-nav-panel #completion_prompt_manager_list > .stmd-folder-bg {
+    background: var(--stmd-folder-tint);
+    border: 1px solid var(--SmartThemeBorderColor, rgba(0, 0, 0, 0.5));
+    border-radius: 12px;
+}
+
+#left-nav-panel #completion_prompt_manager_list > .stmd-folder-bg.stmd-folder-bg-attached {
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+#completion_prompt_manager_list > li.completion_prompt_manager_prompt.stmd-pm-member,
+#world_popup_entries_list > .world_entry.stmd-wi-folder-member,
+#saved_regex_scripts > .regex-script-label.stmd-rg-member,
+#saved_scoped_scripts > .regex-script-label.stmd-rg-member,
+#saved_preset_scripts > .regex-script-label.stmd-rg-member {
+    position: relative;
+    z-index: 1;
+}
+
+/* 展开中的文件夹底部和下一个文件夹头之间留一道空隙（收起时成员是隐藏的，不触发） */
+#completion_prompt_manager #completion_prompt_manager_list
+    > li.completion_prompt_manager_prompt.stmd-pm-member:not(.stmd-pm-hidden)
+    + li.stmd-pm-group-head,
+#world_popup_entries_list
+    > .world_entry.stmd-wi-folder-member:not(.stmd-wi-folder-hidden)
+    + .stmd-wi-folder-head,
+#saved_regex_scripts > .regex-script-label.stmd-rg-member:not(.stmd-rg-hidden) + .stmd-rg-group-head,
+#saved_scoped_scripts > .regex-script-label.stmd-rg-member:not(.stmd-rg-hidden) + .stmd-rg-group-head,
+#saved_preset_scripts > .regex-script-label.stmd-rg-member:not(.stmd-rg-hidden) + .stmd-rg-group-head {
+    margin-top: 10px;
+}
+
+/* 世界书文件夹收起时：头直接跟下一个头挨太近（成员行隐藏了），也留出空隙 */
+#world_popup_entries_list
+    > .world_entry.stmd-wi-folder-member.stmd-wi-folder-hidden
+    + .stmd-wi-folder-head {
+    margin-top: 10px;
 }

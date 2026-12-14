@@ -12,3 +12,4 @@ declare module '*/popup.js';
 declare module '*/scripts/world-info.js';
 declare module '*/scripts/openai.js';
 declare module '*/scripts/power-user.js';
+declare module '*/scripts/extensions/regex/engine.js';
