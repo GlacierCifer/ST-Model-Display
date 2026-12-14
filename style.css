@@ -1730,14 +1730,9 @@ body[data-theme="dark"] .stmd-beta-warn {
 .stmd-beta-title {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     font-weight: 700;
     letter-spacing: 0.03em;
-}
-
-.stmd-beta-title > i {
-    font-size: 0.95em;
-    opacity: 0.75;
 }
 
 .stmd-beta-tag {
@@ -1750,6 +1745,19 @@ body[data-theme="dark"] .stmd-beta-warn {
     border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
     border-radius: 999px;
     opacity: 0.72;
+}
+
+.stmd-beta-chevron {
+    flex: 0 0 auto;
+    margin-left: 4px;
+    font-size: 0.95em;
+    opacity: 0.65;
+    transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.stmd-group[data-group="beta"].open > .stmd-group-head .stmd-beta-chevron {
+    transform: rotate(-14deg);
+    opacity: 1;
 }
 
 .stmd-group[data-group="beta"].open > .stmd-group-head {

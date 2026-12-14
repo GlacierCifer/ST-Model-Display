@@ -1,4 +1,4 @@
-globalThis.__STMD_VERSION__ = "1.17.143";
+globalThis.__STMD_VERSION__ = "1.17.144";
 globalThis.__STMD_EXT_ROOT__ = new URL('.', import.meta.url).href;
 import*as At from"../../../../script.js";import{extension_settings as ht}from"../../../../scripts/extensions.js";import*as Wt from"../../../../script.js";import{extension_settings as Ns}from"../../../../scripts/extensions.js";var Q=t=>String(t??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;"),b=(...t)=>{globalThis.__stmdDebug&&console.log("[小美化集]",...t)};function ge(){let t=globalThis.__STMD_EXT_ROOT__;return typeof t=="string"&&t?new URL(t):new URL("../../",import.meta.url)}function cr(){let t=globalThis.__STMD_VERSION__;return typeof t=="string"&&t?t:""}var at={name:"model_display",CURRENT_SCRIPT_VERSION:"1.6.0",_manifestVersion:null,modelHistory:{},chatContentObserver:null,chatContainerObserver:null,processingMessages:new Set,pendingProcessing:new Map,iconCache:new Map,failedAutoIcons:new Set,_rerenderTimer:null,_restoreTimer:null,knownBrands:["claude","deepseek","doubao","gemini","glm","gpt","grok","kimi","qwen"],defaultSettings:Object.freeze({enabled:!0,fontSize:"0.85em",prefix:"",suffix:"",modelNameOverrides:{},enableIconSystem:!1,autoMatchOfficial:!0,officialColorMode:"original",matchDisplayMode:"normal",iconRules:[]}),escapeHTML(t){return Q(t)},init(){this.getSettings().enabled&&(this.startObservers(),this.restoreAllFromHistory(),this.scheduleRestores(),this.bindChatEvents()),this.checkForUpdates(),b("[模块-模型显示] 初始化成功。")},getSettings(){Ns[this.name]||(Ns[this.name]={...this.defaultSettings});let t=Ns[this.name];for(let e of Object.keys(this.defaultSettings))Object.hasOwnProperty.call(t,e)||(t[e]=this.defaultSettings[e]);return(typeof t.modelNameOverrides!="object"||t.modelNameOverrides===null)&&(t.modelNameOverrides={}),Array.isArray(t.iconRules)||(t.iconRules=[]),t},saveSettings(){Wt.saveSettingsDebounced(),clearTimeout(this._rerenderTimer),this._rerenderTimer=setTimeout(()=>{this._rerenderTimer=null,this.rerenderAllModelNames()},250)},renderSettingsHtml(){let t=this.getSettings(),e=Object.entries(t.modelNameOverrides).map(([n,r],i)=>this.renderOverrideRow(n,r,i)).join(""),s=(t.iconRules||[]).map((n,r)=>this.renderIconRuleRow(n,r)).join("");return`
         <div id="model_display_options_wrapper">
@@ -1042,12 +1042,11 @@ git 历史被裁掉后无法恢复；依赖目录被删后扩展可能报错，�
                     <div class="stmd-group" data-group="beta">
                         <div class="stmd-group-head" role="button" tabindex="0">
                             <span class="stmd-beta-title">
-                                <i class="fa-solid fa-flask" aria-hidden="true"></i>
                                 <span>小优化集</span>
                                 <em class="stmd-beta-tag">测试中</em>
                             </span>
                             <span class="stmd-group-state" id="stmd_beta_group_state"></span>
-                            <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
+                            <i class="fa-solid fa-flask stmd-beta-chevron" aria-hidden="true"></i>
                         </div>
                         <div class="stmd-group-body">
                             <div class="stmd-beta-intro">

@@ -118,12 +118,11 @@ export const BetaModule = {
                     <div class="stmd-group" data-group="beta">
                         <div class="stmd-group-head" role="button" tabindex="0">
                             <span class="stmd-beta-title">
-                                <i class="fa-solid fa-flask" aria-hidden="true"></i>
                                 <span>小优化集</span>
                                 <em class="stmd-beta-tag">测试中</em>
                             </span>
                             <span class="stmd-group-state" id="stmd_beta_group_state"></span>
-                            <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
+                            <i class="fa-solid fa-flask stmd-beta-chevron" aria-hidden="true"></i>
                         </div>
                         <div class="stmd-group-body">
                             <div class="stmd-beta-intro">
@@ -1089,7 +1088,6 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
-
 
 
 
