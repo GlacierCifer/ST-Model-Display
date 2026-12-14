@@ -6,7 +6,7 @@
  * 所以这里把模块真实渲染一遍，喂假数据 + 假 fetchJson，断言 DOM 行为。
  * 入口只做「把面板挂到 #slot」，断言全在 run.mjs 里。
  */
-import { renderExtPanel, bindExtPanel } from '../../modules/beta/panels.js';
+import { renderExtPanel, bindExtPanel, renderPatchesPanel } from '../../modules/beta/panels.js';
 
 const names = [
     ['JS-Slash-Runner', '用户', true], ['ST-Prompt-Template', '用户', true],
@@ -73,4 +73,28 @@ globalThis.__calls = calls;
 const slot = document.getElementById('slot');
 slot.innerHTML = renderExtPanel(feature, module);
 bindExtPanel(feature, module, slot);
+
+// 补丁面板也渲染一遍：它里面会调 featureRowHtml 给折叠子项出行，
+// 2026-12-14 就是这里漏改（模块上没有这个方法了），线上直接报错——夹具要能抓到。
+const patchSlot = document.createElement('div');
+patchSlot.id = 'patch-slot';
+document.body.appendChild(patchSlot);
+const patchModule = {
+    stateOf: () => ({
+        state: 'ready',
+        body: {
+            runtime: true,
+            materialized: false,
+            patches: [{
+                id: 'startupA', title: '启动加速补丁 A', status: 'applied', restart: false,
+                why: '为什么', fix: '怎么修', target: 'public/scripts/x.js',
+            }],
+        },
+    }),
+    // 折叠子项在真实清单里带 inFold（渲染成 stmd-patch 卡片），这里保持一致
+    foldChildren: () => [{ id: 'startupB', title: '启动加速补丁 B', inFold: 'patchMode' }],
+    getSettings: () => ({ startupB: { enabled: true } }),
+};
+patchSlot.innerHTML = renderPatchesPanel({ id: 'patchMode' }, patchModule);
+
 globalThis.__fixtureReady = true;

@@ -1,5 +1,6 @@
 /** 自定义面板：角色卡去重 / 扩展体积清理 / iOS 修复。通用面板在 Beta.js，这里只放需要自己画 UI 的。 */
 import { classifyHttp } from './classify.js';
+import { featureRowHtml } from './render.js';
 import { escapeHtml } from '../util.js';
 
 export const PATCH_STATUS = {
@@ -76,7 +77,7 @@ ${actions}
     }).length;
     const enabledItems = applied + enabledChildren;
     const childRows = children.length
-        ? children.map((child) => module.featureRowHtml(child)).join('')
+        ? children.map((child) => featureRowHtml(child)).join('')
         : '';
     const offNames = [
         ...patches.filter((item) => item.status !== 'applied').map((item) => item.title),

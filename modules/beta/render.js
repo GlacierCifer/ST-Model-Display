@@ -8,9 +8,6 @@
  * （自定义面板 renderPanel）显式传进来。
  */
 import { INSTALL_COMMAND, INSTALL_COMMAND_MANUAL, INSTALL_COMMAND_MASKED, INSTALL_GUIDE } from './constants.js';
-import { BETA_FEATURES } from './features.js';
-import { BootModule } from '../Boot.js';
-import { PerfLog } from '../PerfLog.js';
 
 /** 单条功能的 HTML；顶部固定行与三个页签共用，避免把同一段模板复制两遍。 */
 export function featureRowHtml(feature) {
@@ -59,46 +56,6 @@ export function tabsHtml() {
     return `
                             <div class="stmd-tabs" role="tablist">
                                 ${tabs.map(([id, label]) => `<button type="button" class="stmd-tab" role="tab" data-tab="${id}" aria-selected="false">${label}</button>`).join('')}
-                            </div>`;
-}
-
-/**
- * 一个页签的内容。memory 放后端功能；perf 是启动测速（独立模块）；
- * display 暂时只有一句占位——不写点东西会让人以为页签坏了。
- */
-export function pageHtml(page) {
-    if (page === 'perf') {
-        // 性能优化页：先看启动测速，下面是启动加速补丁（按需应用/还原）
-        const perfRows = BETA_FEATURES
-            .filter((feature) => feature.page === 'perf' && !feature.inFold)
-            .map((feature) => featureRowHtml(feature))
-            .join('');
-        return `
-                            <div class="stmd-tab-panel" data-page="perf" hidden>
-                                ${BootModule.renderHtml()}
-${PerfLog.renderHtml()}
-${PerfLog.renderRecoverHtml()}
-${perfRows}
-                            </div>`;
-    }
-    if (page === 'display') {
-        const displayRows = BETA_FEATURES
-            .filter((feature) => feature.page === 'display' && !feature.inFold)
-            .map((feature) => featureRowHtml(feature))
-            .join('');
-        return `
-                            <div class="stmd-tab-panel" data-page="display" hidden>
-                                <div class="stmd-beta-line stmd-display-intro">纯前端显示优化，不依赖后端；纯前端模式下也能用。关掉开关会恢复酒馆原样。</div>
-${displayRows}
-                            </div>`;
-    }
-    const rows = BETA_FEATURES
-        .filter((feature) => feature.page === 'memory')
-        .map((feature) => featureRowHtml(feature))
-        .join('');
-    return `
-                            <div class="stmd-tab-panel" data-page="memory">
-${rows}
                             </div>`;
 }
 

@@ -23,8 +23,9 @@ import {
 } from './beta/constants.js';
 import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
 import { BETA_FEATURES } from './beta/features.js';
-import { featureRowHtml, tabsHtml, pageHtml, guideHtml, panelHtml } from './beta/render.js';
+import { featureRowHtml, tabsHtml, guideHtml, panelHtml } from './beta/render.js';
 import { BootModule } from './Boot.js';
+import { PerfLog } from './PerfLog.js';
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
 
@@ -158,11 +159,54 @@ ${pinnedRows}
                                 </details>
                             </div>
                             ${tabsHtml()}
-                            ${pageHtml('memory')}
-                            ${pageHtml('perf')}
-                            ${pageHtml('display')}
+                            ${this.pageHtml('memory')}
+                            ${this.pageHtml('perf')}
+                            ${this.pageHtml('display')}
                         </div>
                     </div>`;
+    },
+
+    /**
+     * 一个页签的内容。memory 放后端功能；perf 是启动测速（独立模块）；
+     * display 暂时只有一句占位——不写点东西会让人以为页签坏了。
+     *
+     * 这条留在 Beta.js 而不是 render.js：perf 页要拼 Boot / PerfLog 两个模块的 HTML，
+     * 而那两个模块 import 了酒馆本体；render.js 保持「只依赖常量」才有资格进离线夹具。
+     */
+    pageHtml(page) {
+        if (page === 'perf') {
+            // 性能优化页：先看启动测速，下面是启动加速补丁（按需应用/还原）
+            const perfRows = BETA_FEATURES
+                .filter((feature) => feature.page === 'perf' && !feature.inFold)
+                .map((feature) => featureRowHtml(feature))
+                .join('');
+            return `
+                            <div class="stmd-tab-panel" data-page="perf" hidden>
+                                ${BootModule.renderHtml()}
+${PerfLog.renderHtml()}
+${PerfLog.renderRecoverHtml()}
+${perfRows}
+                            </div>`;
+        }
+        if (page === 'display') {
+            const displayRows = BETA_FEATURES
+                .filter((feature) => feature.page === 'display' && !feature.inFold)
+                .map((feature) => featureRowHtml(feature))
+                .join('');
+            return `
+                            <div class="stmd-tab-panel" data-page="display" hidden>
+                                <div class="stmd-beta-line stmd-display-intro">纯前端显示优化，不依赖后端；纯前端模式下也能用。关掉开关会恢复酒馆原样。</div>
+${displayRows}
+                            </div>`;
+        }
+        const rows = BETA_FEATURES
+            .filter((feature) => feature.page === 'memory')
+            .map((feature) => featureRowHtml(feature))
+            .join('');
+        return `
+                            <div class="stmd-tab-panel" data-page="memory">
+${rows}
+                            </div>`;
     },
 
     /** 顶部「装了后端吗」这一行的状态回显。 */
@@ -978,7 +1022,5 @@ ${pinnedRows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
-
-
 
 

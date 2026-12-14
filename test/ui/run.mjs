@@ -69,6 +69,13 @@ async function prepare() {
         check('列出全部扩展', initial.rows === 12, `rows=${initial.rows}`);
         check('未扫描时显示「未扫描」', initial.firstSize === '未扫描', initial.firstSize);
         check('没勾选时「清理所选…」是灰的', initial.runDisabled === true);
+        // 补丁面板：折叠子项走 featureRowHtml（曾在重构里漏改，线上直接报错）
+        const patchPanel = await page.evaluate(() => ({
+            text: (document.getElementById('patch-slot')?.innerText || '').replace(/\s+/g, ' '),
+            rows: document.querySelectorAll('#patch-slot .stmd-patch').length,
+        }));
+        check('补丁面板渲染出主项 + 折叠子项', patchPanel.rows >= 2, `rows=${patchPanel.rows}`);
+        check('补丁面板有「逐项开关」摘要', /逐项开关/.test(patchPanel.text), patchPanel.text.slice(0, 60));
 
         // ── 2. 全部扫描
         await page.click('#stmd_ext_scan_all');
