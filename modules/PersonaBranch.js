@@ -38,11 +38,11 @@ function toast(kind, text) {
     } catch { /* 没有 toastr 就静默 */ }
 }
 
-/** 统一的小按钮：图标 + 文字，避免三处各写一份 innerHTML。 */
-function makeButton(text, icon, handler, className = 'menu_button') {
+/** 人设分支的小按钮：图标 + 文字。 */
+function makeButton(text, icon, handler) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = className;
+    button.className = 'stmd-branch-btn';
     if (icon) {
         const glyph = document.createElement('i');
         glyph.className = `fa-solid ${icon}`;
@@ -466,8 +466,8 @@ export const PersonaBranchModule = {
         }
 
         bar.append(
-            makeButton('建立分支', 'fa-plus', (event) => { event.preventDefault(); void this.createBranch(); }, 'menu_button stmd-branch-btn'),
-            makeButton('成为分支', 'fa-sitemap', (event) => { event.preventDefault(); void this.becomeBranch(); }, 'menu_button stmd-branch-btn'),
+            makeButton('建立分支', 'fa-plus', (event) => { event.preventDefault(); void this.createBranch(); }),
+            makeButton('成为分支', 'fa-sitemap', (event) => { event.preventDefault(); void this.becomeBranch(); }),
         );
         if (this.group(avatar).length > 1) {
             const hint = document.createElement('span');

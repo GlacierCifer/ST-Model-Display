@@ -40,9 +40,9 @@
     font-size: 1em;
 }
 
-/* ── 单页卡片面板：搜索 + 卡片 + 开关 ───────────────────────── */
+/* ── 标签页 + 卡片：搜索 + 分类 + 开关 ───────────────────────── */
 #misc_beautify_settings [hidden] {
-    display: none !important;
+    display: none;
 }
 
 #misc_beautify_settings .stmd-search-row {
@@ -52,43 +52,13 @@
     margin: 0 0 9px;
 }
 
-html body #misc_beautify_settings .stmd-search {
+#misc_beautify_settings .stmd-search-row .text_pole {
     flex: 1;
     min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 34px;
-    padding: 0 10px;
-    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 18%, transparent);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 5%, transparent);
+    margin: 0;
 }
 
-html body #misc_beautify_settings .stmd-search i {
-    font-size: 11px;
-    opacity: 0.45;
-}
-
-html body #misc_beautify_settings .stmd-search input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    border: 0 !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    color: inherit;
-    font: inherit;
-    font-size: 12px;
-    outline: none;
-}
-
-html body #misc_beautify_settings .stmd-search input::placeholder {
-    color: inherit;
-    opacity: 0.42;
-}
-
-html body #misc_beautify_settings .stmd-only-on {
+#misc_beautify_settings .stmd-only-on {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -99,12 +69,55 @@ html body #misc_beautify_settings .stmd-only-on {
     cursor: pointer;
 }
 
-html body #misc_beautify_settings .stmd-only-on input {
+#misc_beautify_settings .stmd-only-on input {
     margin: 0;
 }
 
-#misc_beautify_settings .stmd-section {
-    margin: 0 0 10px;
+#misc_beautify_settings .stmd-panel-tabs {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding: 1px 0 8px;
+    scrollbar-width: none;
+}
+
+#misc_beautify_settings .stmd-panel-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+#misc_beautify_settings .stmd-panel-tab {
+    flex: 0 0 auto;
+    padding: 5px 11px;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 16%, transparent);
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap;
+    opacity: 0.68;
+    cursor: pointer;
+}
+
+#misc_beautify_settings .stmd-panel-tab.on {
+    border-color: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 34%, transparent);
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 12%, transparent);
+    opacity: 1;
+    font-weight: 600;
+}
+
+#misc_beautify_settings .stmd-panel-tabs.stmd-searching .stmd-panel-tab {
+    opacity: 0.38;
+}
+
+#misc_beautify_settings .stmd-panel-tabs.stmd-searching .stmd-panel-tab.on {
+    opacity: 0.62;
+}
+
+#misc_beautify_settings .stmd-panel-tab:focus-visible {
+    outline: 2px solid var(--SmartThemeBodyColor, #888);
+    outline-offset: 2px;
 }
 
 #misc_beautify_settings .stmd-section-label {
@@ -114,7 +127,7 @@ html body #misc_beautify_settings .stmd-only-on input {
     opacity: 0.42;
 }
 
-html body #misc_beautify_settings .stmd-card {
+#misc_beautify_settings .stmd-card {
     margin: 0 0 7px;
     border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 15%, transparent);
     border-radius: 12px;
@@ -122,7 +135,7 @@ html body #misc_beautify_settings .stmd-card {
     overflow: hidden;
 }
 
-html body #misc_beautify_settings .stmd-card-head {
+#misc_beautify_settings .stmd-card-head {
     display: flex;
     align-items: center;
     gap: 9px;
@@ -132,11 +145,11 @@ html body #misc_beautify_settings .stmd-card-head {
     user-select: none;
 }
 
-html body #misc_beautify_settings .stmd-card-expandable .stmd-card-head {
+#misc_beautify_settings .stmd-card-expandable .stmd-card-head {
     cursor: pointer;
 }
 
-html body #misc_beautify_settings .stmd-card-dot {
+#misc_beautify_settings .stmd-card-dot {
     flex: none;
     width: 7px;
     height: 7px;
@@ -145,23 +158,23 @@ html body #misc_beautify_settings .stmd-card-dot {
     transition: background 0.16s, box-shadow 0.16s;
 }
 
-html body #misc_beautify_settings .stmd-card-dot.on {
+#misc_beautify_settings .stmd-card-dot.on {
     background: #41b883;
     box-shadow: 0 0 0 3px rgba(65, 184, 131, 0.12);
 }
 
-html body #misc_beautify_settings .stmd-card-main {
+#misc_beautify_settings .stmd-card-main {
     flex: 1;
     min-width: 0;
 }
 
-html body #misc_beautify_settings .stmd-card-title {
+#misc_beautify_settings .stmd-card-title {
     font-weight: 600;
     font-size: 13px;
     line-height: 1.35;
 }
 
-html body #misc_beautify_settings .stmd-card-sub {
+#misc_beautify_settings .stmd-card-sub {
     margin-top: 2px;
     font-size: 11px;
     opacity: 0.55;
@@ -170,7 +183,7 @@ html body #misc_beautify_settings .stmd-card-sub {
     text-overflow: ellipsis;
 }
 
-html body #misc_beautify_settings .stmd-card-chev {
+#misc_beautify_settings .stmd-card-chev {
     flex: none;
     margin-left: 1px;
     font-size: 10px;
@@ -178,26 +191,26 @@ html body #misc_beautify_settings .stmd-card-chev {
     transition: transform 0.18s ease;
 }
 
-html body #misc_beautify_settings .stmd-card-open .stmd-card-chev {
+#misc_beautify_settings .stmd-card-open .stmd-card-chev {
     transform: rotate(180deg);
 }
 
-html body #misc_beautify_settings .stmd-card-off .stmd-card-title,
-html body #misc_beautify_settings .stmd-card-off .stmd-card-sub,
-html body #misc_beautify_settings .stmd-card-off .stmd-card-dot {
+#misc_beautify_settings .stmd-card-off .stmd-card-title,
+#misc_beautify_settings .stmd-card-off .stmd-card-sub,
+#misc_beautify_settings .stmd-card-off .stmd-card-dot {
     opacity: 0.5;
 }
 
-html body #misc_beautify_settings .stmd-card-body {
+#misc_beautify_settings .stmd-card-body {
     padding: 0 12px 12px;
 }
 
-html body #misc_beautify_settings .stmd-card-body > .sub-setting-description {
+#misc_beautify_settings .stmd-card-body > .sub-setting-description {
     margin: 0 0 4px;
 }
 
 /* 卡片右侧的 iOS 风格开关：整块可点，触控目标比原生小圆点大 */
-html body #misc_beautify_settings .stmd-switch {
+#misc_beautify_settings .stmd-switch {
     position: relative;
     flex: 0 0 38px;
     width: 38px;
@@ -206,7 +219,7 @@ html body #misc_beautify_settings .stmd-switch {
     cursor: pointer;
 }
 
-html body #misc_beautify_settings .stmd-switch input {
+#misc_beautify_settings .stmd-switch input {
     position: absolute;
     inset: 0;
     z-index: 2;
@@ -217,7 +230,7 @@ html body #misc_beautify_settings .stmd-switch input {
     cursor: pointer;
 }
 
-html body #misc_beautify_settings .stmd-switch-track {
+#misc_beautify_settings .stmd-switch-track {
     position: absolute;
     inset: 0;
     border-radius: 999px;
@@ -226,7 +239,7 @@ html body #misc_beautify_settings .stmd-switch-track {
     pointer-events: none;
 }
 
-html body #misc_beautify_settings .stmd-switch-knob {
+#misc_beautify_settings .stmd-switch-knob {
     position: absolute;
     top: 3px;
     left: 3px;
@@ -238,15 +251,15 @@ html body #misc_beautify_settings .stmd-switch-knob {
     transition: transform 0.16s ease;
 }
 
-html body #misc_beautify_settings .stmd-switch input:checked + .stmd-switch-track {
+#misc_beautify_settings .stmd-switch input:checked + .stmd-switch-track {
     background: #41b883;
 }
 
-html body #misc_beautify_settings .stmd-switch input:checked + .stmd-switch-track .stmd-switch-knob {
+#misc_beautify_settings .stmd-switch input:checked + .stmd-switch-track .stmd-switch-knob {
     transform: translateX(16px);
 }
 
-html body #misc_beautify_settings .stmd-switch input:focus-visible + .stmd-switch-track {
+#misc_beautify_settings .stmd-switch input:focus-visible + .stmd-switch-track {
     outline: 2px solid var(--SmartThemeBodyColor, #888);
     outline-offset: 2px;
 }
@@ -3712,20 +3725,20 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-branch-lead { display: inline-flex; align-items: center; gap: 5px; font-size: 0.85em; letter-spacing: 0.02em; opacity: 0.78; white-space: nowrap; }
 .stmd-branch-lead i { font-size: 0.95em; }
 /* 酒馆的 .menu_button 在某些容器里会撑满一行，这里强制它们按内容宽度并排 */
-.stmd-branch-bar .menu_button, .stmd-branch-btn { flex: 0 0 auto; width: auto; min-width: auto; margin: 0; white-space: nowrap; }
-/* 主题（比如 iOS 玻璃）会把 .menu_button 的边框/底色全部压成 0，这排按钮就只剩文字，
-   看起来像不可点。这里用高一级的 id 选择器 + 少量 important 把「可点」的样子抢回来。 */
-html body #PersonaManagement .stmd-branch-bar .stmd-branch-btn {
+.stmd-branch-bar .stmd-branch-btn { flex: 0 0 auto; width: auto; min-width: auto; margin: 0; white-space: nowrap; }
+/* 这排按钮不用 .menu_button：皮肤会把它压成无边框文字，看起来不可点。 */
+#PersonaManagement .stmd-branch-bar .stmd-branch-btn {
     display: inline-flex; align-items: center; gap: 5px;
-    padding: 4px 10px !important;
-    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 24%, transparent) !important;
-    border-radius: 999px !important;
-    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 7%, transparent) !important;
+    padding: 4px 10px;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 24%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 7%, transparent);
+    box-shadow: none;
     font-size: 0.92em; line-height: 1.25; white-space: nowrap;
 }
-html body #PersonaManagement .stmd-branch-bar .stmd-branch-btn:hover {
-    border-color: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 55%, transparent) !important;
-    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 12%, transparent) !important;
+#PersonaManagement .stmd-branch-bar .stmd-branch-btn:hover {
+    border-color: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 55%, transparent);
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 12%, transparent);
 }
 .stmd-branch-hint { font-size: 0.8em; opacity: 0.65; }
 /* 选择框用酒馆原生弹窗，这里只补一点内容排版 */
