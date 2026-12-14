@@ -52,6 +52,16 @@ function getGroupsApi() {
     return globalThis.__stmdWorldInfoGroups || null;
 }
 
+/** 条目自己的开关状态在 .world_entry 的 class 上（酒馆的 disabledWIEntry）。 */
+function entryIsEnabled(row) {
+    return !row.classList.contains('disabledWIEntry');
+}
+
+function countLabel(members) {
+    const enabled = members.filter(entryIsEnabled).length;
+    return `${enabled}/${members.length}`;
+}
+
 export const WorldInfoFolders = {
     name: 'world_info_folders',
 
@@ -90,17 +100,28 @@ export const WorldInfoFolders = {
             this.watchForList();
             return;
         }
-        const state = { list, observer: null, timer: null, suppressUntil: 0, waitObserver: null };
+        const state = {
+            list, observer: null, timer: null, suppressUntil: 0, waitObserver: null,
+            // 文件夹头对应的成员行（updateCounts 用，避免每次数数都去翻 DOM 找归属）
+            built: [],
+        };
         this._state = state;
-        state.observer = new MutationObserver(() => {
+        state.observer = new MutationObserver((records) => {
             if (!this.isEnabled()) return;
             if (Date.now() < state.suppressUntil) return;
             if (globalThis.__stmdWorldInfoDrag?._drag) return;
             clearTimeout(state.timer);
-            state.timer = setTimeout(() => this.render(), 70);
+            // 条目开关只是给直属 .world_entry 改 class：只刷新数字，不重建整个文件夹视图。
+            // 换书 / 增删条目 / 翻页是结构变化，才需要 render()。
+            const onlyRowClass = records.length > 0 && records.every((record) => (
+                record.type === 'attributes'
+                && record.target instanceof HTMLElement
+                && record.target.classList.contains('world_entry')
+            ));
+            state.timer = setTimeout(() => (onlyRowClass ? this.updateCounts() : this.render()), 70);
         });
-        state.observer.observe(list, { childList: true });
-        this.render();
+        state.observer.observe(list, { childList: true, attributes: true, attributeFilter: ['class'] });
+         this.render();
     },
 
     watchForList() {
@@ -135,6 +156,7 @@ export const WorldInfoFolders = {
         const list = document.getElementById(LIST_ID);
         if (!list) return;
         state.suppressUntil = Date.now() + 140;
+        state.built = [];
         list.querySelectorAll(`.${HEAD_CLASS}`).forEach((head) => head.remove());
         list.querySelectorAll('.world_entry').forEach((row) => {
             row.classList.remove(HIDDEN_CLASS, MEMBER_CLASS, OFF_CLASS);
@@ -156,6 +178,7 @@ export const WorldInfoFolders = {
         for (const { group, members } of ordered) {
             const head = this.buildHeader(group, members);
             members[0].before(head);
+            state.built.push({ head, members });
             for (const member of members) {
                 member.classList.add(MEMBER_CLASS);
                 if (group.collapsed) member.classList.add(HIDDEN_CLASS);
@@ -168,17 +191,32 @@ export const WorldInfoFolders = {
         const head = document.createElement('div');
         head.className = HEAD_CLASS;
         head.dataset.stmdGroup = group.id;
-        head.title = group.name;
+        head.dataset.stmdName = group.name;
+        const enabled = members.filter(entryIsEnabled).length;
+        head.title = `${group.name}（已启用 ${enabled} / 共 ${members.length}）`;
         head.innerHTML = `
             <span class="stmd-wi-folder-chevron ${group.collapsed ? 'collapsed' : ''}">▾</span>
             <span class="stmd-wi-folder-name">${escapeHtml(group.name)}</span>
-            <span class="stmd-wi-folder-count">${members.length} 条</span>`;
+            <span class="stmd-wi-folder-count">${countLabel(members)}</span>`;
         head.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
             this.toggleCollapse(group);
         });
         return head;
+    },
+
+    /** 只更新文件夹头上的「开启/总数」，不动 DOM 结构（条目开关切换时用）。 */
+    updateCounts() {
+        const state = this._state;
+        if (!state?.built?.length) return;
+        for (const { head, members } of state.built) {
+            if (!head.isConnected) continue;
+            const count = head.querySelector('.stmd-wi-folder-count');
+            if (count) count.textContent = countLabel(members);
+            const enabled = members.filter(entryIsEnabled).length;
+            head.title = `${head.dataset.stmdName || ''}（已启用 ${enabled} / 共 ${members.length}）`;
+        }
     },
 
     toggleCollapse(group) {
@@ -193,5 +231,3 @@ export const WorldInfoFolders = {
         this.render();
     },
 };
-
-

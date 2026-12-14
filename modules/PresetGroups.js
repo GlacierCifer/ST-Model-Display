@@ -19,6 +19,8 @@ const CONTAINER_ID = 'completion_prompt_manager';
 const HEAD_CLASS = 'stmd-pm-group-head';
 const HIDDEN_CLASS = 'stmd-pm-hidden';
 const DISABLED_CLASS = 'stmd-pm-group-disabled';
+/** 酒馆自己的「这条 prompt 被关掉」的 class（前缀 completion_ 来自 completion_prompt_manager）。 */
+const PROMPT_DISABLED_CLASS = 'completion_prompt_manager_prompt_disabled';
 const PICK_CLASS = 'stmd-pm-picking';
 const PICK_BANNER_CLASS = 'stmd-pm-pick-banner';
 const RANGE_START = 'stmd-pm-range-start';
@@ -355,7 +357,7 @@ export const PresetGroups = {
         li.innerHTML = `
             <span class="stmd-pm-group-chevron" data-pm-group-action="collapse" title="折叠分组">▾</span>
             <span class="stmd-pm-group-name" title="${escapeHtml(group.name)}">${escapeHtml(group.name)}</span>
-            <span class="stmd-pm-group-count">0 条</span>
+            <span class="stmd-pm-group-count">0/0</span>
             <span class="stmd-pm-group-actions">
                 <span class="stmd-pm-group-power" data-pm-group-action="power" title="组开关">◉</span>
                 <span class="stmd-pm-group-rename" data-pm-group-action="rename" title="改名">✎</span>
@@ -368,7 +370,12 @@ export const PresetGroups = {
         head.classList.toggle('collapsed', group.collapsed);
         head.classList.toggle('off', group.enabled === false);
         const count = head.querySelector('.stmd-pm-group-count');
-        if (count) count.textContent = `${members.length} 条`;
+        // 开着的条目数：酒馆自己给被禁用的 prompt 行加 completion_prompt_manager_prompt_disabled
+        const enabled = members.filter((item) => !item.classList.contains(PROMPT_DISABLED_CLASS)).length;
+        if (count) {
+            count.textContent = `${enabled}/${members.length}`;
+            count.title = `已启用 ${enabled} / 共 ${members.length}`;
+        }
         const power = head.querySelector('.stmd-pm-group-power');
         if (power) {
             power.textContent = group.enabled === false ? '○' : '◉';
@@ -758,8 +765,6 @@ document.addEventListener('click', (event) => {
     if (!/** @type {Element} */ (event.target).closest(`.${HEAD_CLASS}`)) return;
     globalThis.__stmdPresetGroups.onClick(event);
 });
-
-
 
 
 
