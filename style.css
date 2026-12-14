@@ -2118,8 +2118,7 @@ body[data-theme="dark"] .stmd-beta-warn {
 
 .stmd-ext-est {
     display: flex;
-    justify-content: space-between;
-    gap: 6px;
+    gap: 8px;
     opacity: 0.8;
 }
 
