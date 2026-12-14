@@ -6,6 +6,7 @@
  *   classify.js   HTTP/响应体 → 界面状态（纯函数，可单测）
  *   features.js   功能清单（每条自带 interpret / effect / formatResult）
  *   panels.js     需要自定义 UI 的三个面板（去重 / 扩展清理 / iOS 修复）
+ *   render.js     面板 HTML 生成（纯函数，不碰 DOM）
  *
  * 行为约定（新增后端功能照这个来）：
  *   1. 只有用户展开「测试中」时才发探测请求，一次会话最多一次（除非点「重新检测」）；
@@ -17,13 +18,13 @@
 import { debug } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
 import {
-    INSTALL_COMMAND, INSTALL_COMMAND_MANUAL, INSTALL_COMMAND_MASKED, INSTALL_GUIDE, STATE_TEXT,
+    INSTALL_COMMAND, INSTALL_COMMAND_MANUAL, STATE_TEXT,
     RESTART_GRACE_MS, RESTART_MAX_POLLS, RESTART_POLL_MS,
 } from './beta/constants.js';
 import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
 import { BETA_FEATURES } from './beta/features.js';
+import { featureRowHtml, tabsHtml, pageHtml, guideHtml, panelHtml } from './beta/render.js';
 import { BootModule } from './Boot.js';
-import { PerfLog } from './PerfLog.js';
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
 
@@ -105,7 +106,7 @@ export const BetaModule = {
         // 「后端更新」固定在顶部：它是唯一需要经常点的；其余按声明顺序分进三个页签。
         const pinnedRows = BETA_FEATURES
             .filter((feature) => feature.page === 'pinned')
-            .map((feature) => this.featureRowHtml(feature))
+            .map((feature) => featureRowHtml(feature))
             .join('');
 
         // 启动测速：本面板渲染完，script.js 还会同步跑完各模块 init，
@@ -153,132 +154,15 @@ ${pinnedRows}
                                 <!-- 没装后端的人看到安装指引（默认收起，点开才展开）；已经装好的隐藏。 -->
                                 <details class="stmd-beta-guide" id="stmd_beta_guide" style="display: none;">
                                     <summary class="stmd-beta-guide-title">怎么装后端（只做一次）</summary>
-                                    ${this.guideHtml()}
+                                    ${guideHtml()}
                                 </details>
                             </div>
-                            ${this.tabsHtml()}
-                            ${this.pageHtml('memory')}
-                            ${this.pageHtml('perf')}
-                            ${this.pageHtml('display')}
+                            ${tabsHtml()}
+                            ${pageHtml('memory')}
+                            ${pageHtml('perf')}
+                            ${pageHtml('display')}
                         </div>
                     </div>`;
-    },
-
-    /** 单条功能的 HTML；顶部固定行与三个页签共用，避免把同一段模板复制两遍。 */
-    featureRowHtml(feature) {
-        // 收进「逐项开关」折叠里的子项：外观对齐补丁条目（stmd-patch 卡片），不要另起一种行样式
-        if (feature.inFold) {
-            return `
-                                <div class="stmd-patch" data-beta="${feature.id}">
-                                    <div class="stmd-patch-head">
-                                        <span class="stmd-patch-title">${feature.title}</span>
-                                        <button type="button" class="stmd-beta-helpbtn" data-help="${feature.id}"
-                                            title="查看说明" aria-label="查看说明">?</button>
-                                        <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
-                                    </div>
-                                    ${feature.benefit ? `<div class="stmd-beta-line stmd-beta-effect" id="stmd_beta_${feature.id}_benefit">效果：${feature.benefit}</div>` : ''}
-                                    <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${feature.id}_reason" style="display: none;"></div>
-                                    <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
-                                    <div class="stmd-beta-actions">
-                                        <label class="checkbox_label stmd-patch-toggle">
-                                            <input type="checkbox" id="stmd_beta_${feature.id}_toggle">
-                                            <span>开启</span>
-                                        </label>
-                                    </div>
-                                </div>`;
-        }
-        return `
-                                <div class="stmd-beta-row" data-beta="${feature.id}">
-                                    <div class="stmd-beta-head">
-                                        <label class="checkbox_label" title="未检测到后端时不可用">
-                                            <input type="checkbox" id="stmd_beta_${feature.id}_toggle" disabled>
-                                            <span>${feature.title}</span>
-                                        </label>
-                                        <button type="button" class="stmd-beta-helpbtn" data-help="${feature.id}"
-                                            title="查看说明" aria-label="查看说明">?</button>
-                                        <span class="stmd-beta-chip" id="stmd_beta_${feature.id}_state" data-tone="idle">未检测</span>
-                                    </div>
-                                    ${feature.warning ? `<div class="stmd-beta-warn">${feature.warning}</div>` : ''}
-                                    ${feature.benefit ? `<div class="stmd-beta-line stmd-beta-effect">效果：${feature.benefit}</div>` : ''}
-                                    <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${feature.id}_reason" style="display: none;"></div>
-                                    <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
-                                    <div class="stmd-beta-panel" id="stmd_beta_${feature.id}_panel" style="display: none;"></div>
-                                </div>`;
-    },
-
-    tabsHtml() {
-        const tabs = [['memory', '内存优化'], ['perf', '性能优化'], ['display', '显示优化']];
-        return `
-                            <div class="stmd-tabs" role="tablist">
-                                ${tabs.map(([id, label]) => `<button type="button" class="stmd-tab" role="tab" data-tab="${id}" aria-selected="false">${label}</button>`).join('')}
-                            </div>`;
-    },
-
-    /**
-     * 一个页签的内容。memory 放后端功能；perf 是启动测速（独立模块）；
-     * display 暂时只有一句占位——不写点东西会让人以为页签坏了。
-     */
-    pageHtml(page) {
-        if (page === 'perf') {
-            // 性能优化页：先看启动测速，下面是启动加速补丁（按需应用/还原）
-            const perfRows = BETA_FEATURES
-                .filter((feature) => feature.page === 'perf' && !feature.inFold)
-                .map((feature) => this.featureRowHtml(feature))
-                .join('');
-            return `
-                            <div class="stmd-tab-panel" data-page="perf" hidden>
-                                ${BootModule.renderHtml()}
-${PerfLog.renderHtml()}
-${PerfLog.renderRecoverHtml()}
-${perfRows}
-                            </div>`;
-        }
-        if (page === 'display') {
-            const displayRows = BETA_FEATURES
-                .filter((feature) => feature.page === 'display' && !feature.inFold)
-                .map((feature) => this.featureRowHtml(feature))
-                .join('');
-            return `
-                            <div class="stmd-tab-panel" data-page="display" hidden>
-                                <div class="stmd-beta-line stmd-display-intro">纯前端显示优化，不依赖后端；纯前端模式下也能用。关掉开关会恢复酒馆原样。</div>
-${displayRows}
-                            </div>`;
-        }
-        const rows = BETA_FEATURES
-            .filter((feature) => feature.page === 'memory')
-            .map((feature) => this.featureRowHtml(feature))
-            .join('');
-        return `
-                            <div class="stmd-tab-panel" data-page="memory">
-${rows}
-                            </div>`;
-    },
-
-    guideHtml() {
-        const sections = INSTALL_GUIDE.map((section) => `
-                                <div class="stmd-beta-guide-block">
-                                    <b>${section.title}</b>
-                                    ${section.lines.map((line) => `<div class="stmd-beta-guide-line">${line}</div>`).join('')}
-                                </div>`).join('');
-        const masked = INSTALL_COMMAND_MASKED;
-        return `
-                                ${sections}
-                                <div class="stmd-beta-guide-line"><b>Linux 服务器</b>（有 systemd，推荐）：</div>
-                                <div class="stmd-beta-cmd-wrap${masked ? ' is-masked' : ''}">
-                                    <pre class="stmd-beta-cmd" id="stmd_beta_cmd">${INSTALL_COMMAND}</pre>
-                                    ${masked ? '<div class="stmd-beta-mask">调试中，暂未开放</div>' : ''}
-                                </div>
-                                <div class="stmd-beta-actions">
-                                    <button type="button" id="stmd_beta_copy"${masked ? ' disabled title="调试中，暂未开放"' : ''}>复制 Linux 指令</button>
-                                </div>
-                                <div class="stmd-beta-guide-line"><b>Windows / macOS / 安卓 Termux</b>（手动模式，不要 sudo）：</div>
-                                <div class="stmd-beta-cmd-wrap">
-                                    <pre class="stmd-beta-cmd" id="stmd_beta_cmd_manual">${INSTALL_COMMAND_MANUAL}</pre>
-                                </div>
-                                <div class="stmd-beta-actions">
-                                    <button type="button" id="stmd_beta_copy_manual">复制手动模式指令</button>
-                                </div>
-                                <div class="stmd-beta-guide-line">装完重启一次酒馆，回来点上面的「重新检测」。</div>`;
     },
 
     /** 顶部「装了后端吗」这一行的状态回显。 */
@@ -941,7 +825,7 @@ ${rows}
         if (!panel || panel.dataset.mounted === '1') return;
         panel.dataset.mounted = '1';
         panel.style.display = '';
-        panel.innerHTML = this.panelHtml(feature);
+        panel.innerHTML = panelHtml(feature, this);
         this.bindPanel(feature);
         this.syncFoldChildren(feature, panel);
         this.renderDetail(feature, this.stateOf(feature.id).detail || '');
@@ -1094,9 +978,6 @@ ${rows}
         return action.method === 'GET' ? '状态已刷新' : '完成';
     },
 };
-
-
-
 
 
 

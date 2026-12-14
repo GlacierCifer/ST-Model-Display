@@ -4,7 +4,7 @@
 
 ![设置面板总览](docs/screenshots/panel-overview.png)
 
-> 当前版本 **1.17.156** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
+> 当前版本 **1.17.157** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
 
 ## 功能一览
 
@@ -172,6 +172,12 @@ modules/
     day-night.js       # 昼夜预设解析：模式 + 设备昼夜 → 这次执行什么（纯逻辑，可单测）
     persona-branch.js  # 人设分支关系：树的排序、编号、孤儿清理（纯逻辑，可单测）
     extension-root.js  # 扩展根目录 / 版本号（打包与源码两种模式都正确）
+  beta/                # 「测试中」（依赖自建后端）那一块
+    constants.js       # 状态文案、安装指引、超时/轮询参数
+    classify.js        # HTTP/响应体 → 界面状态（纯函数，可单测）
+    features.js        # 功能清单（每条自带 interpret / effect / formatResult）
+    panels.js          # 需要自定义 UI 的面板（去重 / 扩展清理 / iOS 修复）
+    render.js          # 面板 HTML 生成（纯函数，不碰 DOM）
 test/
   run.mjs              # 纯逻辑自测：node test/run.mjs
   ui/

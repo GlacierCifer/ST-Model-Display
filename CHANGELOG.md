@@ -1,3 +1,13 @@
+## 1.17.157 — 2026-12-14
+
+### 工程（纯结构重构，运行时行为不变）
+- `modules/Beta.js` 1103 → 921 行：面板 HTML 生成搬到 `modules/beta/render.js`
+  （`featureRowHtml` / `tabsHtml` / `pageHtml` / `guideHtml` / `panelHtml`，全是纯函数）。
+  `Beta.js` 只剩编排：探测、挂载、动作执行、重启等待。
+  `panelHtml` 需要模块实例（自定义面板回调），改成显式传参，不再靠 `this`。
+- README 补上 `beta/` 目录结构说明（之前完全没写）。
+- 验证：`typecheck` 0 错误、`npm test` 112、`npm run test:ui` 25、线上真机 40/40。
+
 ## 1.17.156 — 2026-12-14
 
 ### 工程（没有新功能，运行时行为不变）
@@ -1956,7 +1966,6 @@
 ## 1.6.2
 
 - 主页按角色分组（初版）
-
 
 
 
