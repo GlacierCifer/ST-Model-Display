@@ -512,7 +512,10 @@ export const ModelDisplayModule = {
         if (iconHtml) {
             innerContent += `<span class="model-icon-container" style="display:flex;align-items:center;width:1.2em;height:1.2em;">${iconHtml}</span>`;
         }
-        innerContent += `<span class="model-text-container">${fullText}</span>`;
+        // 必须是文本节点而不是 HTML：displayName 可能来自 `extra.model`（API 返回的模型名，
+        // 或导入的聊天文件里带的字段），前缀/后缀又是用户自由输入。不转义的话，
+        // 一个被污染的中转 / 别人给的聊天记录里塞 `<img src=x onerror=...>` 就会在渲染时执行。
+        innerContent += `<span class="model-text-container">${this.escapeHTML(fullText)}</span>`;
 
         wrapper.innerHTML = innerContent;
 
