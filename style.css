@@ -3496,12 +3496,13 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 
 
 /* ── 人设分支（小美化集 / stmd_persona_branch） ── */
-.stmd-branch-bar { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
-.stmd-branch-btn { flex: 0 0 auto; }
+.stmd-branch-bar { display: flex; gap: 6px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+/* 酒馆的 .menu_button 在某些容器里会撑满一行，这里强制它们按内容宽度并排 */
+.stmd-branch-bar .menu_button, .stmd-branch-btn { flex: 0 0 auto; width: auto; min-width: auto; margin: 0; }
 .stmd-branch-hint { font-size: 0.85em; opacity: 0.7; }
 .stmd-picker-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; z-index: 9999; }
 .stmd-picker { background: var(--SmartThemeBlurTintColor, #222); color: var(--SmartThemeBodyColor, #ddd); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 10px; padding: 14px; width: min(420px, 90vw); display: flex; flex-direction: column; gap: 10px; }
 .stmd-picker-title { font-weight: 600; }
 .stmd-picker-bar { display: flex; gap: 8px; justify-content: flex-end; }
 
-.stmd-branch-select { flex: 1 1 auto; min-width: 8em; }
+.stmd-branch-select { flex: 1 1 8em; min-width: 0; width: auto; }

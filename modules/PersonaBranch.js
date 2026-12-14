@@ -68,7 +68,28 @@ export const PersonaBranchModule = {
     },
 
     currentAvatar() {
-        return String(this.ctx()?.powerUserSettings?.user_avatar || '');
+        const ctx = this.ctx();
+        const pu = ctx?.powerUserSettings || {};
+        // ① 常规来源
+        if (pu.user_avatar) return String(pu.user_avatar);
+        // ② 面板里被选中的那张卡（手机端点进人设面板时最可靠）
+        const card = document.querySelector('#user_avatar_block .avatar-container.selected');
+        if (card?.getAttribute('data-avatar-id')) return String(card.getAttribute('data-avatar-id'));
+        // ③ 聊天上锁的临时人设
+        const chatPersona = String(ctx?.chatMetadata?.persona || '');
+        if (chatPersona) return chatPersona;
+        // ④ 面板上显示的名字 → 反查头像
+        const shown = String(
+            document.querySelector('.persona_management_current_persona .persona_name')?.textContent
+            || document.querySelector('#persona_name')?.textContent
+            || '',
+        ).trim();
+        if (shown) {
+            for (const [avatar, name] of Object.entries(this.personas())) {
+                if (String(name).trim() === shown) return avatar;
+            }
+        }
+        return '';
     },
 
     save() {
