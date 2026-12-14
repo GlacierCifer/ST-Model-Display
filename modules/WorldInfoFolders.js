@@ -101,27 +101,39 @@ export const WorldInfoFolders = {
             return;
         }
         const state = {
-            list, observer: null, timer: null, suppressUntil: 0, waitObserver: null,
+            list, observer: null, rowObserver: null, timer: null, countTimer: null, suppressUntil: 0, waitObserver: null,
             // 文件夹头对应的成员行（updateCounts 用，避免每次数数都去翻 DOM 找归属）
             built: [],
         };
         this._state = state;
-        state.observer = new MutationObserver((records) => {
+        state.observer = new MutationObserver(() => {
             if (!this.isEnabled()) return;
             if (Date.now() < state.suppressUntil) return;
             if (globalThis.__stmdWorldInfoDrag?._drag) return;
             clearTimeout(state.timer);
-            // 条目开关只是给直属 .world_entry 改 class：只刷新数字，不重建整个文件夹视图。
-            // 换书 / 增删条目 / 翻页是结构变化，才需要 render()。
-            const onlyRowClass = records.length > 0 && records.every((record) => (
-                record.type === 'attributes'
-                && record.target instanceof HTMLElement
-                && record.target.classList.contains('world_entry')
-            ));
-            state.timer = setTimeout(() => (onlyRowClass ? this.updateCounts() : this.render()), 70);
+            state.timer = setTimeout(() => this.render(), 70);
         });
-        state.observer.observe(list, { childList: true, attributes: true, attributeFilter: ['class'] });
-         this.render();
+        state.observer.observe(list, { childList: true });
+        // 条目开关只是给 .world_entry 自己改 class：单独盯这些行的 class，
+        // 只刷新文件夹头上的数字，不重建文件夹视图（避免开关一下条目就闪一次）。
+        // 注意 MutationObserver 盯 attributes 只能盯被 observe 的节点本身，所以逐行 observe。
+        state.rowObserver = new MutationObserver(() => {
+            if (!this.isEnabled()) return;
+            if (Date.now() < state.suppressUntil) return;
+            clearTimeout(state.countTimer);
+            state.countTimer = setTimeout(() => this.updateCounts(), 70);
+        });
+        this.observeRows();
+        this.render();
+    },
+
+    observeRows() {
+        const state = this._state;
+        if (!state?.rowObserver) return;
+        state.rowObserver.disconnect();
+        state.list.querySelectorAll(':scope > .world_entry').forEach((row) => {
+            state.rowObserver.observe(row, { attributes: true, attributeFilter: ['class'] });
+        });
     },
 
     watchForList() {
@@ -142,6 +154,8 @@ export const WorldInfoFolders = {
         state.waitObserver?.disconnect();
         state.observer?.disconnect();
         clearTimeout(state.timer);
+        state.rowObserver?.disconnect();
+        clearTimeout(state.countTimer);
         this._state = null;
         document.querySelectorAll(`.${HEAD_CLASS}`).forEach((head) => head.remove());
         document.querySelectorAll(`.${LIST_ID} .world_entry`).forEach((row) => {
@@ -185,6 +199,7 @@ export const WorldInfoFolders = {
                 if (group.enabled === false) member.classList.add(OFF_CLASS);
             }
         }
+        this.observeRows();
     },
 
     buildHeader(group, members) {

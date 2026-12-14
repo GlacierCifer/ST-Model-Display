@@ -1,3 +1,11 @@
+## 1.17.163 — 2026-12-14
+
+### 修复（1.17.162 的计数刷新）
+- 1.17.162 用 `observe(list, { attributes: true })` 盯条目 class，但 MutationObserver
+  的 attributes 只盯被 observe 的节点本身，盯不到子行——条目开关切换后数字不变。
+- 改成逐行 `observe(row, { attributes: true, attributeFilter: ['class'] })`，
+  列表结构变化时由 `render()` 重新挂；切换条目开关只刷新「开启/总数」，不重建视图。
+
 ## 1.17.162 — 2026-12-14
 
 ### 新增（文件夹头显示「开着几条 / 共几条」）
