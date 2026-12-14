@@ -233,6 +233,7 @@ function renderPanelContent() {
                         <div class="stmd-panel-tabs" role="tablist" aria-label="小美化集分类">
                             <div class="stmd-panel-tab on" data-stmd-tab="common" role="tab" tabindex="0" aria-selected="true">常用</div>
                             <div class="stmd-panel-tab" data-stmd-tab="chat" role="tab" tabindex="0" aria-selected="false">聊天</div>
+                            <div class="stmd-panel-tab" data-stmd-tab="roles" role="tab" tabindex="0" aria-selected="false">角色</div>
                             <div class="stmd-panel-tab" data-stmd-tab="appearance" role="tab" tabindex="0" aria-selected="false">外观</div>
                             <div class="stmd-panel-tab" data-stmd-tab="privacy" role="tab" tabindex="0" aria-selected="false">隐私</div>
                             <div class="stmd-panel-tab" data-stmd-tab="advanced" role="tab" tabindex="0" aria-selected="false">高级</div>
@@ -302,7 +303,7 @@ function renderPanelContent() {
                         key: 'personaBranch',
                         title: '人设分支',
                         search: '人设 分支 同位异构体 persona branch 角色',
-                        tabs: 'common chat',
+                        tabs: 'common roles',
                         checked: PersonaBranchModule.getSettings().enabled,
                         toggleId: 'misc_persona_branch_toggle',
                         panelId: 'persona_branch_settings_panel',
@@ -313,7 +314,7 @@ function renderPanelContent() {
                         key: 'scrollbar',
                         title: '滚动条美化',
                         search: '滚动条 美化 scrollbar 色条 图片 svg',
-                        tabs: 'common chat',
+                        tabs: 'appearance',
                         checked: ScrollbarModule.getSettings().featureEnabled,
                         toggleId: 'misc_scrollbar_toggle',
                         panelId: 'scrollbar_settings_panel',
@@ -368,7 +369,7 @@ function renderPanelContent() {
                         key: 'recent',
                         title: '主页按角色分组',
                         search: '主页 最近聊天 分组 文件夹 recent',
-                        tabs: 'advanced',
+                        tabs: 'roles',
                         checked: RecentFoldersModule.getSettings().enabled,
                         toggleId: 'misc_recent_folders_toggle',
                         panelId: 'recent_folders_settings_panel',
@@ -807,7 +808,7 @@ function bindMainSettingsEvents() {
     };
 
     const TAB_KEY = 'stmd.settings.tab';
-    const TABS = ['common', 'chat', 'appearance', 'privacy', 'advanced'];
+    const TABS = ['common', 'chat', 'roles', 'appearance', 'privacy', 'advanced'];
     let activeTab = 'common';
     try {
         const savedTab = localStorage.getItem(TAB_KEY);
