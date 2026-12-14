@@ -2052,7 +2052,7 @@ body[data-theme="dark"] .stmd-beta-warn {
     gap: 6px;
     width: 100%;
     min-width: 0;
-    padding: 6px 0;
+    padding: 6px 3px 6px 0;
     border: 0 !important;
     background: transparent !important;
     color: inherit !important;
@@ -2091,7 +2091,8 @@ body[data-theme="dark"] .stmd-beta-warn {
 
 .stmd-ext-detail {
     grid-column: 2 / -1;
-    padding: 0 0 8px;
+    /* 右边留一点：两侧的数值是右对齐的，不留白会贴着面板边缘像被切掉 */
+    padding: 0 4px 8px 0;
     font-size: 0.82em;
 }
 
