@@ -43,22 +43,23 @@ export function siblingsOf(records, avatars, current) {
     if (!root) return [];
     const list = (avatars || []).filter((avatar) => rootOf(records, avatar) === root);
     const indexOf = (avatar) => records?.[avatar]?.index ?? 0;
-    /** 离根几层：0 = 根，1 = 直接分支，2 = 分支的分支 */
-    const depthOf = (avatar) => {
-        let depth = 0;
-        let cursor = avatar;
-        while (records?.[cursor]?.parent && depth < 20) {
-            cursor = records[cursor].parent;
-            depth += 1;
-        }
-        return depth;
-    };
     return list.sort((a, b) => {
         // 树形顺序：根 → 直接分支 → 孙辈，同层内按序号
-        return depthOf(a) - depthOf(b)
+        return depthOf(records, a) - depthOf(records, b)
             || indexOf(a) - indexOf(b)
             || String(a).localeCompare(String(b));
     });
+}
+
+/** 离根几层：0 = 根，1 = 直接分支，2 = 分支的分支（最长走 20 步防环）。 */
+export function depthOf(records, avatar) {
+    let depth = 0;
+    let cursor = avatar;
+    while (records?.[cursor]?.parent && depth < 20) {
+        cursor = records[cursor].parent;
+        depth += 1;
+    }
+    return depth;
 }
 
 /** 某个头像是否已经是分支（有父）。 */

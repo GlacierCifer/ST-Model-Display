@@ -16,12 +16,13 @@
  * 酒馆升级也不会把这些关系冲掉。
  */
 import { extension_settings } from '../../../../extensions.js';
+import { callGenericPopup, POPUP_TYPE, POPUP_RESULT } from '../../../../popup.js';
 import { debug } from './util.js';
 import {
     BRANCH_TITLE,
-    rootOf,
     nextIndex,
     siblingsOf,
+    depthOf,
     withBranch,
     pruneRecords,
     branchLabel,
@@ -37,11 +38,32 @@ function toast(kind, text) {
     } catch { /* 没有 toastr 就静默 */ }
 }
 
+/** 统一的小按钮：图标 + 文字，避免三处各写一份 innerHTML。 */
+function makeButton(text, icon, handler, className = 'menu_button') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    if (icon) {
+        const glyph = document.createElement('i');
+        glyph.className = `fa-solid ${icon}`;
+        glyph.setAttribute('aria-hidden', 'true');
+        button.appendChild(glyph);
+    }
+    const label = document.createElement('span');
+    label.textContent = text;
+    button.appendChild(label);
+    button.addEventListener('click', handler);
+    return button;
+}
+
 export const PersonaBranchModule = {
     name: 'stmd_persona_branch',
     _observer: null,
     _timer: 0,
     _lorebookBefore: null,   // 注入选项前记下当前人设真正的世界书，切分支后要还原
+    _bound: false,
+    _busy: false,
+    _onChange: null,
 
     defaultSettings() {
         return { enabled: true, avatars: {} };
@@ -53,6 +75,10 @@ export const PersonaBranchModule = {
         if (typeof s.avatars !== 'object' || !s.avatars) s.avatars = {};
         if (s.enabled === undefined) s.enabled = true;
         return s;
+    },
+
+    getSettings() {
+        return this.settings();
     },
 
     ctx() {
@@ -72,6 +98,8 @@ export const PersonaBranchModule = {
         const pu = ctx?.powerUserSettings || {};
         // ① 常规来源
         if (pu.user_avatar) return String(pu.user_avatar);
+        // ①b 1.19 部分版本只在 context 顶层挂 user_avatar
+        if (ctx?.user_avatar) return String(ctx.user_avatar);
         // ② 面板里被选中的那张卡（手机端点进人设面板时最可靠）
         const card = document.querySelector('#user_avatar_block .avatar-container.selected');
         if (card?.getAttribute('data-avatar-id')) return String(card.getAttribute('data-avatar-id'));
@@ -94,6 +122,19 @@ export const PersonaBranchModule = {
 
     save() {
         try { this.ctx()?.saveSettingsDebounced?.(); } catch { /* ignore */ }
+    },
+
+    /**
+     * 上传头像用的请求头：酒馆的 getRequestHeaders() 带 `Content-Type: application/json`，
+     * 原样传给 fetch 的 FormData 会覆盖 multipart 的 boundary，后端直接 400。
+     * CSRF 等其它头要保留，只删 Content-Type。
+     */
+    uploadHeaders() {
+        const headers = { ...(this.ctx()?.getRequestHeaders?.() ?? {}) };
+        for (const key of Object.keys(headers)) {
+            if (/^content-type$/i.test(key)) delete headers[key];
+        }
+        return headers;
     },
 
     // ── 数据整理 ────────────────────────────────────────────
@@ -130,16 +171,18 @@ export const PersonaBranchModule = {
         const form = new FormData();
         form.append('avatar', new File([blob], name, { type: blob.type || 'image/png' }));
         form.append('overwrite_name', name);
-        // 注意：不要手动设 content-type，multipart 的 boundary 交给浏览器
-        const up = await fetch('/api/avatars/upload', { method: 'POST', headers, body: form });
+        // 注意：不能带 application/json，multipart 的 boundary 交给浏览器
+        const up = await fetch('/api/avatars/upload', { method: 'POST', headers: this.uploadHeaders(), body: form });
         if (!up.ok) throw new Error(`上传新头像失败（HTTP ${up.status}）`);
         const data = await up.json().catch(() => ({}));
         return String(data?.path || name);
     },
 
     async createBranch() {
+        if (this._busy) return '';
         const avatar = this.currentAvatar();
         if (!avatar) return toast('warning', '先选一个当前人设再建立分支');
+        this._busy = true;
         try {
             const s = this.settings();
             const parent = this.personas()[avatar] ?? '';
@@ -174,67 +217,66 @@ export const PersonaBranchModule = {
             debug('[人设分支] 建立分支失败:', error);
             toast('error', `建立分支失败：${error?.message || error}`);
             return '';
+        } finally {
+            this._busy = false;
         }
     },
 
     /** 上传一张自定义头像，返回落盘后的文件名。 */
     async uploadAvatar(file) {
-        const ctx = this.ctx();
-        const headers = ctx?.getRequestHeaders?.() ?? {};
         const ext = (String(file?.name || '').match(/\.([a-z0-9]+)$/i) || [, 'png'])[1].toLowerCase();
         const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext) ? ext : 'png';
         const name = `${Date.now()}.${safeExt}`;
         const form = new FormData();
         form.append('avatar', new File([file], name, { type: file.type || 'image/png' }));
         form.append('overwrite_name', name);
-        const up = await fetch('/api/avatars/upload', { method: 'POST', headers, body: form });
+        const up = await fetch('/api/avatars/upload', { method: 'POST', headers: this.uploadHeaders(), body: form });
         if (!up.ok) throw new Error(`上传头像失败（HTTP ${up.status}）`);
         const data = await up.json().catch(() => ({}));
         return String(data?.path || name);
     },
 
     /**
-     * 建分支前选头像：沿用 / 上传。
+     * 建分支前选头像：沿用 / 上传。用酒馆自己的弹窗，不另造一层遮罩：
+     * 原生弹窗自带层级、Esc、手机视口处理，也不会触发「点外面关抽屉」。
      * @returns {Promise<{file?: File}|null>} null = 用户取消
      */
-    pickAvatarMode() {
-        return new Promise((resolve) => {
-            const mask = document.createElement('div');
-            mask.className = 'stmd-picker-mask';
-            const box = document.createElement('div');
-            box.className = 'stmd-picker';
-            box.innerHTML = '<div class="stmd-picker-title">新分支用什么头像？</div>';
-            const bar = document.createElement('div');
-            bar.className = 'stmd-picker-bar';
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.accept = 'image/png,image/jpeg,image/webp,image/gif';
-            input.style.display = 'none';
+    async pickAvatarMode() {
+        const content = document.createElement('div');
+        content.className = 'stmd-native-picker';
+        const title = document.createElement('div');
+        title.className = 'stmd-picker-title';
+        title.textContent = '新分支用什么头像？';
+        const note = document.createElement('div');
+        note.className = 'stmd-picker-note';
+        note.textContent = '沿用：复制当前头像；上传：用你选的新图。';
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/png,image/jpeg,image/webp,image/gif';
+        input.style.display = 'none';
+        content.append(title, note, input);
 
-            const make = (text, handler) => {
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'menu_button';
-                button.textContent = text;
-                button.addEventListener('click', handler);
-                return button;
-            };
-
-            const close = (value) => { mask.remove(); resolve(value); };
-            bar.append(
-                make('沿用原头像', () => close({})),
-                make('上传新头像', () => input.click()),
-                make('取消', () => close(null)),
-            );
-            input.addEventListener('change', () => {
-                const file = input.files?.[0] || null;
-                if (file) close({ file });
-            });
-            box.append(bar, input);
-            mask.appendChild(box);
-            mask.addEventListener('click', (event) => { if (event.target === mask) close(null); });
-            document.body.appendChild(mask);
+        let file = null;
+        let popup = null;
+        input.addEventListener('change', () => {
+            file = input.files?.[0] || null;
+            if (file) void popup?.complete?.(POPUP_RESULT.CUSTOM2);
         });
+
+        const result = await callGenericPopup(content, POPUP_TYPE.TEXT, '', {
+            okButton: false,
+            cancelButton: '取消',
+            defaultResult: POPUP_RESULT.NEGATIVE,
+            customButtons: [
+                { text: '沿用原头像', icon: 'fa-clone', result: POPUP_RESULT.CUSTOM1 },
+                { text: '上传新头像', icon: 'fa-upload', action: () => input.click() },
+            ],
+            onOpen: (instance) => { popup = instance; },
+        });
+
+        if (result === POPUP_RESULT.CUSTOM1) return {};
+        if (result === POPUP_RESULT.CUSTOM2 && file) return { file };
+        return null;
     },
 
     // ── 动作 2：成为分支 ────────────────────────────────────
@@ -258,48 +300,37 @@ export const PersonaBranchModule = {
             .map((item) => ({ avatar: item, name: personas[item], title: this.descriptions()[item]?.title || '' }));
     },
 
-    /** 简易选择框（酒馆的弹窗 API 没暴露在 context 里，自己画一个，够用且手机能点）。 */
-    pickParent(list) {
-        return new Promise((resolve) => {
-            const mask = document.createElement('div');
-            mask.className = 'stmd-picker-mask';
-            const box = document.createElement('div');
-            box.className = 'stmd-picker';
-            box.innerHTML = '<div class="stmd-picker-title">把这个人设挂到谁下面？</div>';
-            const select = document.createElement('select');
-            select.className = 'text_pole';
-            for (const item of list) {
-                const option = document.createElement('option');
-                option.value = item.avatar;
-                option.textContent = branchLabel(item.name, item.title);
-                select.appendChild(option);
-            }
-            const bar = document.createElement('div');
-            bar.className = 'stmd-picker-bar';
-            const ok = document.createElement('button');
-            ok.type = 'button';
-            ok.className = 'menu_button';
-            ok.textContent = '成为分支';
-            const cancel = document.createElement('button');
-            cancel.type = 'button';
-            cancel.className = 'menu_button';
-            cancel.textContent = '取消';
-            bar.append(ok, cancel);
-            box.append(select, bar);
-            mask.appendChild(box);
-            document.body.appendChild(mask);
+    /** 选择父人设：同样用酒馆自己的弹窗（原生层级 + 手机视口都对）。 */
+    async pickParent(list) {
+        const content = document.createElement('div');
+        content.className = 'stmd-native-picker';
+        const title = document.createElement('div');
+        title.className = 'stmd-picker-title';
+        title.textContent = '把这个人设挂到谁下面？';
+        const select = document.createElement('select');
+        select.className = 'text_pole';
+        for (const item of list) {
+            const option = document.createElement('option');
+            option.value = item.avatar;
+            option.textContent = branchLabel(item.name, item.title);
+            select.appendChild(option);
+        }
+        content.append(title, select);
 
-            const close = (value) => {
-                mask.remove();
-                resolve(value);
-            };
-            ok.addEventListener('click', () => close(select.value || ''));
-            cancel.addEventListener('click', () => close(''));
-            mask.addEventListener('click', (event) => { if (event.target === mask) close(''); });
+        const result = await callGenericPopup(content, POPUP_TYPE.TEXT, '', {
+            okButton: false,
+            cancelButton: '取消',
+            defaultResult: POPUP_RESULT.CUSTOM1,
+            customButtons: [
+                { text: '成为分支', icon: 'fa-sitemap', result: POPUP_RESULT.CUSTOM1 },
+            ],
         });
+
+        return result === POPUP_RESULT.CUSTOM1 ? (select.value || '') : '';
     },
 
     async becomeBranch() {
+        if (this._busy) return '';
         const avatar = this.currentAvatar();
         if (!avatar) return toast('warning', '先选一个当前人设再操作');
         const list = this.candidates();
@@ -308,6 +339,7 @@ export const PersonaBranchModule = {
         const parent = await this.pickParent(list);
         if (!parent) return '';
 
+        this._busy = true;
         try {
             const s = this.settings();
             const index = nextIndex(s.avatars, parent);
@@ -323,6 +355,8 @@ export const PersonaBranchModule = {
             debug('[人设分支] 成为分支失败:', error);
             toast('error', `成为分支失败：${error?.message || error}`);
             return '';
+        } finally {
+            this._busy = false;
         }
     },
 
@@ -354,10 +388,16 @@ export const PersonaBranchModule = {
         if (!block) return;
 
         const avatar = this.currentAvatar();
-        const group = avatar ? this.group(avatar) : [];
-        const others = group.filter((item) => item !== avatar);
+        const records = this.syncRecords();
         const personas = this.personas();
         const descs = this.descriptions();
+        const group = avatar ? siblingsOf(records, Object.keys(personas), avatar) : [];
+        const others = group.filter((item) => item !== avatar);
+        const optionText = (item) => {
+            const depth = Math.min(depthOf(records, item), 4);
+            const indent = depth > 0 ? `${'\u00A0\u00A0'.repeat(depth)}↳ ` : '';
+            return `${indent}${branchLabel(personas[item], descs[item]?.title || '')}`;
+        };
 
         // 幂等：内容没变就直接返回。否则 inject 自己造成的 DOM 变化会再次触发
         // MutationObserver → 无限重建（流式生成时 body 每帧都在变，会变成每 120ms 重建一次）
@@ -382,25 +422,25 @@ export const PersonaBranchModule = {
                 const option = document.createElement('option');
                 option.setAttribute(MARK, '1');
                 option.value = `stmd-branch:${item}`;
-                option.textContent = branchLabel(personas[item], descs[item]?.title || '');
+                option.textContent = optionText(item);
                 og.appendChild(option);
             }
             select.appendChild(og);
         });
 
-        // 1) 主入口：自己的下拉 + 两个按钮
+        // 1) 主入口：标题 + 自己的下拉 + 两个按钮
         block.querySelectorAll(`.stmd-branch-bar[${MARK}]`).forEach((el) => el.remove());
         const bar = document.createElement('div');
         bar.className = 'stmd-branch-bar';
         bar.setAttribute(MARK, '1');
-        const make = (text, handler) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'menu_button stmd-branch-btn';
-            button.textContent = text;
-            button.addEventListener('click', handler);
-            return button;
-        };
+
+        const lead = document.createElement('span');
+        lead.className = 'stmd-branch-lead';
+        const leadIcon = document.createElement('i');
+        leadIcon.className = 'fa-solid fa-code-branch';
+        leadIcon.setAttribute('aria-hidden', 'true');
+        lead.append(leadIcon, document.createTextNode('人设分支'));
+        bar.appendChild(lead);
 
         if (others.length) {
             const select = document.createElement('select');
@@ -408,12 +448,12 @@ export const PersonaBranchModule = {
             select.setAttribute(MARK, '1');
             const head = document.createElement('option');
             head.value = '';
-            head.textContent = `切换分支（同一家 ${group.length} 个）`;
+            head.textContent = '切换分支';
             select.appendChild(head);
             for (const item of others) {
                 const option = document.createElement('option');
                 option.value = item;
-                option.textContent = branchLabel(personas[item], descs[item]?.title || '');
+                option.textContent = optionText(item);
                 select.appendChild(option);
             }
             select.addEventListener('change', () => {
@@ -426,19 +466,21 @@ export const PersonaBranchModule = {
         }
 
         bar.append(
-            make('建立分支', (event) => { event.preventDefault(); void this.createBranch(); }),
-            make('成为分支', (event) => { event.preventDefault(); void this.becomeBranch(); }),
+            makeButton('建立分支', 'fa-plus', (event) => { event.preventDefault(); void this.createBranch(); }, 'menu_button stmd-branch-btn'),
+            makeButton('成为分支', 'fa-sitemap', (event) => { event.preventDefault(); void this.becomeBranch(); }, 'menu_button stmd-branch-btn'),
         );
         if (this.group(avatar).length > 1) {
             const hint = document.createElement('span');
             hint.className = 'stmd-branch-hint';
-            hint.textContent = `同一家 ${this.group(avatar).length} 个`;
+            hint.textContent = `共 ${this.group(avatar).length} 个`;
             bar.appendChild(hint);
         }
 
-        // 放在「当前人设」名字/图标那一行的下面，进面板就能看见（手机上也一样）
-        const anchor = block.querySelector('.persona_management_current_persona');
-        if (anchor && anchor.parentNode === block) anchor.insertAdjacentElement('afterend', bar);
+        // 放在「当前人设」名字/图标那一行的下面（不是整个当前人设块的下面），
+        // 进面板第一屏就能看见；手机上也一样，不用滚过描述和链接。
+        const anchor = block.querySelector('#persona_controls')
+            || block.querySelector('.persona_management_current_persona');
+        if (anchor) anchor.insertAdjacentElement('afterend', bar);
         else block.prepend(bar);
     },
 
@@ -452,8 +494,11 @@ export const PersonaBranchModule = {
     },
 
     bindEvents() {
+        if (this._bound) return;
+        this._bound = true;
+
         // 下拉被选中：切分支，然后把下拉复原成「当前人设的世界书」
-        document.addEventListener('change', (event) => {
+        this._onChange = (event) => {
             const select = event.target?.closest?.('.persona_world_info_selector');
             if (!select) return;
             const value = String(select.value || '');
@@ -474,7 +519,8 @@ export const PersonaBranchModule = {
             select.value = this.descriptions()[this.currentAvatar()]?.lorebook || '';
             this.scheduleInject();
             if (!ok) toast('warning', '没找到这张人设卡，先在人设面板里翻到它');
-        });
+        };
+        document.addEventListener('change', this._onChange);
 
         // 人设面板会整块重建：盯 body 的子节点变化，重建后补一次注入
         try {
@@ -483,7 +529,41 @@ export const PersonaBranchModule = {
         } catch { /* 没有 MutationObserver 就只靠打开面板时注入 */ }
     },
 
+    /** 关掉开关时把注入物、观察器、还没关的弹窗一起收干净。 */
+    cleanup() {
+        if (this._timer) {
+            clearTimeout(this._timer);
+            this._timer = 0;
+        }
+        this._observer?.disconnect();
+        this._observer = null;
+        if (this._bound && this._onChange) {
+            document.removeEventListener('change', this._onChange);
+        }
+        this._onChange = null;
+        this._bound = false;
+        document.querySelectorAll(`.stmd-branch-bar[${MARK}]`).forEach((el) => el.remove());
+        document.querySelectorAll(`optgroup[${MARK}]`).forEach((el) => el.remove());
+        document.querySelectorAll('.stmd-picker-mask').forEach((el) => el.remove());
+        document.querySelectorAll('.persona_management_right_column[data-stmd-sig]')
+            .forEach((el) => el.removeAttribute('data-stmd-sig'));
+        this._lorebookBefore = null;
+    },
+
+    /** 设置面板的总开关。关掉后控件消失，但分支关系仍留在设置里。 */
+    setEnabled(enabled) {
+        const on = Boolean(enabled);
+        this.settings().enabled = on;
+        this.save();
+        if (on) this.init();
+        else this.cleanup();
+    },
+
     init() {
+        if (!this.settings().enabled) {
+            this.cleanup();
+            return;
+        }
         this.syncRecords();
         this.bindEvents();
         this.scheduleInject();

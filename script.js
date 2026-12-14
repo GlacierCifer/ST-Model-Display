@@ -139,6 +139,7 @@ function initializeCombinedExtension() {
         window.__stmdPrivacy = PrivacyMaskModule;
         window.__stmdModelDisplay = ModelDisplayModule;   // 调试/自测出口
         window.__stmdDayNight = DayNightModule;           // 调试/自测出口
+        window.__stmdPersonaBranch = PersonaBranchModule; // 调试/自测出口
 
         // 「测试中」要读写设置：酒馆只把 extension_settings / saveSettingsDebounced
         // 当模块导出、不是全局，所以在这里注入（裸用会在真实页面里抛 ReferenceError）。
@@ -278,6 +279,16 @@ function renderPanelContent() {
                         panelClass: 'details-fold-settings-panel',
                         withToggle: false,
                         note: '为聊天消息中的折叠框添加底部收起按钮，并为可安全处理的折叠框提供开合动画。',
+                    })}
+
+                    <!-- 人设分支（人设面板里的控件） -->
+                    ${renderToggleRow({
+                        id: 'misc_persona_branch_toggle',
+                        label: '人设分支',
+                        checked: PersonaBranchModule.getSettings().enabled,
+                        panelId: 'persona_branch_settings_panel',
+                        withToggle: false,
+                        note: '打开后，人设面板的「当前人设」下面会多一排控件：建立分支、成为分支，以及同一棵树里的切换下拉。关掉只隐藏控件，已有的分支关系仍保留。',
                     })}
 
                     <!-- 滚动条美化（带总开关） -->
@@ -543,6 +554,13 @@ function bindMainSettingsEvents() {
         script.saveSettingsDebounced();
     });
 
+    $(document).on('change.miscBeautify', '#misc_persona_branch_toggle', (event) => {
+        const enabled = $(event.currentTarget).is(':checked');
+        PersonaBranchModule.setEnabled(enabled);
+        $('#persona_branch_settings_panel').toggle(enabled);
+        script.saveSettingsDebounced();
+    });
+
     $(document).on('change.miscBeautify', '#misc_scrollbar_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         ScrollbarModule.setFeatureEnabled(enabled);
@@ -735,7 +753,7 @@ function bindMainSettingsEvents() {
     // Groups follow activity: anything still enabled stays on top; more than
     // two idle groups collapse into a single "停用功能" drawer at the bottom.
     const groupToggles = {
-        chat: ['#misc_model_display_toggle', '#misc_placeholder_toggle', '#misc_details_fold_toggle'],
+        chat: ['#misc_model_display_toggle', '#misc_placeholder_toggle', '#misc_details_fold_toggle', '#misc_persona_branch_toggle'],
         appearance: ['#misc_global_font_toggle', '#misc_theme_color_toggle', '#misc_day_night_toggle'],
         privacy: ['#misc_privacy_mask_toggle'],
         home: ['#misc_recent_folders_toggle'],
@@ -934,7 +952,6 @@ $(document).ready(() => {
     };
     requestAnimationFrame(tick);
 });
-
 
 
 

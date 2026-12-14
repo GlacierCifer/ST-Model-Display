@@ -10,7 +10,7 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from '../modules/shared/day-night.js';
-import { rootOf, nextIndex, siblingsOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
+import { rootOf, nextIndex, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
@@ -397,6 +397,9 @@ test('人设分支：同一棵树里切换的排序（根在最前，其余按�
     };
     assert.deepEqual(siblingsOf(records, ['a', 'b', 'c', 'd', 'e'], 'd'), ['a', 'c', 'b', 'd']);
     assert.deepEqual(siblingsOf(records, ['a', 'b', 'c', 'd', 'e'], 'e'), ['e']);
+    assert.equal(depthOf(records, 'a'), 0);
+    assert.equal(depthOf(records, 'c'), 1);
+    assert.equal(depthOf(records, 'd'), 2);
 });
 
 test('人设分支：写记录不污染原对象；删人设后清孤儿', () => {
@@ -1435,7 +1438,6 @@ for (const item of queue) {
 }
 
 console.log(`\n${passed} 项通过`);
-
 
 
 
