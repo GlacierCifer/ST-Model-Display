@@ -70,10 +70,8 @@ export const PersonaBranchModule = {
     _onClick: null,
     _onStackAvatarClick: null,
     _stackSig: '',
-    _tray: null,
-    _trayMask: null,
-    _onTrayKey: null,
-    _onTrayResize: null,
+    _popupOpen: false,
+    _branchPopup: null,
 
     defaultSettings() {
         return { enabled: true, avatars: {} };
@@ -106,6 +104,16 @@ export const PersonaBranchModule = {
     currentAvatar() {
         const ctx = this.ctx();
         const pu = ctx?.powerUserSettings || {};
+        // 人设面板开着时，原生「选中的卡」才是当前人设；user_avatar 可能还停在旧值。
+        const panel = document.getElementById('PersonaManagement');
+        const panelOpen = Boolean(panel)
+            && panel.offsetParent !== null
+            && !panel.classList.contains('closedDrawer');
+        if (panelOpen) {
+            const selected = document.querySelector('#user_avatar_block .avatar-container.selected');
+            const selectedId = selected?.getAttribute('data-avatar-id');
+            if (selectedId) return String(selectedId);
+        }
         // ① 常规来源
         if (pu.user_avatar) return String(pu.user_avatar);
         // ①b 1.19 部分版本只在 context 顶层挂 user_avatar
@@ -551,7 +559,7 @@ export const PersonaBranchModule = {
             if (!avatar) return;
             event.preventDefault();
             event.stopPropagation();
-            this.openBranchTray(avatar.closest('.avatar-container'));
+            this.openBranchPopup(avatar.closest('.avatar-container'));
         };
         document.addEventListener('click', this._onStackAvatarClick, true);
 
@@ -562,15 +570,12 @@ export const PersonaBranchModule = {
         } catch { /* 没有 MutationObserver 就只靠打开面板时注入 */ }
     },
 
-    openBranchTray(card) {
-        if (!this.settings().enabled || !card) return;
-        if (this._tray) {
-            this.closeBranchTray();
-            return;
-        }
+    async openBranchPopup(card) {
+        if (!this.settings().enabled || !card || this._popupOpen) return;
         const current = this.currentAvatar();
         const group = current ? this.group(current) : [];
         if (group.length <= 1) return;
+
         const personas = this.personas();
         const descs = this.descriptions();
         const cards = [...document.querySelectorAll('#user_avatar_block .avatar-container')];
@@ -579,35 +584,31 @@ export const PersonaBranchModule = {
             this.avatarSrc(item),
         ]));
 
-        const mask = document.createElement('div');
-        mask.className = 'stmd-branch-tray-mask';
-        mask.setAttribute('aria-hidden', 'true');
-        const tray = document.createElement('div');
-        tray.className = 'stmd-branch-tray';
-        tray.setAttribute('role', 'dialog');
-        tray.setAttribute('aria-label', '切换人设分支');
-
+        const content = document.createElement('div');
+        content.className = 'stmd-branch-picker';
         const head = document.createElement('div');
-        head.className = 'stmd-branch-tray-head';
+        head.className = 'stmd-branch-picker-head';
         const title = document.createElement('span');
-        title.textContent = `切换分支 · ${group.length} 个`;
-        const close = document.createElement('div');
-        close.className = 'stmd-branch-tray-close';
-        close.setAttribute('role', 'button');
-        close.tabIndex = 0;
-        close.setAttribute('aria-label', '关闭');
-        close.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
-        close.addEventListener('click', (event) => {
-            event.stopPropagation();
-            this.closeBranchTray();
-        });
-        head.append(title, close);
+        title.textContent = '切换分支';
+        const count = document.createElement('span');
+        count.className = 'stmd-branch-picker-count';
+        count.textContent = `共 ${group.length} 个`;
+        head.append(title, count);
 
-        const list = document.createElement('div');
-        list.className = 'stmd-branch-tray-list';
+        const grid = document.createElement('div');
+        grid.className = 'stmd-branch-picker-grid';
+        let selected = '';
+        let popup = null;
+        let pendingChoose = '';
+        const choose = (id) => {
+            selected = id;
+            if (popup) void popup.complete(POPUP_RESULT.CUSTOM1);
+            else pendingChoose = id;
+        };
+
         group.forEach((id) => {
             const item = document.createElement('div');
-            item.className = `stmd-branch-tray-item${id === current ? ' is-current' : ''}`;
+            item.className = `stmd-branch-picker-item${id === current ? ' is-current' : ''}`;
             item.setAttribute('role', 'button');
             item.tabIndex = 0;
             item.dataset.avatar = id;
@@ -620,91 +621,56 @@ export const PersonaBranchModule = {
             img.draggable = false;
 
             const name = document.createElement('span');
-            name.className = 'stmd-branch-tray-name';
+            name.className = 'stmd-branch-picker-name';
             name.textContent = personas[id] || id;
             const note = document.createElement('span');
-            note.className = 'stmd-branch-tray-note';
+            note.className = 'stmd-branch-picker-note';
             note.textContent = descs[id]?.title || '';
+
             item.append(img, name);
             if (note.textContent) item.append(note);
-
-            const activate = () => {
-                this.closeBranchTray();
-                if (id !== current) this.switchTo(id);
-            };
             item.addEventListener('click', (event) => {
                 event.stopPropagation();
-                activate();
+                choose(id);
             });
             item.addEventListener('keydown', (event) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return;
                 event.preventDefault();
                 event.stopPropagation();
-                activate();
+                choose(id);
             });
-            list.appendChild(item);
+            grid.appendChild(item);
         });
 
-        tray.append(head, list);
-        // 遮罩和托盘上的点击不能再冒到 html，否则酒馆会当成「点了抽屉外面」。
-        for (const el of [mask, tray]) {
-            el.addEventListener('mousedown', (event) => event.stopPropagation());
-            el.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true });
-            el.addEventListener('click', (event) => {
-                event.stopPropagation();
-                if (el === mask) this.closeBranchTray();
+        content.append(head, grid);
+        this._popupOpen = true;
+        let result = null;
+        try {
+            result = await callGenericPopup(content, POPUP_TYPE.TEXT, '', {
+                okButton: false,
+                cancelButton: '关闭',
+                defaultResult: POPUP_RESULT.NEGATIVE,
+                allowVerticalScrolling: true,
+                onOpen: (instance) => {
+                    this._branchPopup = instance;
+                    popup = instance;
+                    if (pendingChoose) void instance.complete(POPUP_RESULT.CUSTOM1);
+                },
             });
+        } finally {
+            this._popupOpen = false;
+            this._branchPopup = null;
         }
-        document.body.append(mask, tray);
-        this._tray = tray;
-        this._trayMask = mask;
-
-        // 摆在头像下方；下方放不下就翻到上方，左右夹在视口里。
-        const avatarRect = card.querySelector('.avatar')?.getBoundingClientRect();
-        const trayRect = tray.getBoundingClientRect();
-        if (avatarRect) {
-            const margin = 8;
-            let left = avatarRect.left + avatarRect.width / 2 - trayRect.width / 2;
-            left = Math.max(margin, Math.min(left, window.innerWidth - trayRect.width - margin));
-            let top = avatarRect.bottom + margin;
-            if (top + trayRect.height > window.innerHeight - margin) {
-                top = avatarRect.top - trayRect.height - margin;
-            }
-            top = Math.max(margin, top);
-            tray.style.left = `${left}px`;
-            tray.style.top = `${top}px`;
+        if (result === POPUP_RESULT.CUSTOM1 && selected && selected !== current) {
+            this.switchTo(selected);
         }
-        requestAnimationFrame(() => tray.classList.add('is-open'));
-
-        this._onTrayKey = (event) => {
-            if (event.key !== 'Escape') return;
-            event.preventDefault();
-            event.stopPropagation();
-            this.closeBranchTray();
-        };
-        this._onTrayResize = () => this.closeBranchTray();
-        document.addEventListener('keydown', this._onTrayKey, true);
-        window.addEventListener('resize', this._onTrayResize);
     },
-
-    closeBranchTray() {
-        if (this._onTrayKey) document.removeEventListener('keydown', this._onTrayKey, true);
-        if (this._onTrayResize) window.removeEventListener('resize', this._onTrayResize);
-        this._onTrayKey = null;
-        this._onTrayResize = null;
-        this._tray?.remove();
-        this._trayMask?.remove();
-        this._tray = null;
-        this._trayMask = null;
-    },
-
     avatarSrc(card) {
         const img = card?.querySelector('.avatar img');
         return img?.currentSrc || img?.src || '';
     },
 
     clearStackDecoration() {
-        this.closeBranchTray();
         const block = document.querySelector('#user_avatar_block');
         if (block) {
             block.querySelectorAll(`.${HIDDEN_CLASS}`)
@@ -832,7 +798,7 @@ export const PersonaBranchModule = {
         document.querySelectorAll('.persona_management_right_column[data-stmd-sig]')
             .forEach((el) => el.removeAttribute('data-stmd-sig'));
         this._lorebookBefore = null;
-        this.closeBranchTray();
+        try { void this._branchPopup?.complete?.(POPUP_RESULT.NEGATIVE); } catch { /* ignore */ }
         this.clearStackDecoration();
     },
 
