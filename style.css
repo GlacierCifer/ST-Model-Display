@@ -3503,3 +3503,5 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-picker { background: var(--SmartThemeBlurTintColor, #222); color: var(--SmartThemeBodyColor, #ddd); border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 10px; padding: 14px; width: min(420px, 90vw); display: flex; flex-direction: column; gap: 10px; }
 .stmd-picker-title { font-weight: 600; }
 .stmd-picker-bar { display: flex; gap: 8px; justify-content: flex-end; }
+
+.stmd-branch-select { flex: 1 1 auto; min-width: 8em; }

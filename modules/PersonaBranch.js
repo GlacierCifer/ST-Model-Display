@@ -322,9 +322,12 @@ export const PersonaBranchModule = {
     /** 在世界书下拉里加一组「切换分支」，并在它下面加两个动作按钮。 */
     inject() {
         if (!this.settings().enabled) return;
-        const block = document.querySelector('.persona_world');
-        const select = block?.querySelector('.persona_world_info_selector');
-        if (!block || !select) return;
+        // 1.19 起「世界书」收进了那个地球按钮的弹窗里（#persona_lore_button），主面板里没有
+        // .persona_world 块。所以主入口放在「当前人设」那一列的顶部，自己的下拉 + 两个按钮；
+        // 弹窗里如果存在原生下拉，仍然顺手加一组「切换分支」。
+        const block = document.querySelector('#persona_management .persona_management_right_column')
+            || document.querySelector('#persona_management');
+        if (!block) return;
 
         const avatar = this.currentAvatar();
         const group = avatar ? this.group(avatar) : [];
@@ -344,9 +347,10 @@ export const PersonaBranchModule = {
         block.setAttribute('data-stmd-sig', sig);
         this._lorebookBefore = avatar ? { avatar, lorebook: descs[avatar]?.lorebook || '' } : null;
 
-        // 1) 下拉里的分支组：每次都重建，人设增删后自然同步
-        select.querySelectorAll(`optgroup[${MARK}]`).forEach((el) => el.remove());
-        if (others.length) {
+        // 0) 兼容：那个弹窗里的原生世界书下拉如果存在，也加一组「切换分支」
+        document.querySelectorAll('.persona_world_info_selector').forEach((select) => {
+            select.querySelectorAll(`optgroup[${MARK}]`).forEach((el) => el.remove());
+            if (!others.length) return;
             const og = document.createElement('optgroup');
             og.setAttribute(MARK, '1');
             og.label = '切换分支';
@@ -358,9 +362,9 @@ export const PersonaBranchModule = {
                 og.appendChild(option);
             }
             select.appendChild(og);
-        }
+        });
 
-        // 2) 两个动作按钮：只插一次
+        // 1) 主入口：自己的下拉 + 两个按钮
         block.querySelectorAll(`.stmd-branch-bar[${MARK}]`).forEach((el) => el.remove());
         const bar = document.createElement('div');
         bar.className = 'stmd-branch-bar';
@@ -373,6 +377,30 @@ export const PersonaBranchModule = {
             button.addEventListener('click', handler);
             return button;
         };
+
+        if (others.length) {
+            const select = document.createElement('select');
+            select.className = 'text_pole stmd-branch-select';
+            select.setAttribute(MARK, '1');
+            const head = document.createElement('option');
+            head.value = '';
+            head.textContent = `切换分支（同一家 ${group.length} 个）`;
+            select.appendChild(head);
+            for (const item of others) {
+                const option = document.createElement('option');
+                option.value = item;
+                option.textContent = branchLabel(personas[item], descs[item]?.title || '');
+                select.appendChild(option);
+            }
+            select.addEventListener('change', () => {
+                const target = select.value;
+                select.value = '';
+                if (!target) return;
+                if (!this.switchTo(target)) toast('warning', '没找到这张人设卡，先在人设列表里翻到它');
+            });
+            bar.appendChild(select);
+        }
+
         bar.append(
             make('建立分支', (event) => { event.preventDefault(); void this.createBranch(); }),
             make('成为分支', (event) => { event.preventDefault(); void this.becomeBranch(); }),
@@ -383,7 +411,11 @@ export const PersonaBranchModule = {
             hint.textContent = `同一家 ${this.group(avatar).length} 个`;
             bar.appendChild(hint);
         }
-        block.appendChild(bar);
+
+        // 放在「当前人设」名字/图标那一行的下面，进面板就能看见（手机上也一样）
+        const anchor = block.querySelector('.persona_management_current_persona');
+        if (anchor && anchor.parentNode === block) anchor.insertAdjacentElement('afterend', bar);
+        else block.prepend(bar);
     },
 
     /** 合并多次触发，避免 MutationObserver 风暴时反复重建。 */
