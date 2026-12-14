@@ -325,7 +325,10 @@ export const PersonaBranchModule = {
         // 1.19 起「世界书」收进了那个地球按钮的弹窗里（#persona_lore_button），主面板里没有
         // .persona_world 块。所以主入口放在「当前人设」那一列的顶部，自己的下拉 + 两个按钮；
         // 弹窗里如果存在原生下拉，仍然顺手加一组「切换分支」。
-        const block = document.querySelector('#persona_management .persona_management_right_column')
+        // 1.19.1 的 DOM 里**没有** id="persona_management"（只有 .persona_management_* 这些类），
+        // 所以按类找右栏；找不到再退到整个 .persona_management 容器。
+        const block = document.querySelector('.persona_management_right_column')
+            || document.querySelector('.persona_management')
             || document.querySelector('#persona_management');
         if (!block) return;
 
