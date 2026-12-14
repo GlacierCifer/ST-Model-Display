@@ -520,7 +520,11 @@ export const DayNightModule = {
         const ctx = this.context();
         if (!ctx?.executeSlashCommandsWithOptions) return 'missing';
         if (ctx.powerUserSettings?.theme === name) return 'unchanged';
-        if (!this.listThemes().includes(name)) return 'missing';
+        // 主题名字来自酒馆自己的下拉。冷启动时本模块的 apply('init') 可能跑在
+        // 酒馆建好 #themes 之前，那时列表是空的 —— 不能据此判「找不到」，
+        // 否则会误报一次。列表非空时才预判，空列表交给酒馆自己执行、看结果。
+        const known = this.listThemes();
+        if (known.length && !known.includes(name)) return 'missing';
 
         await ctx.executeSlashCommandsWithOptions(`/theme ${this.quote(name)}`);
         return ctx.powerUserSettings?.theme === name ? 'ok' : 'missing';
