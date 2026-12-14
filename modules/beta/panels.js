@@ -199,26 +199,49 @@ export function bindPatchesPanel(feature, module, panel) {
  * 为什么是「先列表再逐项探测」：扩展有二十几个，逐个选下拉再点探测太慢；
  * 全部扫描用同一个 /extensions/scan 接口并发 3 个跑，边扫边出行，扫完按体积倒序。
  */
+/**
+ * 预估回收量。
+ *
+ * 后端 0.8.41 起直接给 `safeMB`；更老的后端没有这个字段时，这里按同一套定义算一遍，
+ * 免得面板上「压实 git ~51 MB」和「安全可省 ~7.7 MB」自相矛盾（老的 0.8.40 是按
+ * git 目录 35% 估的，比实测大好几倍）。
+ */
+function extEst(report) {
+    const est = report.estimate || {};
+    const looseMB = Number(report.git?.sizeKB ?? 0) / 1024;
+    const junkMB = Number(est.junkMB ?? 0);
+    const hasSafe = Number.isFinite(est.safeMB);
+    const gcMB = hasSafe ? Number(est.gcMB ?? 0) : looseMB;
+    return {
+        gcMB,
+        junkMB,
+        nodeModulesMB: Number(est.nodeModulesMB ?? 0),
+        // 已经是浅克隆的仓库没有历史可裁
+        shallowMB: report.git?.shallow ? 0 : Number(est.shallowMB ?? 0),
+        safeMB: Number((hasSafe ? Number(est.safeMB) : gcMB + junkMB).toFixed(2)),
+    };
+}
+
 export const EXT_ACTIONS = [
     {
         id: 'gc', label: '压实 git 历史（安全）', short: '压实 git', risk: 'safe',
         desc: 'git gc --prune=now：保留完整历史，只把松散对象压实。',
-        estimate: (report) => report.estimate?.gcMB || 0,
+        estimate: (report) => extEst(report).gcMB,
     },
     {
         id: 'junk', label: '删垃圾文件（安全）', short: '垃圾文件', risk: 'safe',
         desc: '只删 *.bak / *.orig / *.log / .DS_Store 这类文件，不动源码。',
-        estimate: (report) => report.estimate?.junkMB || 0,
+        estimate: (report) => extEst(report).junkMB,
     },
     {
         id: 'nodeModules', label: '删依赖 / 缓存目录（谨慎）', short: '依赖目录', risk: 'warn',
         desc: 'node_modules、__pycache__ 等。若扩展运行时要靠它，删掉可能报错，需要重装扩展。',
-        estimate: (report) => report.estimate?.nodeModulesMB || 0,
+        estimate: (report) => extEst(report).nodeModulesMB,
     },
     {
         id: 'shallow', label: '裁掉 git 历史（危险）', short: '裁掉历史', risk: 'danger',
         desc: 'git fetch --depth=1：体积骤降，但历史不可回滚，之后扩展「更新」可能失败，需要重装。',
-        estimate: (report) => report.estimate?.shallowMB || 0,
+        estimate: (report) => extEst(report).shallowMB,
     },
 ];
 
@@ -233,24 +256,38 @@ const extState = {
     selected: new Set(),
     expanded: new Set(),
     scanning: false,
+    sort: 'total',        // 'total' 总体积 | 'safe' 安全可省（不动 git 历史）
     done: 0,
     total: 0,
 };
 
-const extSize = (name) => {
+/** 总体积（MB）；没扫过或探测失败返回 null，排序时统一排到最后。 */
+const extTotal = (name) => {
     const report = extState.reports.get(name);
     return report?.ok === true ? Number(report.totalMB || 0) : null;
 };
 
+/** 安全可省（MB）：不动 git 历史就能拿回来的空间。 */
+const extSafe = (name) => {
+    const report = extState.reports.get(name);
+    return report?.ok === true ? extEst(report).safeMB : null;
+};
+
+/** 当前排序用的指标。列表右侧显示的就是它，看到的数 = 排序依据。 */
+const extMetric = (name) => (extState.sort === 'safe' ? extSafe(name) : extTotal(name));
+
 /** 单行：勾选框 + 名称/范围/体积抬头（点抬头展开详情）。 */
 function extRowHtml(item) {
     const report = extState.reports.get(item.name);
-    const size = extSize(item.name);
+    const size = extMetric(item.name);
+    const total = extTotal(item.name);
+    const safe = extSafe(item.name);
     const open = extState.expanded.has(item.name);
     const picked = extState.selected.has(item.name);
     const sizeText = size === null
         ? (report ? '探测失败' : (extState.scanning ? '扫描中…' : '未扫描'))
         : extMb(size);
+    const title = total === null ? '' : `总体积 ${extMb(total)} · 安全可省 ${extMb(safe)}`;
     return `
                                 <div class="stmd-ext-item${open ? ' is-open' : ''}" data-ext-item="${escapeHtml(item.name)}">
                                     <label class="stmd-ext-pick" title="选中这个扩展">
@@ -259,7 +296,7 @@ function extRowHtml(item) {
                                     <button type="button" class="stmd-ext-head" data-ext-head="${escapeHtml(item.name)}" aria-expanded="${open ? 'true' : 'false'}">
                                         <span class="stmd-ext-name">${escapeHtml(item.name)}</span>
                                         <span class="stmd-ext-scope">${escapeHtml(item.scope || '')}</span>
-                                        <span class="stmd-ext-size${size === null ? ' is-dim' : ''}">${sizeText}</span>
+                                        <span class="stmd-ext-size${size === null ? ' is-dim' : ''}" title="${escapeHtml(title)}">${sizeText}</span>
                                         <span class="stmd-ext-caret">${open ? '▾' : '▸'}</span>
                                     </button>
                                     <div class="stmd-ext-detail"${open ? '' : ' hidden'}>${extDetailHtml(item)}</div>
@@ -279,6 +316,7 @@ function extDetailHtml(item) {
         return `<div class="stmd-ext-line stmd-ext-fail">探测失败：${escapeHtml(report.reason || '未知原因')}</div>`;
     }
     const parts = report.parts || {};
+    const est = extEst(report);
     const estimates = EXT_ACTIONS.map((action) => {
         const value = Number(action.estimate(report) || 0);
         return `<div class="stmd-ext-est${value > 0 ? '' : ' is-dim'}"><span>${action.short}</span><b>${value > 0 ? `~${extMb(value)}` : '—'}</b></div>`;
@@ -288,8 +326,10 @@ function extDetailHtml(item) {
         ? (report.branch ? `分支 ${escapeHtml(report.branch)}` : 'git 仓库')
         : '非 git 目录';
     const git = report.git
-        ? ` · ${report.git.count ?? '?'} 个松散对象 / 打包 ${extMb((report.git.sizeKB || 0) / 1024)}`
+        ? ` · 松散对象 ${extMb((report.git.sizeKB || 0) / 1024)}（${report.git.count ?? '?'} 个）`
+            + ` / 打包 ${extMb((report.git.inPackKB || 0) / 1024)}`
         : '';
+    const shallowNote = report.git?.shallow ? ' · 已是浅克隆，没有历史可裁' : '';
     const lastClean = cleaned
         ? `<div class="stmd-ext-line stmd-ext-cleaned">上次清理省 ${extMb(cleaned.savedMB)}：`
             + `${(cleaned.results || []).map((row) => `${row.ok ? '✓' : '✗'} ${escapeHtml(row.action)} ${escapeHtml(row.detail || '')}`).join('；')}</div>`
@@ -302,6 +342,7 @@ function extDetailHtml(item) {
                                             <div><span>垃圾文件</span><b>${extMb(parts.junkMB)}</b></div>
                                         </div>
                                         <div class="stmd-ext-line">${report.files ?? '?'} 个文件 · ${where}${git}</div>
+                                        <div class="stmd-ext-line stmd-ext-safe-line">安全可省 ~${extMb(est.safeMB)}（松散对象 + 垃圾文件，不动历史）${shallowNote}</div>
                                         <div class="stmd-ext-est-grid">${estimates}</div>
                                         ${junk ? `<div class="stmd-ext-line stmd-ext-junk">垃圾示例：${junk}</div>` : ''}
                                         ${lastClean}`;
@@ -393,6 +434,10 @@ export function renderExtPanel(feature, module) {
                                 <button type="button" id="stmd_ext_scan_all">全部扫描</button>
                                 <button type="button" id="stmd_ext_all">全选</button>
                                 <button type="button" id="stmd_ext_invert">反选</button>
+                                <span class="stmd-ext-sort" role="group" aria-label="排序">
+                                    <button type="button" data-ext-sort="total" aria-pressed="${extState.sort === 'total'}" class="${extState.sort === 'total' ? 'is-on' : ''}">总体积</button>
+                                    <button type="button" data-ext-sort="safe" aria-pressed="${extState.sort === 'safe'}" class="${extState.sort === 'safe' ? 'is-on' : ''}">安全可省</button>
+                                </span>
                                 <span class="stmd-ext-hint" id="stmd_ext_hint"></span>
                             </div>
                             <div class="stmd-beta-line" id="stmd_ext_note"></div>
@@ -421,10 +466,13 @@ export function bindExtPanel(feature, module, panel) {
         if (!hintEl) return;
         const scanned = [...extState.reports.values()].filter((report) => report?.ok === true);
         const total = scanned.reduce((sum, report) => sum + Number(report.totalMB || 0), 0);
-        const pickedMB = [...extState.selected].reduce((sum, name) => sum + (extSize(name) || 0), 0);
+        const pickedMB = [...extState.selected].reduce((sum, name) => sum + (extMetric(name) || 0), 0);
         const parts = [`${extState.list.length} 个扩展`];
         if (scanned.length) parts.push(`已扫 ${scanned.length} · 合计 ${extMb(total)}`);
-        if (extState.selected.size) parts.push(`已选 ${extState.selected.size} 个 · ${extMb(pickedMB)}`);
+        if (extState.selected.size) {
+            const metricLabel = extState.sort === 'safe' ? '可省' : '合计';
+            parts.push(`已选 ${extState.selected.size} 个 · ${metricLabel} ${extMb(pickedMB)}`);
+        }
         hintEl.textContent = parts.join(' · ');
     };
 
@@ -441,11 +489,11 @@ export function bindExtPanel(feature, module, panel) {
             updateRun();
             return;
         }
-        // 扫描中保持字母序（一行一行冒出来时按体积跳来跳去太晃眼），扫完再按体积倒序
+        // 扫描中保持字母序（一行一行冒出来时按体积跳来跳去太晃眼），扫完再按当前指标倒序
         const items = [...extState.list].sort((a, b) => {
             if (extState.scanning) return a.name.localeCompare(b.name);
-            const sizeA = extSize(a.name);
-            const sizeB = extSize(b.name);
+            const sizeA = extMetric(a.name);
+            const sizeB = extMetric(b.name);
             if (sizeA === null && sizeB === null) return a.name.localeCompare(b.name);
             if (sizeA === null) return 1;
             if (sizeB === null) return -1;
@@ -498,7 +546,7 @@ export function bindExtPanel(feature, module, panel) {
         const failed = reports.filter((report) => report?.ok !== true).length;
         const total = reports.reduce((sum, report) => sum + (report?.ok === true ? Number(report.totalMB || 0) : 0), 0);
         note(`扫描完成：${reports.length - failed} 个成功${failed ? `、${failed} 个失败` : ''}，合计 ${extMb(total)}。`
-            + '点行首展开看构成；按体积从大到小排在上面');
+            + `点行首展开看构成；按${extState.sort === 'safe' ? '安全可省' : '总体积'}从大到小排在上面`);
         renderList();
     };
 
@@ -513,7 +561,7 @@ export function bindExtPanel(feature, module, panel) {
             if (report?.ok !== true) return sum;
             return sum + picked.reduce((inner, action) => inner + Number(action.estimate(report) || 0), 0);
         }, 0);
-        const lines = names.map((name) => `· ${name}（${extSize(name) === null ? '未扫描' : extMb(extSize(name))}）`);
+        const lines = names.map((name) => `· ${name}（${extTotal(name) === null ? '未扫描' : extMb(extTotal(name))}）`);
         const first = confirm(
             `即将清理 ${names.length} 个扩展：\n\n${lines.join('\n')}\n\n`
             + `清理动作：\n${picked.map((action) => `· ${action.label}\n  ${action.risk === 'danger' ? '⚠ ' : ''}${action.desc}`).join('\n')}\n\n`
@@ -573,6 +621,23 @@ export function bindExtPanel(feature, module, panel) {
             else extState.selected.add(item.name);
         }
         renderList();
+    });
+    // 排序：列表右侧显示的就是排序指标，看到的数 = 排序依据
+    panel.querySelectorAll('[data-ext-sort]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const sort = button.dataset.extSort === 'safe' ? 'safe' : 'total';
+            if (extState.sort === sort) return;
+            extState.sort = sort;
+            for (const other of panel.querySelectorAll('[data-ext-sort]')) {
+                const on = other.dataset.extSort === sort;
+                other.classList.toggle('is-on', on);
+                other.setAttribute('aria-pressed', on ? 'true' : 'false');
+            }
+            note(sort === 'safe'
+                ? '按「安全可省」排：只算不动 git 历史就能拿回的空间（松散对象 + 垃圾文件）'
+                : '按「总体积」排：整个扩展目录占多大');
+            renderList();
+        });
     });
     panel.querySelectorAll('[data-ext-action]').forEach((input) => {
         input.addEventListener('change', updateRun);

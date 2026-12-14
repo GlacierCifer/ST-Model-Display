@@ -2018,6 +2018,32 @@ body[data-theme="dark"] .stmd-beta-warn {
     line-height: 1.5;
 }
 
+/* 排序：分段按钮。列表右侧显示的就是当前选中的指标 */
+.stmd-ext-sort {
+    display: inline-flex;
+    flex: 0 0 auto;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.stmd-ext-sort button {
+    border: 0 !important;
+    border-radius: 0;
+    padding: 3px 8px;
+    font-size: 0.82em;
+    background: transparent !important;
+}
+
+.stmd-ext-sort button + button {
+    border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent) !important;
+}
+
+.stmd-ext-sort button.is-on {
+    background: color-mix(in srgb, currentColor 14%, transparent) !important;
+    font-weight: 600;
+}
+
 .stmd-ext-list {
     border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
     /* 扩展多的机器上二十几行会把面板拉得很长、把下面的动作和按钮顶到屏幕外；
@@ -2107,6 +2133,10 @@ body[data-theme="dark"] .stmd-beta-warn {
 
 .stmd-ext-cleaned {
     color: color-mix(in srgb, #4a9a5a 80%, currentColor);
+}
+
+.stmd-ext-safe-line {
+    opacity: 0.9;
 }
 
 .stmd-ext-est-grid {

@@ -287,7 +287,8 @@ export const BETA_FEATURES = [
         backend: true,
         page: 'memory',
         title: '扩展体积清理',
-        note: '第三方扩展是 git clone 进来的，历史、依赖、备份文件会越攒越大。这里能按扩展看清体积构成，再决定清哪些。需要 tavern-tools 插件。',
+        note: '第三方扩展是 git clone 进来的，历史、依赖、备份文件会越攒越大。点「全部扫描」一次看清每个扩展的体积构成，'
+            + '可按「总体积」或「安全可省」（只算不动 git 历史就能拿回的空间）排序，再勾选要清的。需要 tavern-tools 插件。',
         probePath: '/api/plugins/tavern-tools/extensions',
         interpret: (body) => (body && body.ok === true
             ? { state: 'ready', detail: `${(body.extensions || []).length} 个扩展`, body }
@@ -675,7 +676,6 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdLongChat?.setEnabled(enabled),
     },
 ];
-
 
 
 
