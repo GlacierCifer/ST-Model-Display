@@ -642,6 +642,8 @@ ${rows}
                 }
             }
             void this.suggestBackend();
+            // 纯前端模式下也要让「怎么装后端」安装指引显形（否则它一直是 HTML 里的 display:none）。
+            this.updateGuide();
             return;
         }
         this.probeAll();
