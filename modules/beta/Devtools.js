@@ -5,6 +5,8 @@
  * 平时不加载这个 chunk、不发 /terminal/* 或 /log 请求、不创建任何终端子进程。
  * 每次页面刷新默认关闭（不写 localStorage）。
  */
+const TERMINAL_IDLE_POLL_MS = 60_000;
+
 export const Devtools = {
     _host: null,
     _terminalInfo: null,
@@ -13,6 +15,7 @@ export const Devtools = {
     _sessionId: null,
     _sessionOffset: 0,
     _sessionRunning: false,
+    _sessionLastActivityAt: 0,
     _sessionPolling: null,
     _sessionPollTimer: null,
     _terminalReconnect: null,
@@ -96,7 +99,10 @@ export const Devtools = {
             const terminalBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_terminal_box'));
             terminalBox?.addEventListener('toggle', () => {
                 if (terminalBox.open) {
-                    if (this._sessionId) void this.refreshTerminalOutput(false);
+                    if (this._sessionId) {
+                        this._sessionLastActivityAt = Date.now();
+                        void this.refreshTerminalOutput(false);
+                    }
                     this.startTerminalPollTimer();
                 } else {
                     this.stopTerminalPollTimer();
@@ -119,7 +125,11 @@ export const Devtools = {
                 if (this._logPollMs > 0 && logBox?.open) void this.refreshBackendLog();
             });
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible' && this._sessionId) void this.refreshTerminalOutput(false);
+                if (document.visibilityState === 'visible' && this._sessionId) {
+                    this._sessionLastActivityAt = Date.now();
+                    void this.refreshTerminalOutput(false);
+                    this.startTerminalPollTimer();
+                }
             });
         }
     },
@@ -191,6 +201,7 @@ export const Devtools = {
         this._sessionId = result.body.sessionId;
         this._sessionOffset = 0;
         this._sessionRunning = result.body.running === true;
+        this._sessionLastActivityAt = Date.now();
         const meta = document.getElementById('stmd_terminal_meta');
         if (meta) meta.textContent = this._sessionRunning ? '会话运行中 · 自动刷新' : '会话未运行';
         return this._sessionRunning;
@@ -209,6 +220,7 @@ export const Devtools = {
         try {
             if (this._sessionId && !this._sessionRunning) { this._sessionId = null; this._sessionOffset = 0; }
             if (!(await this.ensureTerminalSession())) return;
+            this._sessionLastActivityAt = Date.now();
             const postInput = () => this._host.fetchJson('/api/plugins/tavern-tools/terminal/input', {
                 method: 'POST', body: JSON.stringify({ sessionId: this._sessionId, data: raw }), timeoutMs: 30000,
             });
@@ -231,6 +243,7 @@ export const Devtools = {
                 return;
             }
             this._sessionRunning = result.body.running === true;
+            this._sessionLastActivityAt = Date.now();
             if (input) input.value = '';
             // 立即拉一次会更快看到命令回显/提示；之后由 1 秒定时器继续增量拉。
             await this.refreshTerminalOutput(false);
@@ -245,7 +258,7 @@ export const Devtools = {
         }
     },
 
-    /** 会话可见时每 1 秒拉一次增量输出；不可见 / 页面隐藏 / 未运行时只是不请求。 */
+    /** 会话可见时每 1 秒拉一次增量输出；不可见 / 页面隐藏 / 未运行时不请求；空闲 60 秒后暂停。 */
     startTerminalPollTimer() {
         if (this._sessionPollTimer) return;
         this._sessionPollTimer = setInterval(() => {
@@ -255,6 +268,12 @@ export const Devtools = {
             const box = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_terminal_box'));
             const slot = document.getElementById('stmd_devtools_slot');
             if (!box?.open || !slot || getComputedStyle(slot).display === 'none') return;
+            if (this._sessionLastActivityAt && Date.now() - this._sessionLastActivityAt > TERMINAL_IDLE_POLL_MS) {
+                this.stopTerminalPollTimer();
+                const meta = document.getElementById('stmd_terminal_meta');
+                if (meta) meta.textContent = '空闲 · 自动刷新已暂停；发送或点「刷新会话」继续';
+                return;
+            }
             if (this._sessionPolling) return;
             void this.refreshTerminalOutput(false);
         }, 1000);
@@ -298,6 +317,7 @@ export const Devtools = {
                 } else if (body.text && output) {
                     output.textContent += body.text;
                 }
+                if (body.text) this._sessionLastActivityAt = Date.now();
                 this._sessionOffset = Number(body.offset) || 0;
                 this._sessionRunning = body.running === true;
                 if (output) output.scrollTop = output.scrollHeight;
@@ -320,6 +340,7 @@ export const Devtools = {
 
     /** 手动刷新会话：没有会话就开一个；有就全量重新取一次（不依赖轮询）。 */
     async refreshTerminalButton() {
+        this._sessionLastActivityAt = Date.now();
         if (!this._sessionId || !this._sessionRunning) {
             if (!(await this.ensureTerminalSession())) return;
         }
