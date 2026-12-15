@@ -4414,8 +4414,8 @@ html body #misc_beautify_settings .stmd-term .stmd-term-platform { color: #c0cad
 html body #misc_beautify_settings .stmd-term .stmd-term-note { color: #e3e9f2 !important; font-size: 12px !important; line-height: 1.55 !important; }
 html body #misc_beautify_settings .stmd-term .stmd-term-output { color: #f3f6fb !important; background-color: #06080c !important; font-size: 12px; line-height: 1.55; }
 html body #misc_beautify_settings .stmd-term .stmd-term-prompt { color: #86e2b0 !important; font-size: 12px; }
-html body #misc_beautify_settings .stmd-term .stmd-term-row textarea { color: #f8fafc !important; background-color: #0c1118 !important; border-color: #4b566b !important; font-size: 12px; }
+html body #misc_beautify_settings .stmd-term .stmd-term-row textarea { color: #f8fafc !important; background-color: #05070a !important; background-image: none !important; border-color: #4b566b !important; font-size: 12px; }
 html body #misc_beautify_settings .stmd-term .stmd-term-row textarea::placeholder { color: #b6c0d0 !important; opacity: 1 !important; }
-html body #misc_beautify_settings .stmd-term .stmd-term-row button { color: #ffffff !important; background-color: #2d5faa !important; border-color: #6ca0e8 !important; font-size: 12px; }
+html body #misc_beautify_settings .stmd-term .stmd-term-row button { color: #ffffff !important; background-color: #2d5faa !important; background-image: none !important; border-color: #6ca0e8 !important; font-size: 12px; }
 html body #misc_beautify_settings .stmd-term .stmd-term-row button:hover:not(:disabled) { background-color: #3a70c2 !important; }
 html body #misc_beautify_settings .stmd-term .stmd-term-meta { color: #c0cad8 !important; font-size: 11px; }
