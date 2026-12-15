@@ -1,11 +1,11 @@
 {
     "display_name": "小美化集",
-    "version": "1.17.184",
+    "version": "1.17.185",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js",
-    "css": "style.css",
+    "js": "bundle.js?v=1.17.185",
+    "css": "style.css?v=1.17.185",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
@@ -14,12 +14,3 @@
         "message": "版本 1.17.6：模块合并成 bundle.js，冷启动请求从 34 个降到 2 个；设置面板改为打开时才构建。"
     }
 }
-
-
-
-
-
-
-
-
-

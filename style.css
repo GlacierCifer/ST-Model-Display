@@ -4384,3 +4384,19 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-term-row button:disabled { opacity: 0.5; cursor: default; }
 .stmd-term-meta { margin-top: 5px; font-size: 0.72em; color: #8b95a6; min-height: 1em; }
 .stmd-term #stmd_terminal_cwd { word-break: break-all; }
+
+/* 实时后端：只读源码查看器 */
+.stmd-codebox { margin: 4px 0 10px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 10px; overflow: hidden; }
+.stmd-codebox > summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 10px; font-size: 0.9em; font-weight: 600; background: color-mix(in srgb, currentColor 5%, transparent); }
+.stmd-codebox > summary::-webkit-details-marker { display: none; }
+.stmd-codebox > summary::after { content: '展开'; margin-left: auto; font-weight: 400; font-size: 0.78em; opacity: 0.6; }
+.stmd-codebox[open] > summary::after { content: '收起'; }
+.stmd-code-dot { width: 8px; height: 8px; border-radius: 50%; background: #5b8def; flex: 0 0 auto; }
+.stmd-code-sub { font-size: 0.78em; font-weight: 400; opacity: 0.65; }
+.stmd-code-body { padding: 8px 10px 10px; }
+.stmd-code-note { font-size: 0.72em; line-height: 1.5; opacity: 0.7; margin-bottom: 6px; }
+.stmd-code-tools { display: flex; gap: 6px; align-items: stretch; }
+.stmd-code-tools select { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78em; padding: 5px 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: transparent; color: inherit; }
+.stmd-code-tools button { flex: 0 0 auto; padding: 5px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: color-mix(in srgb, currentColor 7%, transparent); color: inherit; font-size: 0.78em; cursor: pointer; }
+.stmd-code-meta { margin: 5px 0; font-size: 0.7em; opacity: 0.65; word-break: break-all; }
+.stmd-code-view { margin: 0; padding: 8px; max-height: 360px; overflow: auto; border-radius: 6px; background: #0f1115; color: #dbe4f0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.73em; line-height: 1.5; white-space: pre; tab-size: 4; }

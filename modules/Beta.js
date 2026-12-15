@@ -84,6 +84,11 @@ export const BetaModule = {
     _terminalInfo: null,
     _terminalLoading: null,
     _terminalRunning: false,
+    _codeFiles: null,
+    _codeCurrent: null,
+    _codeLoading: null,
+    _codeUnavailable: false,
+    _codeReq: 0,
 
     getSettings() {
         const ext = this.deps.extensionSettings;
@@ -176,6 +181,22 @@ export const BetaModule = {
                                         <button type="button" id="stmd_terminal_send">发送</button>
                                     </div>
                                     <div class="stmd-term-meta" id="stmd_terminal_meta"></div>
+                                </div>
+                            </details>
+                            <details class="stmd-codebox" id="stmd_backend_code_box" style="display: none;">
+                                <summary class="stmd-code-summary">
+                                    <span class="stmd-code-dot"></span>
+                                    <span>实时后端</span>
+                                    <span class="stmd-code-sub" id="stmd_code_version">读取中…</span>
+                                </summary>
+                                <div class="stmd-code-body">
+                                    <div class="stmd-code-note">只读查看当前安装目录里的源码（每次从磁盘读取）。仅管理员账户可用；不是 git 仓库中尚未部署的文件。</div>
+                                    <div class="stmd-code-tools">
+                                        <select id="stmd_code_file" aria-label="选择后端源码文件"></select>
+                                        <button type="button" id="stmd_code_refresh">刷新</button>
+                                    </div>
+                                    <div class="stmd-code-meta" id="stmd_code_meta"></div>
+                                    <pre class="stmd-code-view" id="stmd_code_view"></pre>
                                 </div>
                             </details>
                             <div class="stmd-beta-pinned">
@@ -291,16 +312,22 @@ ${rows}
         const settled = BETA_FEATURES.every((f) => this.stateOf(f.id).state !== 'checking');
         if (group) group.classList.toggle('stmd-group-offline', settled && !backendUp);
         const backendSeen = Backend.state().result === 'ok' && Boolean(Backend.version());
+        const adminAllowed = this._terminalInfo?.admin !== false;
         const uninstallBox = document.getElementById('stmd_backend_uninstall_box');
         if (uninstallBox) {
             // 检测到后端（包括临时切到纯前端模式但本地还留着上次探测结果的情况）才显示卸载入口。
-            uninstallBox.style.display = backendSeen ? '' : 'none';
+            uninstallBox.style.display = backendSeen && adminAllowed ? '' : 'none';
         }
         const terminalBox = document.getElementById('stmd_backend_terminal_box');
         if (terminalBox) {
-            const terminalSeen = backendSeen && this._terminalInfo?.available !== false;
+            const terminalSeen = backendSeen && adminAllowed && this._terminalInfo?.available !== false;
             terminalBox.style.display = terminalSeen ? '' : 'none';
             if (terminalSeen) void this.ensureTerminalInfo();
+        }
+        const codeBox = document.getElementById('stmd_backend_code_box');
+        if (codeBox) {
+            const codeSeen = backendSeen && adminAllowed && this._terminalInfo?.available === true && !this._codeUnavailable;
+            codeBox.style.display = codeSeen ? '' : 'none';
         }
         if (!guide) return;
         // 没装后端的人看到安装指引；已经装好的收起来，别占着功能列表的位置。
@@ -500,6 +527,22 @@ ${rows}
                     void this.ensureTerminalInfo();
                     document.getElementById('stmd_terminal_input')?.focus();
                 }
+            });
+        }
+        const codeRefresh = document.getElementById('stmd_code_refresh');
+        if (codeRefresh && codeRefresh.dataset.bound !== '1') {
+            codeRefresh.dataset.bound = '1';
+            codeRefresh.addEventListener('click', () => { void this.ensureCodeList(true); });
+            const codeSelect = /** @type {HTMLSelectElement | null} */ (document.getElementById('stmd_code_file'));
+            codeSelect?.addEventListener('change', () => {
+                this._codeCurrent = codeSelect.value;
+                void this.loadCodeFile();
+            });
+            const codeBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_code_box'));
+            codeBox?.addEventListener('toggle', () => {
+                if (!codeBox.open) return;
+                if (this._codeFiles) void this.loadCodeFile();
+                else void this.ensureCodeList();
             });
         }
 
@@ -1037,7 +1080,14 @@ ${rows}
                 if (result.status === 200 && result.body?.ok) {
                     this._terminalInfo = result.body;
                     this.renderTerminalInfo();
+                    this.updateGuide();
                     return result.body;
+                }
+                if (result.status === 403) {
+                    // 多人模式里的普通用户：终端、实时后端、一键卸载都是管理员专属。
+                    this._terminalInfo = { available: false, admin: false, reason: 'admin-only' };
+                    this.updateGuide();
+                    return this._terminalInfo;
                 }
                 // 前端先更新、后端还是旧版（没有 /terminal/info）：收起入口，别留一个点了就 404 的黑框。
                 this._terminalInfo = { available: false, reason: result.status === 404 ? 'old-backend' : 'offline' };
@@ -1123,6 +1173,81 @@ ${rows}
             this._terminalRunning = false;
             if (send) send.disabled = false;
             input?.focus();
+        }
+    },
+
+    /** 实时后端：列出当前安装目录里实际在跑的源码文件（只读、管理员专属）。 */
+    async ensureCodeList(force = false) {
+        if (this._codeLoading) return this._codeLoading;
+        if (this._codeFiles && !force) return this._codeFiles;
+        this._codeLoading = (async () => {
+            try {
+                const result = await this.fetchJson('/api/plugins/tavern-tools/code/list', { method: 'GET' });
+                if (result.status !== 200 || !result.body?.ok) {
+                    if (result.status === 404) {
+                        this._codeUnavailable = true;
+                        this.updateGuide();
+                    }
+                    return null;
+                }
+                this._codeFiles = Array.isArray(result.body.files) ? result.body.files : [];
+                const version = document.getElementById('stmd_code_version');
+                if (version) version.textContent = `v${result.body.version || '?'} · ${this._codeFiles.length} 个文件`;
+                this.renderCodeFileSelect();
+                await this.loadCodeFile();
+                return this._codeFiles;
+            } catch {
+                return null;
+            } finally {
+                this._codeLoading = null;
+            }
+        })();
+        return this._codeLoading;
+    },
+
+    renderCodeFileSelect() {
+        const select = /** @type {HTMLSelectElement | null} */ (document.getElementById('stmd_code_file'));
+        if (!select) return;
+        const files = this._codeFiles || [];
+        if (!this._codeCurrent || !files.some((file) => file.path === this._codeCurrent)) {
+            const preferred = files.find((file) => file.path === 'services/plugins/tavern-tools/index.mjs');
+            this._codeCurrent = preferred?.path || files[0]?.path || null;
+        }
+        select.replaceChildren(...files.map((file) => {
+            const option = document.createElement('option');
+            option.value = file.path;
+            option.textContent = file.path;
+            return option;
+        }));
+        if (this._codeCurrent) select.value = this._codeCurrent;
+    },
+
+    async loadCodeFile() {
+        const select = /** @type {HTMLSelectElement | null} */ (document.getElementById('stmd_code_file'));
+        if (select?.value) this._codeCurrent = select.value;
+        const rel = this._codeCurrent;
+        if (!rel) return;
+        const view = document.getElementById('stmd_code_view');
+        const meta = document.getElementById('stmd_code_meta');
+        if (meta) meta.textContent = '读取中…';
+        const req = ++this._codeReq;
+        const result = await this.fetchJson(`/api/plugins/tavern-tools/code/file?path=${encodeURIComponent(rel)}`, { method: 'GET' });
+        if (req !== this._codeReq) return;
+        if (result.status === 200 && result.body?.ok) {
+            if (view) view.textContent = result.body.content;
+            if (meta) meta.textContent = `${result.body.path} · ${result.body.size} bytes · ${new Date(result.body.mtimeMs).toLocaleString()}${result.body.truncated ? ' · 已截断' : ''}`;
+            return;
+        }
+        if (result.status === 404) {
+            if (view) view.textContent = '';
+            if (meta) meta.textContent = '文件不存在（可能刚被升级替换），点「刷新」重试。';
+        } else if (result.status === 403) {
+            this._codeUnavailable = true;
+            this._terminalInfo = { ...(this._terminalInfo || {}), admin: false };
+            this.updateGuide();
+        } else if (view) {
+            view.textContent = '';
+            if (meta) meta.textContent = `读取失败（${result.body?.reason || result.status}）`;
         }
     },
 

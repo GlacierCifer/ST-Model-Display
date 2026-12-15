@@ -44,7 +44,14 @@ const outsidePlugin = {
     },
 };
 
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+const manifestPath = path.join(root, 'manifest.json');
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+// ST 的扩展加载器给 css / js 的 URL 不带版本参数；style.css 被浏览器缓存住后，
+// 更新扩展会出现「新 bundle / 旧样式」的错位。把版本号放进 manifest 的资源地址里。
+manifest.js = `${String(manifest.js).split('?')[0]}?v=${encodeURIComponent(manifest.version)}`;
+manifest.css = `${String(manifest.css).split('?')[0]}?v=${encodeURIComponent(manifest.version)}`;
+const manifestNext = `${JSON.stringify(manifest, null, 4)}\n`;
+if (fs.readFileSync(manifestPath, 'utf8') !== manifestNext) fs.writeFileSync(manifestPath, manifestNext);
 
 await build({
     entryPoints: [path.join(root, 'script.js')],
