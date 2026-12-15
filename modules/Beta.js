@@ -1143,16 +1143,17 @@ ${rows}
                 method: 'POST', body: JSON.stringify({ command }), timeoutMs: 125000,
             });
             const body = result.body;
-            if (!result.status || !body) {
-                if (!result.status) {
-                    // 重启命令会连当前酒馆进程一起杀掉：不要把它当失败。
-                    append('\n[连接中断：后端可能在重启，等它回来…]\n');
-                    if (meta) meta.textContent = '等待后端重启…';
-                    await this.waitForTerminalBackend();
-                } else {
-                    append(`\n[HTTP ${result.status}：后端没有返回可读结果]\n`);
-                    if (meta) meta.textContent = '失败';
-                }
+            if (!result.status || result.status === 502 || result.status === 503 || result.status === 504) {
+                // 重启命令会连当前酒馆进程一起杀掉；nginx 在重启窗口返回 502，fetch 也可能直接断。
+                // 这些都不要当失败：等后端回来，然后自动重新获取状态。
+                append(`\n[连接中断（${result.status || '无响应'}）：后端可能在重启，等它回来…]\n`);
+                if (meta) meta.textContent = '等待后端重启…';
+                await this.waitForTerminalBackend();
+                return;
+            }
+            if (!body) {
+                append(`\n[HTTP ${result.status}：后端没有返回可读结果]\n`);
+                if (meta) meta.textContent = '失败';
                 return;
             }
             if (result.status === 409) {

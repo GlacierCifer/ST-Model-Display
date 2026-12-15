@@ -1,4 +1,4 @@
-globalThis.__STMD_VERSION__ = "1.17.186";
+globalThis.__STMD_VERSION__ = "1.17.187";
 globalThis.__STMD_EXT_ROOT__ = new URL('.', import.meta.url).href;
 import*as Bt from"../../../../script.js";import{extension_settings as gt}from"../../../../scripts/extensions.js";import*as Xt from"../../../../script.js";import{extension_settings as pn}from"../../../../scripts/extensions.js";var j=t=>String(t??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;"),v=(...t)=>{globalThis.__stmdDebug&&console.log("[小美化集]",...t)};function Ce(){let t=globalThis.__STMD_EXT_ROOT__;return typeof t=="string"&&t?new URL(t):new URL("../../",import.meta.url)}function Kr(){let t=globalThis.__STMD_VERSION__;return typeof t=="string"&&t?t:""}var dt={name:"model_display",CURRENT_SCRIPT_VERSION:"1.6.0",_manifestVersion:null,modelHistory:{},chatContentObserver:null,chatContainerObserver:null,processingMessages:new Set,pendingProcessing:new Map,iconCache:new Map,failedAutoIcons:new Set,_rerenderTimer:null,_restoreTimer:null,knownBrands:["claude","deepseek","doubao","gemini","glm","gpt","grok","kimi","qwen"],defaultSettings:Object.freeze({enabled:!0,fontSize:"0.85em",prefix:"",suffix:"",modelNameOverrides:{},enableIconSystem:!1,autoMatchOfficial:!0,officialColorMode:"original",matchDisplayMode:"normal",iconRules:[]}),escapeHTML(t){return j(t)},init(){this.getSettings().enabled&&(this.startObservers(),this.restoreAllFromHistory(),this.scheduleRestores(),this.bindChatEvents()),this.checkForUpdates(),v("[模块-模型显示] 初始化成功。")},getSettings(){pn[this.name]||(pn[this.name]={...this.defaultSettings});let t=pn[this.name];for(let e of Object.keys(this.defaultSettings))Object.hasOwnProperty.call(t,e)||(t[e]=this.defaultSettings[e]);return(typeof t.modelNameOverrides!="object"||t.modelNameOverrides===null)&&(t.modelNameOverrides={}),Array.isArray(t.iconRules)||(t.iconRules=[]),t},saveSettings(){Xt.saveSettingsDebounced(),clearTimeout(this._rerenderTimer),this._rerenderTimer=setTimeout(()=>{this._rerenderTimer=null,this.rerenderAllModelNames()},250)},renderSettingsHtml(){let t=this.getSettings(),e=Object.entries(t.modelNameOverrides).map(([n,r],i)=>this.renderOverrideRow(n,r,i)).join(""),s=(t.iconRules||[]).map((n,r)=>this.renderIconRuleRow(n,r)).join("");return`
         <div id="model_display_options_wrapper">
@@ -1254,11 +1254,11 @@ ${J.filter(s=>s.page==="memory").map(s=>Wt(s)).join("")}
 输入命令后点「发送」（Ctrl+Enter 也行）。
 `)},async sendTerminalCommand(){if(this._terminalRunning)return;let t=document.getElementById("stmd_terminal_input"),e=document.getElementById("stmd_terminal_send"),s=document.getElementById("stmd_terminal_output"),n=document.getElementById("stmd_terminal_meta"),r=String(t?.value||"").trim();if(!r){t?.focus();return}this._terminalRunning=!0,e&&(e.disabled=!0),n&&(n.textContent="运行中…");let i=this._terminalInfo?.prompt||"$",o=a=>{s&&(s.textContent+=a,s.scrollTop=s.scrollHeight)};o(`
 ${i} ${r}
-`),t&&(t.value="");try{let a=await this.fetchJson("/api/plugins/tavern-tools/terminal/run",{method:"POST",body:JSON.stringify({command:r}),timeoutMs:125e3}),l=a.body;if(!a.status||!l){a.status?(o(`
+`),t&&(t.value="");try{let a=await this.fetchJson("/api/plugins/tavern-tools/terminal/run",{method:"POST",body:JSON.stringify({command:r}),timeoutMs:125e3}),l=a.body;if(!a.status||a.status===502||a.status===503||a.status===504){o(`
+[连接中断（${a.status||"无响应"}）：后端可能在重启，等它回来…]
+`),n&&(n.textContent="等待后端重启…"),await this.waitForTerminalBackend();return}if(!l){o(`
 [HTTP ${a.status}：后端没有返回可读结果]
-`),n&&(n.textContent="失败")):(o(`
-[连接中断：后端可能在重启，等它回来…]
-`),n&&(n.textContent="等待后端重启…"),await this.waitForTerminalBackend());return}if(a.status===409){o(`
+`),n&&(n.textContent="失败");return}if(a.status===409){o(`
 [上一条命令还在运行]
 `),n&&(n.textContent="忙");return}if(a.status!==200){o(`
 [HTTP ${a.status}：${l.reason||""}]
