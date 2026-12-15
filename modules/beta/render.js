@@ -9,6 +9,7 @@
  */
 import {
     INSTALL_COMMAND, INSTALL_COMMAND_ANDROID, INSTALL_COMMAND_WINDOWS, INSTALL_COMMAND_MANUAL,
+    INSTALL_ONECLICK_COMMAND, INSTALL_ONECLICK_COMMAND_ANDROID, INSTALL_ONECLICK_COMMAND_WINDOWS,
     INSTALL_COMMAND_MASKED, INSTALL_GUIDE,
 } from './constants.js';
 
@@ -71,6 +72,32 @@ export function guideHtml() {
     const masked = INSTALL_COMMAND_MASKED;
     return `
                                 ${sections}
+                                <div class="stmd-beta-guide-line"><b>一键命令（首次安装 / 旧版更新共用）</b>：不用先 cd，也不用判断自己装没装过。</div>
+                                <div class="stmd-beta-guide-line"><b>云酒馆（Linux 服务器 + systemd）</b>：在任意目录运行。</div>
+                                <div class="stmd-beta-cmd-wrap">
+                                    <pre class="stmd-beta-cmd" id="stmd_beta_oneclick_cloud">${INSTALL_ONECLICK_COMMAND}</pre>
+                                </div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_beta_oneclick_copy_cloud">复制云酒馆一键命令</button>
+                                </div>
+                                <div class="stmd-beta-guide-line"><b>安卓 Termux / 兼容安卓鸿蒙</b>：在 Termux 原生命令提示符下运行，不要 sudo。</div>
+                                <div class="stmd-beta-cmd-wrap">
+                                    <pre class="stmd-beta-cmd" id="stmd_beta_oneclick_android">${INSTALL_ONECLICK_COMMAND_ANDROID}</pre>
+                                </div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_beta_oneclick_copy_android">复制安卓一键命令</button>
+                                </div>
+                                <div class="stmd-beta-guide-line"><b>Windows（PowerShell）</b>：在酒馆文件夹的地址栏输入 <code>powershell</code> 回车后运行，不要 sudo。</div>
+                                <div class="stmd-beta-cmd-wrap">
+                                    <pre class="stmd-beta-cmd" id="stmd_beta_oneclick_windows">${INSTALL_ONECLICK_COMMAND_WINDOWS}</pre>
+                                </div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_beta_oneclick_copy_windows">复制 Windows 一键命令</button>
+                                </div>
+                                <div class="stmd-beta-guide-line">装完重启一次酒馆，回来点上面的「重新检测」。</div>
+                                <details class="stmd-beta-guide">
+                                    <summary class="stmd-beta-guide-title">手动安装（备用；一键跑通就不用看）</summary>
+                                    <div class="stmd-beta-guide-line">下面保留旧的手动步骤，只有一键脚本跑不通、需要排查时才用。都要先在酒馆根目录（能看到 server.js 和 data/）。</div>
                                 <div class="stmd-beta-guide-line"><b>云酒馆（Linux 服务器 + systemd）</b>：先在酒馆根目录：</div>
                                 <div class="stmd-beta-cmd-wrap${masked ? ' is-masked' : ''}">
                                     <pre class="stmd-beta-cmd" id="stmd_beta_cmd">${INSTALL_COMMAND}</pre>
@@ -103,7 +130,7 @@ export function guideHtml() {
                                     <button type="button" id="stmd_beta_copy_manual">复制手动模式指令</button>
                                 </div>
                                 </details>
-                                <div class="stmd-beta-guide-line">装完重启一次酒馆，回来点上面的「重新检测」。</div>`;
+                                </details>`;
 }
 
 /**

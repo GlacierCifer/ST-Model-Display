@@ -19,6 +19,7 @@ import { debug } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
 import {
     INSTALL_COMMAND, INSTALL_COMMAND_ANDROID, INSTALL_COMMAND_WINDOWS, INSTALL_COMMAND_MANUAL, STATE_TEXT,
+    INSTALL_ONECLICK_COMMAND, INSTALL_ONECLICK_COMMAND_ANDROID, INSTALL_ONECLICK_COMMAND_WINDOWS,
     RESTART_GRACE_MS, RESTART_MAX_POLLS, RESTART_POLL_MS,
 } from './beta/constants.js';
 import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
@@ -502,6 +503,9 @@ ${rows}
                 }
             });
         };
+        bindCopy('stmd_beta_oneclick_copy_cloud', INSTALL_ONECLICK_COMMAND, '复制云酒馆一键命令');
+        bindCopy('stmd_beta_oneclick_copy_android', INSTALL_ONECLICK_COMMAND_ANDROID, '复制安卓一键命令');
+        bindCopy('stmd_beta_oneclick_copy_windows', INSTALL_ONECLICK_COMMAND_WINDOWS, '复制 Windows 一键命令');
         bindCopy('stmd_beta_copy', INSTALL_COMMAND, '复制云酒馆指令');
         bindCopy('stmd_beta_copy_android', INSTALL_COMMAND_ANDROID, '复制安卓指令');
         bindCopy('stmd_beta_copy_windows', INSTALL_COMMAND_WINDOWS, '复制 Windows 指令');

@@ -29,35 +29,49 @@ export const INSTALL_COMMAND_MANUAL = [
     'node stmd-server/install.mjs',
 ].join('\n');
 
+/** 一键脚本（推荐）：云酒馆 / Linux 服务器（有 systemd）。 */
+export const INSTALL_ONECLICK_COMMAND =
+    'curl -fsSL https://raw.githubusercontent.com/GlacierCifer/stmd-server/main/scripts/oneclick-install.sh | sudo bash';
+
+/** 一键脚本（推荐）：安卓 Termux / 兼容安卓鸿蒙；4 个下载地址自动轮换。 */
+export const INSTALL_ONECLICK_COMMAND_ANDROID =
+    'f=$HOME/oneclick.sh; ok=0; for u in \'https://raw.githubusercontent.com/GlacierCifer/stmd-server/main/scripts/oneclick-install.sh?v=52d98aa\' \'https://fastly.jsdelivr.net/gh/GlacierCifer/stmd-server@52d98aa/scripts/oneclick-install.sh\' \'https://gcore.jsdelivr.net/gh/GlacierCifer/stmd-server@52d98aa/scripts/oneclick-install.sh\' \'https://gh.catmak.name/github.com/GlacierCifer/stmd-server/raw/main/scripts/oneclick-install.sh\'; do echo "尝试下载：$u"; if curl -fSL --connect-timeout 15 --max-time 60 --retry 1 -o "$f" "$u"; then bash "$f"; ok=1; break; fi; done; [ "$ok" = 1 ] || echo \'一键脚本下载失败：4 个地址都不通，请把这一行截图发给发布者\'';
+
+/** 一键脚本（推荐）：Windows PowerShell；用 WebClient 按 UTF-8 读取后执行。 */
+export const INSTALL_ONECLICK_COMMAND_WINDOWS =
+    '$wc=New-Object Net.WebClient;$wc.Encoding=[Text.Encoding]::UTF8;$wc.DownloadString(\'https://fastly.jsdelivr.net/gh/GlacierCifer/stmd-server@52d98aa/scripts/oneclick-install.ps1\')|iex';
+
 export const INSTALL_GUIDE = [
     {
-        title: '① 前提：已经在酒馆根目录',
+        title: '① 前提：酒馆本体已经装好并启动过一次',
         lines: [
             '<b>安装前请先阅读上方兼容性提醒。</b>',
-            '下面所有命令都假设你<b>已经在酒馆根目录</b>（能看到 server.js 和 data/）。名字、版本都无所谓。',
-            'Termux 常见路径是 <code>~/SillyTavern</code>：先 <code>cd ~/SillyTavern</code>，再用 <code>ls server.js data</code> 确认；Windows 用 <code>dir server.js</code> 确认，可在资源管理器地址栏输入 powershell 打开终端。',
+            '一键脚本只安装「小美化集」的后端和前端，不负责安装 SillyTavern 本体。酒馆要已经能运行（有 server.js、data/、config.yaml）。',
             '安卓 Termux 路线仅适用于能装安卓 APK 的 Android / 兼容安卓的鸿蒙（HarmonyOS 4.x 及以下等）。纯血 HarmonyOS NEXT / HarmonyOS 5+ 不支持。',
+            '不用先 cd，也不用判断自己装没装过：脚本会自动找酒馆目录，并判断首次安装还是旧版更新。',
         ],
     },
     {
-        title: '② 按设备选一段命令',
+        title: '② 按设备复制一条一键命令',
         lines: [
-            '云酒馆（Linux + systemd）看「云酒馆」；安卓手机 Termux 看「安卓 Termux」；Windows（PowerShell）看「Windows」。',
-            '安卓 / Windows 手动模式不要加 sudo。安卓先 <code>pkg update &amp;&amp; pkg upgrade -y</code>，再装 <code>nodejs-lts</code> 等依赖；看 <code>node -v</code> 正常后才执行 clone/安装。不要用 <code>pip install pillow</code>，用 <code>python-pillow</code>。',
+            '云酒馆、安卓 Termux、Windows 各一条；首次安装和旧版更新都用同一条。',
+            '安卓 / Windows 不要加 sudo。安卓一键命令会依次尝试 4 个下载地址（GitHub 直连 → jsDelivr → 镜像），一个不通自动换下一个，4 个都不通才提示；开了梯子也能用。',
+            '脚本会自动补齐 Node / Git / Python / Pillow（Windows 缺 Python 时用 winget），拉取或更新后端和前端，启动并等待酒馆。',
         ],
     },
     {
         title: '③ 装完 & 旧版升级',
         lines: [
-            '安装器会把 <code>config.yaml</code> 的 <code>enableServerPlugins</code> 设为 <code>true</code>（ST 1.19.1 默认 false；改前备份 config）。重启酒馆后回来点「重新检测」。',
-            '需要去重 / 预模糊时再运行 <code>bash ~/.tavern-tools/services.sh start</code>；Termux 重启或被回收后要重新 start。',
-            '旧版升级必须前后端一起：在酒馆根目录 <code>git -C stmd-server pull --ff-only</code>（云是 <code>sudo git -C /opt/stmd-server pull --ff-only</code>），重跑对应安装器；然后到酒馆「扩展 → 管理扩展 → 小美化集 → 更新」，刷新页面。Windows / 安卓重跑 <code>node stmd-server/install.mjs</code>，云重跑 <code>sudo bash /opt/stmd-server/install.sh --update --no-nginx --no-config</code>。',
+            '安装器会把 <code>config.yaml</code> 的 <code>enableServerPlugins</code> 设为 <code>true</code>（ST 1.19.1 默认 false；改前自动备份 config）。装完或重启酒馆后回来点「重新检测」。',
+            '旧版升级也重跑同一条一键命令，不用手动 git pull、git clone，或自己补 stmd-server 目录。',
+            '安装器失败并怀疑旧版插件冲突时，会询问是否允许卸载旧版插件并全量重新安装（包括图像处理 / 头像优化插件）。',
+            '一键脚本会自动启动去重 / 预模糊辅助服务；如果 Termux 被系统回收，可再运行 <code>bash ~/.tavern-tools/services.sh start</code>。',
         ],
     },
     {
         title: '④ 注意',
         lines: [
-            'Python / Pillow 是可选依赖：去重只需要 Python；头像缩图、背景压缩、预模糊还需要 Pillow。没有它们也能装，只是这些能力会灰着。',
+            '一键脚本会尝试自动补齐 Python / Pillow：Termux 和云酒馆用系统包管理器，Windows 缺 Python 时用 winget。补装失败时核心仍可用，头像缩图 / 背景压缩 / 预模糊 / 去重会灰着。',
             '和「鸡尾酒（Cocktail）」「柏宝库」等同样做后端优化 / 请求改写的插件可能冲突（重复接管设置或生成请求），建议只启用一套。',
             'TT酒馆等独立应用暂未做兼容。',
         ],
