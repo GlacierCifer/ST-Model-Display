@@ -81,6 +81,9 @@ export const BetaModule = {
     _envPromise: null,
     /** 本轮探测里「同一路径只请求一次」的缓存；只在 probeAll 期间存在，避免动作刷新读到旧响应 */
     _probeRound: null,
+    _terminalInfo: null,
+    _terminalLoading: null,
+    _terminalRunning: false,
 
     getSettings() {
         const ext = this.deps.extensionSettings;
@@ -158,6 +161,23 @@ export const BetaModule = {
                                 </div>
                                 <div class="stmd-beta-line" id="stmd_backend_uninstall_note"></div>
                             </div>
+                            <details class="stmd-term" id="stmd_backend_terminal_box" style="display: none;">
+                                <summary class="stmd-term-summary">
+                                    <span class="stmd-term-dot"></span>
+                                    <span>后端终端（黑框）</span>
+                                    <span class="stmd-term-platform" id="stmd_terminal_platform">检测中…</span>
+                                </summary>
+                                <div class="stmd-term-body">
+                                    <div class="stmd-term-note">直接在这台后端机器上执行，当前目录 <span id="stmd_terminal_cwd">…</span>。权限等同运行酒馆的账号；能登录这个酒馆的人都能用，多人共享账号请勿开启。</div>
+                                    <pre class="stmd-term-output" id="stmd_terminal_output"></pre>
+                                    <div class="stmd-term-row">
+                                        <span class="stmd-term-prompt" id="stmd_terminal_prompt">$</span>
+                                        <textarea id="stmd_terminal_input" rows="2" spellcheck="false" autocomplete="off" placeholder="输入命令，Ctrl+Enter 发送"></textarea>
+                                        <button type="button" id="stmd_terminal_send">发送</button>
+                                    </div>
+                                    <div class="stmd-term-meta" id="stmd_terminal_meta"></div>
+                                </div>
+                            </details>
                             <div class="stmd-beta-pinned">
 ${pinnedRows}
                                 <!-- 没装后端的人看到安装指引（默认收起，点开才展开）；已经装好的隐藏。 -->
@@ -270,10 +290,17 @@ ${rows}
         // 全部探测完、一个可用的都没有，才说明没有后端 → 灰显。
         const settled = BETA_FEATURES.every((f) => this.stateOf(f.id).state !== 'checking');
         if (group) group.classList.toggle('stmd-group-offline', settled && !backendUp);
+        const backendSeen = Backend.state().result === 'ok' && Boolean(Backend.version());
         const uninstallBox = document.getElementById('stmd_backend_uninstall_box');
         if (uninstallBox) {
             // 检测到后端（包括临时切到纯前端模式但本地还留着上次探测结果的情况）才显示卸载入口。
-            uninstallBox.style.display = Backend.state().result === 'ok' && Backend.version() ? '' : 'none';
+            uninstallBox.style.display = backendSeen ? '' : 'none';
+        }
+        const terminalBox = document.getElementById('stmd_backend_terminal_box');
+        if (terminalBox) {
+            const terminalSeen = backendSeen && this._terminalInfo?.available !== false;
+            terminalBox.style.display = terminalSeen ? '' : 'none';
+            if (terminalSeen) void this.ensureTerminalInfo();
         }
         if (!guide) return;
         // 没装后端的人看到安装指引；已经装好的收起来，别占着功能列表的位置。
@@ -454,6 +481,24 @@ ${rows}
         if (uninstallButton && uninstallButton.dataset.bound !== '1') {
             uninstallButton.dataset.bound = '1';
             uninstallButton.addEventListener('click', () => { void this.uninstallBackend(); });
+        }
+        const terminalSend = document.getElementById('stmd_terminal_send');
+        if (terminalSend && terminalSend.dataset.bound !== '1') {
+            terminalSend.dataset.bound = '1';
+            terminalSend.addEventListener('click', () => { void this.sendTerminalCommand(); });
+            document.getElementById('stmd_terminal_input')?.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    void this.sendTerminalCommand();
+                }
+            });
+            const terminalBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_terminal_box'));
+            terminalBox?.addEventListener('toggle', () => {
+                if (terminalBox.open) {
+                    void this.ensureTerminalInfo();
+                    document.getElementById('stmd_terminal_input')?.focus();
+                }
+            });
         }
 
         // 标题旁的「?」：展开/收起这一条自己的说明（不占独立一行）
@@ -975,6 +1020,108 @@ ${rows}
             });
         });
         panel.querySelector(`#stmd_beta_${feature.id}_reload`)?.addEventListener('click', () => location.reload());
+    },
+
+    /** 读取后端终端信息（平台、shell、工作目录）；老后端没有这个接口时自动收起终端入口。 */
+    async ensureTerminalInfo() {
+        if (this._terminalInfo) {
+            if (this._terminalInfo.available !== false) this.renderTerminalInfo();
+            return this._terminalInfo;
+        }
+        if (this._terminalLoading) return this._terminalLoading;
+        this._terminalLoading = (async () => {
+            try {
+                const result = await this.fetchJson('/api/plugins/tavern-tools/terminal/info', { method: 'GET' });
+                if (result.status === 200 && result.body?.ok) {
+                    this._terminalInfo = result.body;
+                    this.renderTerminalInfo();
+                    return result.body;
+                }
+                // 前端先更新、后端还是旧版（没有 /terminal/info）：收起入口，别留一个点了就 404 的黑框。
+                this._terminalInfo = { available: false, reason: result.status === 404 ? 'old-backend' : 'offline' };
+                this.updateGuide();
+                return this._terminalInfo;
+            } catch {
+                return null;
+            } finally {
+                this._terminalLoading = null;
+            }
+        })();
+        return this._terminalLoading;
+    },
+
+    renderTerminalInfo() {
+        const info = this._terminalInfo;
+        if (!info || info.available === false) return;
+        const platform = document.getElementById('stmd_terminal_platform');
+        if (platform) platform.textContent = info.label || info.platform || '';
+        const cwd = document.getElementById('stmd_terminal_cwd');
+        if (cwd) cwd.textContent = info.cwd || '';
+        const prompt = document.getElementById('stmd_terminal_prompt');
+        if (prompt) prompt.textContent = info.prompt || '$';
+        const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
+        if (input) input.placeholder = `输入命令，Ctrl+Enter 发送（${info.label || '后端'}）`;
+        const output = document.getElementById('stmd_terminal_output');
+        if (output && !output.textContent) {
+            output.textContent = `${info.label || '后端'} · ${info.cwd || ''}\n输入命令后点「发送」（Ctrl+Enter 也行）。\n`;
+        }
+    },
+
+    async sendTerminalCommand() {
+        if (this._terminalRunning) return;
+        const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
+        const send = document.getElementById('stmd_terminal_send');
+        const output = document.getElementById('stmd_terminal_output');
+        const meta = document.getElementById('stmd_terminal_meta');
+        const command = String(input?.value || '').trim();
+        if (!command) { input?.focus(); return; }
+        this._terminalRunning = true;
+        if (send) send.disabled = true;
+        if (meta) meta.textContent = '运行中…';
+        const prompt = this._terminalInfo?.prompt || '$';
+        const append = (text) => {
+            if (!output) return;
+            output.textContent += text;
+            output.scrollTop = output.scrollHeight;
+        };
+        append(`\n${prompt} ${command}\n`);
+        if (input) input.value = '';
+        try {
+            const result = await this.fetchJson('/api/plugins/tavern-tools/terminal/run', {
+                method: 'POST', body: JSON.stringify({ command }), timeoutMs: 125000,
+            });
+            const body = result.body;
+            if (!result.status || !body) {
+                append(result.status ? `\n[HTTP ${result.status}：后端没有返回可读结果]\n` : '\n[请求失败：后端没回应或超时]\n');
+                if (meta) meta.textContent = '失败';
+                return;
+            }
+            if (result.status === 409) {
+                append('\n[上一条命令还在运行]\n');
+                if (meta) meta.textContent = '忙';
+                return;
+            }
+            if (result.status !== 200) {
+                append(`\n[HTTP ${result.status}：${body.reason || ''}]\n`);
+                if (meta) meta.textContent = '失败';
+                return;
+            }
+            if (body.stdout) append(String(body.stdout).replace(/\n?$/, '\n'));
+            if (body.stderr) append(String(body.stderr).replace(/\n?$/, '\n'));
+            if (!body.stdout && !body.stderr) append('(无输出)\n');
+            if (body.timedOut) append(`\n[超时 ${Math.round((Number(body.durationMs) || 0) / 1000)}s，进程已终止]\n`);
+            else if (body.error) append(`\n[${body.error}]\n`);
+            else append(`\n[退出码 ${body.exitCode ?? '?'} · ${((Number(body.durationMs) || 0) / 1000).toFixed(1)}s]\n`);
+            if (body.truncated) append('[输出过长，已截断]\n');
+            if (meta) meta.textContent = body.ok ? '完成' : (body.timedOut ? '超时' : '有错误');
+        } catch (error) {
+            append(`\n[终端请求出错：${error?.message || error}]\n`);
+            if (meta) meta.textContent = '出错';
+        } finally {
+            this._terminalRunning = false;
+            if (send) send.disabled = false;
+            input?.focus();
+        }
     },
 
     /**
