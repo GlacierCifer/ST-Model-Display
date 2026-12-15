@@ -1144,8 +1144,15 @@ ${rows}
             });
             const body = result.body;
             if (!result.status || !body) {
-                append(result.status ? `\n[HTTP ${result.status}：后端没有返回可读结果]\n` : '\n[请求失败：后端没回应或超时]\n');
-                if (meta) meta.textContent = '失败';
+                if (!result.status) {
+                    // 重启命令会连当前酒馆进程一起杀掉：不要把它当失败。
+                    append('\n[连接中断：后端可能在重启，等它回来…]\n');
+                    if (meta) meta.textContent = '等待后端重启…';
+                    await this.waitForTerminalBackend();
+                } else {
+                    append(`\n[HTTP ${result.status}：后端没有返回可读结果]\n`);
+                    if (meta) meta.textContent = '失败';
+                }
                 return;
             }
             if (result.status === 409) {
@@ -1166,6 +1173,7 @@ ${rows}
             else append(`\n[退出码 ${body.exitCode ?? '?'} · ${((Number(body.durationMs) || 0) / 1000).toFixed(1)}s]\n`);
             if (body.truncated) append('[输出过长，已截断]\n');
             if (meta) meta.textContent = body.ok ? '完成' : (body.timedOut ? '超时' : '有错误');
+            if (!body.timedOut) await this.checkTerminalBackendAfterCommand(command);
         } catch (error) {
             append(`\n[终端请求出错：${error?.message || error}]\n`);
             if (meta) meta.textContent = '出错';
@@ -1174,6 +1182,60 @@ ${rows}
             if (send) send.disabled = false;
             input?.focus();
         }
+    },
+
+    /** 重启类命令可能在返回后才让酒馆断线：稍等一下，确认后端还在或已回来。 */
+    async checkTerminalBackendAfterCommand(command) {
+        if (!/\b(restart|reboot|reload|stop|start|kill|st-ctl\.sh|supervisorctl|systemctl)\b|重启/i.test(command)) return;
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        try {
+            const response = await fetch('/api/plugins/tavern-tools/health', { cache: 'no-store' });
+            if (response.ok) return;
+        } catch { /* 掉线：下面等重启回来 */ }
+        await this.waitForTerminalBackend();
+    },
+
+    /** 等酒馆重启回来，然后自动重新探测全部状态。 */
+    async waitForTerminalBackend(maxMs = 90000) {
+        const output = document.getElementById('stmd_terminal_output');
+        const meta = document.getElementById('stmd_terminal_meta');
+        const append = (text) => {
+            if (!output) return;
+            output.textContent += text;
+            output.scrollTop = output.scrollHeight;
+        };
+        const started = Date.now();
+        let health = null;
+        while (Date.now() - started < maxMs) {
+            try {
+                const response = await fetch('/api/plugins/tavern-tools/health', { cache: 'no-store' });
+                if (response.ok) {
+                    health = await response.json().catch(() => null);
+                    break;
+                }
+            } catch { /* 重启中连接会断，继续等 */ }
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+        if (!health) {
+            append(`\n[等待 ${Math.round(maxMs / 1000)}s 后端没有回来；如果这是停止命令，请手动启动酒馆后刷新页面]\n`);
+            if (meta) meta.textContent = '后端未回来';
+            return false;
+        }
+        append(`\n[后端已恢复 v${health.version || '?'}，正在重新获取状态…]\n`);
+        if (meta) meta.textContent = '后端已恢复，刷新状态…';
+        // 后端已经换成新进程：丢掉旧缓存的能力 / 源码目录 / 环境结论，再走一次完整探测。
+        this._terminalInfo = null;
+        this._codeFiles = null;
+        this._codeCurrent = null;
+        this._codeUnavailable = false;
+        this._codeReq += 1;
+        this._env = null;
+        this._envPromise = null;
+        this._probed = false;
+        try { await this.probeAll({ force: true }); } catch { /* 探测错误留给面板状态 */ }
+        append(`[状态已重新获取 · v${Backend.version() || health.version || '?'}]\n`);
+        if (meta) meta.textContent = '重启完成，状态已刷新';
+        return true;
     },
 
     /** 实时后端：列出当前安装目录里实际在跑的源码文件（只读、管理员专属）。 */

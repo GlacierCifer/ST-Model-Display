@@ -4365,24 +4365,25 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 }
 
 /* 后端终端（黑框）：小优化集里的内嵌终端输入 */
-.stmd-term { margin: 4px 0 10px; border-radius: 10px; overflow: hidden; background: #0f1115; color: #e8e8e8; border: 1px solid #333842; }
-.stmd-term > summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 10px; font-size: 0.9em; font-weight: 600; color: #e8e8e8; background: #171a20; }
+.stmd-term { margin: 4px 0 10px; border-radius: 10px; overflow: hidden; background: #0b0d12; color: #f3f6fb; border: 1px solid #3d4655; color-scheme: dark; }
+.stmd-term > summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 10px; font-size: 0.9em; font-weight: 600; color: #f5f7fb; background: #171b22; }
 .stmd-term > summary::-webkit-details-marker { display: none; }
-.stmd-term > summary::after { content: '展开'; margin-left: auto; font-weight: 400; font-size: 0.78em; color: #8a93a5; }
+.stmd-term > summary::after { content: '展开'; margin-left: auto; font-weight: 400; font-size: 0.78em; color: #c0cad8; }
 .stmd-term[open] > summary::after { content: '收起'; }
 .stmd-term-dot { width: 8px; height: 8px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 6px rgba(61, 220, 132, 0.7); flex: 0 0 auto; }
-.stmd-term-platform { font-size: 0.78em; font-weight: 400; color: #8a93a5; }
+.stmd-term-platform { font-size: 0.78em; font-weight: 400; color: #c0cad8; }
 .stmd-term-body { padding: 8px 10px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.stmd-term-note { font-family: inherit; font-size: 0.72em; line-height: 1.5; color: #9aa4b5; margin-bottom: 6px; }
-.stmd-term-output { margin: 0; padding: 8px; min-height: 48px; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 0.8em; line-height: 1.5; color: #e7e9ee; background: #0b0d11; border-radius: 6px; }
+.stmd-term-note { font-family: inherit; font-size: 0.78em; line-height: 1.5; color: #d7deea; margin-bottom: 6px; }
+.stmd-term-output { margin: 0; padding: 8px; min-height: 48px; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 0.82em; line-height: 1.55; color: #f3f6fb; background: #06080c; border-radius: 6px; }
 .stmd-term-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 7px; }
-.stmd-term-prompt { flex: 0 0 auto; color: #79d9a8; font-size: 0.9em; line-height: 1.6; }
-.stmd-term-row textarea { flex: 1; min-height: 34px; max-height: 140px; resize: vertical; margin: 0; padding: 6px 7px; min-width: 0; border: 1px solid #323845; border-radius: 6px; background: #151920; color: #eef0f4; font: inherit; font-size: 0.82em; line-height: 1.45; box-sizing: border-box; }
-.stmd-term-row textarea:focus { outline: none; border-color: #5b8def; box-shadow: 0 0 0 1px rgba(91, 141, 239, 0.25); }
-.stmd-term-row button { flex: 0 0 auto; padding: 6px 10px; border-radius: 6px; border: 1px solid #3c4c6f; background: #253653; color: #eaf1ff; font-size: 0.8em; cursor: pointer; }
-.stmd-term-row button:hover:not(:disabled) { background: #30486c; }
-.stmd-term-row button:disabled { opacity: 0.5; cursor: default; }
-.stmd-term-meta { margin-top: 5px; font-size: 0.72em; color: #8b95a6; min-height: 1em; }
+.stmd-term-prompt { flex: 0 0 auto; color: #86e2b0; font-size: 0.9em; line-height: 1.6; }
+.stmd-term-row textarea { flex: 1; min-height: 34px; max-height: 140px; resize: vertical; margin: 0; padding: 6px 7px; min-width: 0; border: 1px solid #4b566b; border-radius: 6px; background: #0c1118; color: #f8fafc; font: inherit; font-size: 0.84em; line-height: 1.45; box-sizing: border-box; }
+.stmd-term-row textarea::placeholder { color: #b6c0d0; opacity: 1; }
+.stmd-term-row textarea:focus { outline: none; border-color: #6ca0e8; box-shadow: 0 0 0 1px rgba(108, 160, 232, 0.35); }
+.stmd-term-row button { flex: 0 0 auto; padding: 6px 10px; border-radius: 6px; border: 1px solid #6ca0e8; background: #2d5faa; color: #ffffff; font-size: 0.8em; cursor: pointer; }
+.stmd-term-row button:hover:not(:disabled) { background: #3a70c2; }
+.stmd-term-row button:disabled { opacity: 0.55; cursor: default; }
+.stmd-term-meta { margin-top: 5px; font-size: 0.75em; color: #c0cad8; min-height: 1em; }
 .stmd-term #stmd_terminal_cwd { word-break: break-all; }
 
 /* 实时后端：只读源码查看器 */
