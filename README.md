@@ -4,7 +4,7 @@
 
 ![设置面板总览](docs/screenshots/panel-overview.png)
 
-> 当前版本 **1.17.181** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
+> 当前版本 **1.17.197** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
 
 ## 功能一览
 
@@ -119,7 +119,7 @@
 https://github.com/GlacierCifer/ST-Model-Display
 ```
 
-**方式二**：手动放到扩展目录后刷新页面。
+**方式二**：手动放到扩展目录后刷新页面。安卓仅支持能装 Termux / 安卓 APK 的 Android 或兼容安卓的鸿蒙（HarmonyOS 4.x 及以下）；纯血 HarmonyOS NEXT / 5+ 不支持。
 
 ```bash
 cd 你的酒馆/data/<用户名>/extensions
@@ -130,7 +130,8 @@ git clone https://github.com/GlacierCifer/ST-Model-Display.git
 
 ## 使用要点
 
-- **更新**：manifest 开了 `auto_update`，酒馆会提示有新版本；也可以在面板右上角点云朵图标检查更新（同时问三个镜像、取最高的版本号，CDN 缓存不会让它误报「已是最新」）。
+- **更新**：manifest 开了 `auto_update`，酒馆只会提示有新版本；酒馆自动 pull 只在 ST 自身版本变化时触发，不会每次启动自动更新。
+  请到酒馆「扩展 → 管理扩展 → 小美化集 → 更新」并刷新页面。面板的云朵图标更新器只适用于用户级 git 安装；全局安装（`public/scripts/extensions/third-party/`）或多用户目录请用酒馆自带扩展管理器。
 - **手机更新后界面没变**：酒馆加载扩展入口没有版本号参数，iOS Safari 容易吃旧缓存——强制刷新，或在 App 里清一次缓存。
 - **滚动条的「应用 / 清除样式」**：面板里的改动只是预览，点「应用」才写进设置；点「清除样式」回到系统滚动条。
 - **打码的「应用 / 还原」**：规则同样要点「应用」；替换词与黑框会在应用/还原时自动重渲一次当前聊天（否则已显示的消息不会变）。

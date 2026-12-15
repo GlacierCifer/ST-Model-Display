@@ -1,3 +1,12 @@
+## 1.17.197 — 2026-12-15
+
+### 安装指南修正（安卓 / 鸿蒙）
+- 安装命令改用 Termux 实测依赖：先 `pkg update && pkg upgrade -y`，装 `nodejs-lts`、`python`、`python-pillow`；
+  不再建议 `pip install pillow`。加 `node -v` 检查和 `libicu…not found` 的修复提示。
+- 明确前提：必须先 `cd` 到酒馆根目录（能看到 `server.js` 和 `data/`）。
+- 安装器会自动开启 `enableServerPlugins` 并备份 config；补上 `services.sh start`、更新前端和 HarmonyOS NEXT 不支持的提醒。
+- 修正 Python/Pillow 依赖说法：去重只需 Python，头像缩图/背景压缩/预模糊才需要 Pillow。
+
 ## 1.17.196 — 2026-12-15
 
 ### 优化（终端闲置自动刷新暂停）
