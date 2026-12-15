@@ -1,16 +1,25 @@
 /**
- * 小优化集「开发工具」：后端终端（黑框）+ 实时后端只读源码查看器。
+ * 小优化集「开发工具」：后端终端（持久管道会话）+ 实时后端（酒馆控制台日志）。
  *
  * 这整块只在用户勾选「启用开发工具」时才由 Beta.js 动态 import；
- * 平时不加载这个 chunk、不发 /terminal/info、不加载源码列表、不创建任何终端子进程。
+ * 平时不加载这个 chunk、不发 /terminal/* 或 /log 请求、不创建任何终端子进程。
  * 每次页面刷新默认关闭（不写 localStorage）。
  */
 export const Devtools = {
     _host: null,
     _terminalInfo: null,
     _terminalLoading: null,
-    _terminalRunning: false,
+    _terminalSending: false,
+    _sessionId: null,
+    _sessionOffset: 0,
+    _sessionRunning: false,
+    _sessionPolling: null,
+    _sessionPollTimer: null,
+    _terminalReconnect: null,
+    _terminalRestarting: false,
     _logLoading: null,
+    _logPollMs: 0,
+    _logPollTimer: null,
 
     template() {
         return `
@@ -21,14 +30,18 @@ export const Devtools = {
                                     <span class="stmd-term-platform" id="stmd_terminal_platform">检测中…</span>
                                 </summary>
                                 <div class="stmd-term-body">
-                                    <div class="stmd-term-note">直接在这台后端机器上执行，当前目录 <span id="stmd_terminal_cwd">…</span>。仅管理员账户可用；命令权限等同运行酒馆的账号。</div>
+                                    <div class="stmd-term-note">同一台后端机器、运行酒馆的账号、当前目录 <span id="stmd_terminal_cwd">…</span>。持久管道会话：可逐行回答 Y/n；不是酒馆自身的控制台输入，也不支持 vim/nano 等全屏 TUI。仅管理员账户可用。</div>
                                     <pre class="stmd-term-output" id="stmd_terminal_output"></pre>
                                     <div class="stmd-term-row">
                                         <span class="stmd-term-prompt" id="stmd_terminal_prompt">$</span>
-                                        <textarea id="stmd_terminal_input" rows="1" spellcheck="false" autocomplete="off" placeholder="输入命令，Ctrl+Enter 发送"></textarea>
+                                        <textarea id="stmd_terminal_input" rows="1" spellcheck="false" autocomplete="off" placeholder="输入命令或回答，Ctrl+Enter 发送"></textarea>
                                         <button type="button" id="stmd_terminal_send">发送</button>
                                     </div>
                                     <div class="stmd-term-meta" id="stmd_terminal_meta"></div>
+                                    <div class="stmd-code-tools stmd-term-actions">
+                                        <button type="button" id="stmd_terminal_refresh">刷新会话</button>
+                                        <button type="button" id="stmd_terminal_restart">重开会话</button>
+                                    </div>
                                 </div>
                             </details>
                             <details class="stmd-codebox" id="stmd_backend_log_box">
@@ -38,8 +51,13 @@ export const Devtools = {
                                     <span class="stmd-code-sub" id="stmd_log_source">点开读取</span>
                                 </summary>
                                 <div class="stmd-code-body">
-                                    <div class="stmd-code-note">酒馆控制台（点 开始.bat 出来的那个黑框）的最近输出，只读。点击「刷新最新」重新读取；仅管理员账户可用。</div>
+                                    <div class="stmd-code-note">酒馆控制台（点 开始.bat 出来的那个黑框）的最近输出，只读。可手动刷新，也可设 3 秒 / 10 秒自动刷新；仅管理员账户可用。</div>
                                     <div class="stmd-code-tools">
+                                        <select id="stmd_log_poll" aria-label="实时后端日志自动刷新间隔">
+                                            <option value="0">手动刷新</option>
+                                            <option value="3000">每 3 秒自动刷新</option>
+                                            <option value="10000">每 10 秒自动刷新</option>
+                                        </select>
                                         <button type="button" id="stmd_log_refresh">刷新最新</button>
                                     </div>
                                     <div class="stmd-code-meta" id="stmd_log_meta"></div>
@@ -73,6 +91,17 @@ export const Devtools = {
                     void this.sendTerminalCommand();
                 }
             });
+            document.getElementById('stmd_terminal_refresh')?.addEventListener('click', () => { void this.refreshTerminalButton(); });
+            document.getElementById('stmd_terminal_restart')?.addEventListener('click', () => { void this.restartTerminalSession(); });
+            const terminalBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_terminal_box'));
+            terminalBox?.addEventListener('toggle', () => {
+                if (terminalBox.open) {
+                    if (this._sessionId) void this.refreshTerminalOutput(false);
+                    this.startTerminalPollTimer();
+                } else {
+                    this.stopTerminalPollTimer();
+                }
+            });
         }
         const logRefresh = document.getElementById('stmd_log_refresh');
         if (logRefresh && logRefresh.dataset.bound !== '1') {
@@ -81,6 +110,16 @@ export const Devtools = {
             const logBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_log_box'));
             logBox?.addEventListener('toggle', () => {
                 if (logBox.open) void this.refreshBackendLog();
+                this.syncLogPollTimer();
+            });
+            const logPoll = /** @type {HTMLSelectElement | null} */ (document.getElementById('stmd_log_poll'));
+            logPoll?.addEventListener('change', () => {
+                this._logPollMs = Number(logPoll.value) || 0;
+                this.syncLogPollTimer();
+                if (this._logPollMs > 0 && logBox?.open) void this.refreshBackendLog();
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && this._sessionId) void this.refreshTerminalOutput(false);
             });
         }
     },
@@ -129,91 +168,214 @@ export const Devtools = {
         const prompt = document.getElementById('stmd_terminal_prompt');
         if (prompt) prompt.textContent = info.prompt || '$';
         const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
-        if (input) input.placeholder = '输入命令，Ctrl+Enter 发送';
+        if (input) input.placeholder = '输入命令或回答，Ctrl+Enter 发送';
         const output = document.getElementById('stmd_terminal_output');
         if (output && !output.textContent) {
-            output.textContent = `${info.label || '后端'} · ${info.cwd || ''}\n输入命令后点「发送」（Ctrl+Enter 也行）。\n`;
+            output.textContent = `${info.label || '后端'} · ${info.cwd || ''}\n发送第一条命令会自动开启持久会话；Y/n 提示直接输入回答。\n`;
         }
+        const meta = document.getElementById('stmd_terminal_meta');
+        if (meta && !meta.textContent) meta.textContent = '尚未开始会话';
     },
 
+    /** 确保有一个运行中的持久 shell；有就复用，没有就开。 */
+    async ensureTerminalSession() {
+        if (this._sessionId && this._sessionRunning) return true;
+        const result = await this._host.fetchJson('/api/plugins/tavern-tools/terminal/session/start', {
+            method: 'POST', body: '{}', timeoutMs: 30000,
+        });
+        if (result.status !== 200 || !result.body?.ok || !result.body.sessionId) {
+            const meta = document.getElementById('stmd_terminal_meta');
+            if (meta) meta.textContent = `会话启动失败（${result.body?.reason || result.status || '无响应'}）`;
+            return false;
+        }
+        this._sessionId = result.body.sessionId;
+        this._sessionOffset = 0;
+        this._sessionRunning = result.body.running === true;
+        const meta = document.getElementById('stmd_terminal_meta');
+        if (meta) meta.textContent = this._sessionRunning ? '会话运行中 · 自动刷新' : '会话未运行';
+        return this._sessionRunning;
+    },
+
+    /** 发送当前输入框内容（空发送 = 一个回车，用于「按 Enter 继续」）。 */
     async sendTerminalCommand() {
-        if (this._terminalRunning) return;
+        if (this._terminalSending) return;
         const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
         const send = document.getElementById('stmd_terminal_send');
-        const output = document.getElementById('stmd_terminal_output');
         const meta = document.getElementById('stmd_terminal_meta');
-        const command = String(input?.value || '').trim();
-        if (!command) { input?.focus(); return; }
-        this._terminalRunning = true;
+        const raw = String(input?.value ?? '');
+        if (!raw && !(this._sessionId && this._sessionRunning)) { input?.focus(); return; }
+        this._terminalSending = true;
         if (send) send.disabled = true;
-        if (meta) meta.textContent = '运行中…';
-        const prompt = this._terminalInfo?.prompt || '$';
-        const append = (text) => {
-            if (!output) return;
-            output.textContent += text;
-            output.scrollTop = output.scrollHeight;
-        };
-        append(`\n${prompt} ${command}\n`);
-        if (input) input.value = '';
         try {
-            const result = await this._host.fetchJson('/api/plugins/tavern-tools/terminal/run', {
-                method: 'POST', body: JSON.stringify({ command }), timeoutMs: 125000,
+            if (this._sessionId && !this._sessionRunning) { this._sessionId = null; this._sessionOffset = 0; }
+            if (!(await this.ensureTerminalSession())) return;
+            const postInput = () => this._host.fetchJson('/api/plugins/tavern-tools/terminal/input', {
+                method: 'POST', body: JSON.stringify({ sessionId: this._sessionId, data: raw }), timeoutMs: 30000,
             });
-            const body = result.body;
-            if (!result.status || result.status === 502 || result.status === 503 || result.status === 504) {
-                // 重启命令会连当前酒馆进程一起杀掉；nginx 在重启窗口返回 502，fetch 也可能直接断。
-                // 这些都不要当失败：等后端回来，然后自动重新获取状态。
-                append(`\n[连接中断（${result.status || '无响应'}）：后端可能在重启，等它回来…]\n`);
-                if (meta) meta.textContent = '等待后端重启…';
-                await this.waitForTerminalBackend();
-                return;
-            }
-            if (!body) {
-                append(`\n[HTTP ${result.status}：后端没有返回可读结果]\n`);
-                if (meta) meta.textContent = '失败';
-                return;
-            }
+            let result = await postInput();
             if (result.status === 409) {
-                append('\n[上一条命令还在运行]\n');
-                if (meta) meta.textContent = '忙';
+                // 会话已结束 / 被另一个页面重开了：清掉旧的，重开一个再发一次。
+                this._sessionId = null;
+                this._sessionRunning = false;
+                this._sessionOffset = 0;
+                this.stopTerminalPollTimer();
+                if (!(await this.ensureTerminalSession())) return;
+                result = await postInput();
+            }
+            if (!result.status || result.status === 502 || result.status === 503 || result.status === 504) {
+                await this.handleTerminalDisconnect(result.status);
                 return;
             }
             if (result.status !== 200) {
-                append(`\n[HTTP ${result.status}：${body.reason || ''}]\n`);
-                if (meta) meta.textContent = '失败';
+                if (meta) meta.textContent = `发送失败（${result.body?.reason || result.status}）`;
                 return;
             }
-            if (body.stdout) append(String(body.stdout).replace(/\n?$/, '\n'));
-            if (body.stderr) append(String(body.stderr).replace(/\n?$/, '\n'));
-            if (!body.stdout && !body.stderr) append('(无输出)\n');
-            if (body.timedOut) append(`\n[超时 ${Math.round((Number(body.durationMs) || 0) / 1000)}s，进程已终止]\n`);
-            else if (body.error) append(`\n[${body.error}]\n`);
-            else append(`\n[退出码 ${body.exitCode ?? '?'} · ${((Number(body.durationMs) || 0) / 1000).toFixed(1)}s]\n`);
-            if (body.truncated) append('[输出过长，已截断]\n');
-            if (meta) meta.textContent = body.ok ? '完成' : (body.timedOut ? '超时' : '有错误');
-            if (!body.timedOut) await this.checkTerminalBackendAfterCommand(command);
+            this._sessionRunning = result.body.running === true;
+            if (input) input.value = '';
+            // 立即拉一次会更快看到命令回显/提示；之后由 1 秒定时器继续增量拉。
+            await this.refreshTerminalOutput(false);
+            this.startTerminalPollTimer();
+            if (!this._sessionRunning) this.stopTerminalPollTimer();
         } catch (error) {
-            append(`\n[终端请求出错：${error?.message || error}]\n`);
-            if (meta) meta.textContent = '出错';
+            await this.handleTerminalDisconnect(0);
         } finally {
-            this._terminalRunning = false;
+            this._terminalSending = false;
             if (send) send.disabled = false;
             input?.focus();
         }
     },
 
-    /** 重启类命令可能在返回后才让酒馆断线：稍等一下，确认后端还在或已回来。 */
-    async checkTerminalBackendAfterCommand(command) {
-        if (!/\b(restart|reboot|reload|stop|start|kill|st-ctl\.sh|supervisorctl|systemctl)\b|重启/i.test(command)) return;
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        try {
-            const response = await fetch('/api/plugins/tavern-tools/health', { cache: 'no-store' });
-            if (response.ok) return;
-        } catch { /* 掉线：下面等重启回来 */ }
-        await this.waitForTerminalBackend();
+    /** 会话可见时每 1 秒拉一次增量输出；不可见 / 页面隐藏 / 未运行时只是不请求。 */
+    startTerminalPollTimer() {
+        if (this._sessionPollTimer) return;
+        this._sessionPollTimer = setInterval(() => {
+            if (!this._sessionRunning || !this._sessionId) return;
+            if (this._terminalReconnect) return;
+            if (document.visibilityState !== 'visible') return;
+            const box = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_terminal_box'));
+            const slot = document.getElementById('stmd_devtools_slot');
+            if (!box?.open || !slot || getComputedStyle(slot).display === 'none') return;
+            if (this._sessionPolling) return;
+            void this.refreshTerminalOutput(false);
+        }, 1000);
     },
 
-    /** 等酒馆重启回来，然后让主面板重新探测全部状态，并重新取终端信息和日志。 */
+    stopTerminalPollTimer() {
+        if (!this._sessionPollTimer) return;
+        clearInterval(this._sessionPollTimer);
+        this._sessionPollTimer = null;
+    },
+
+    /** 拉会话输出。reset=true 时用服务端全量覆盖（手动刷新 / 缓冲被截断）。 */
+    async refreshTerminalOutput(reset = false) {
+        if (!this._sessionId) return false;
+        if (this._sessionPolling) return this._sessionPolling;
+        const output = document.getElementById('stmd_terminal_output');
+        const meta = document.getElementById('stmd_terminal_meta');
+        this._sessionPolling = (async () => {
+            try {
+                const since = reset ? 0 : this._sessionOffset;
+                const result = await this._host.fetchJson(`/api/plugins/tavern-tools/terminal/session?since=${since}`, { method: 'GET', timeoutMs: 15000 });
+                if (!result.status || result.status === 502 || result.status === 503 || result.status === 504) {
+                    await this.handleTerminalDisconnect(result.status);
+                    return false;
+                }
+                if (result.status !== 200 || !result.body?.ok) {
+                    if (meta) meta.textContent = `读取会话失败（${result.body?.reason || result.status}）`;
+                    return false;
+                }
+                const body = result.body;
+                if (body.exists === false || (body.sessionId && body.sessionId !== this._sessionId)) {
+                    this._sessionId = null;
+                    this._sessionRunning = false;
+                    this._sessionOffset = 0;
+                    this.stopTerminalPollTimer();
+                    if (meta) meta.textContent = '会话已不存在；发送命令会重新开启会话';
+                    return false;
+                }
+                if (reset || body.reset) {
+                    if (output) output.textContent = body.text || '';
+                } else if (body.text && output) {
+                    output.textContent += body.text;
+                }
+                this._sessionOffset = Number(body.offset) || 0;
+                this._sessionRunning = body.running === true;
+                if (output) output.scrollTop = output.scrollHeight;
+                if (this._sessionRunning) {
+                    if (meta) meta.textContent = '会话运行中 · 自动刷新';
+                } else {
+                    this.stopTerminalPollTimer();
+                    if (meta) meta.textContent = `会话已结束${body.exitCode !== null && body.exitCode !== undefined ? ` · 退出码 ${body.exitCode}` : ''}`;
+                }
+                return true;
+            } catch (error) {
+                await this.handleTerminalDisconnect(0);
+                return false;
+            } finally {
+                this._sessionPolling = null;
+            }
+        })();
+        return this._sessionPolling;
+    },
+
+    /** 手动刷新会话：没有会话就开一个；有就全量重新取一次（不依赖轮询）。 */
+    async refreshTerminalButton() {
+        if (!this._sessionId || !this._sessionRunning) {
+            if (!(await this.ensureTerminalSession())) return;
+        }
+        await this.refreshTerminalOutput(true);
+        this.startTerminalPollTimer();
+    },
+
+    /** 重开会话：结束当前 shell/前台命令，再开新的。 */
+    async restartTerminalSession() {
+        if (this._terminalRestarting) return;
+        if (!window.confirm('重开会话会结束当前 shell 和正在运行的命令。继续？')) return;
+        this._terminalRestarting = true;
+        try {
+            await this._host.fetchJson('/api/plugins/tavern-tools/terminal/session/stop', { method: 'POST', body: '{}', timeoutMs: 15000 });
+            this._sessionId = null;
+            this._sessionRunning = false;
+            this._sessionOffset = 0;
+            this.stopTerminalPollTimer();
+            if (!(await this.ensureTerminalSession())) return;
+            await this.refreshTerminalOutput(false);
+            this.startTerminalPollTimer();
+        } catch {
+            const meta = document.getElementById('stmd_terminal_meta');
+            if (meta) meta.textContent = '重开会话失败';
+        } finally {
+            this._terminalRestarting = false;
+        }
+    },
+
+    /** 后端连接断了（重启 / 502）时：等 /health 回来，重新探测全部状态，旧会话标记为已断开。 */
+    async handleTerminalDisconnect(status) {
+        if (this._terminalReconnect) return this._terminalReconnect;
+        this.stopTerminalPollTimer();
+        this._sessionId = null;
+        this._sessionRunning = false;
+        this._sessionOffset = 0;
+        const output = document.getElementById('stmd_terminal_output');
+        const meta = document.getElementById('stmd_terminal_meta');
+        const append = (text) => {
+            if (!output) return;
+            output.textContent += text;
+            output.scrollTop = output.scrollHeight;
+        };
+        append(`\n[连接中断（${status || '无响应'}）：后端可能在重启，等它回来…]\n`);
+        if (meta) meta.textContent = '等待后端重启…';
+        this._terminalReconnect = (async () => {
+            try {
+                return await this.waitForTerminalBackend();
+            } finally {
+                this._terminalReconnect = null;
+            }
+        })();
+        return this._terminalReconnect;
+    },
+
+    /** 等酒馆重启回来，然后让主面板重新探测全部状态，并重新取终端信息与日志。 */
     async waitForTerminalBackend(maxMs = 90000) {
         const output = document.getElementById('stmd_terminal_output');
         const meta = document.getElementById('stmd_terminal_meta');
@@ -241,7 +403,7 @@ export const Devtools = {
         }
         append(`\n[后端已恢复 v${health.version || '?'}，正在重新获取状态…]\n`);
         if (meta) meta.textContent = '后端已恢复，刷新状态…';
-        // 后端已经换成新进程：丢掉旧缓存的能力 / 终端信息，再走一次完整探测。
+        // 后端已经换成新进程：丢掉旧缓存的能力 / 终端信息 / 会话，再走一次完整探测。
         this._terminalInfo = null;
         const logSource = document.getElementById('stmd_log_source');
         if (logSource) logSource.textContent = '点开读取';
@@ -250,13 +412,31 @@ export const Devtools = {
         const logBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_log_box'));
         if (logBox?.open) await this.refreshBackendLog();
         append(`[状态已重新获取 · v${this._host.backendVersion() || health.version || '?'}]\n`);
-        if (meta) meta.textContent = '重启完成，状态已刷新';
+        append('[会话已断开；发送下一条命令会自动开启新会话]\n');
+        if (meta) meta.textContent = '后端已恢复，等待新命令开启会话';
         return true;
+    },
+
+    /** 根据当前下拉值、日志面板开合状态重设轮询定时器（收起 / 手动时清掉）。 */
+    syncLogPollTimer() {
+        if (this._logPollTimer) {
+            clearInterval(this._logPollTimer);
+            this._logPollTimer = null;
+        }
+        const box = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_log_box'));
+        if (!box?.open || !this._logPollMs) return;
+        this._logPollTimer = setInterval(() => {
+            if (document.visibilityState !== 'visible' || this._logLoading) return;
+            const slot = document.getElementById('stmd_devtools_slot');
+            if (!slot || getComputedStyle(slot).display === 'none') return;
+            void this.refreshBackendLog();
+        }, this._logPollMs);
     },
 
     /**
      * 实时后端：转播酒馆控制台（开始.bat 那个黑框）的最近输出。
-     * 展开或点「刷新最新」时重新请求，不轮询；后端读日志文件末尾（Windows 用插件加载后的 stdout/stderr 捕获）。
+     * 展开 / 手动刷新 / 按选定的 3s 或 10s 轮询时重新请求；不轮询就只点按钮。
+     * 后端读日志文件末尾（Windows 用插件加载后的 stdout/stderr 捕获）。
      */
     async refreshBackendLog() {
         if (this._logLoading) return this._logLoading;
@@ -265,7 +445,7 @@ export const Devtools = {
         const source = document.getElementById('stmd_log_source');
         const button = /** @type {HTMLButtonElement | null} */ (document.getElementById('stmd_log_refresh'));
         if (button) button.disabled = true;
-        if (meta) meta.textContent = '读取中…';
+        if (meta && !meta.textContent) meta.textContent = '读取中…';
         this._logLoading = (async () => {
             try {
                 const result = await this._host.fetchJson('/api/plugins/tavern-tools/log?lines=300', { method: 'GET', timeoutMs: 30000 });
@@ -278,7 +458,8 @@ export const Devtools = {
                     if (source) source.textContent = labels.length ? labels.join(' + ') : '已读取';
                     if (meta) {
                         meta.textContent = `${new Date(result.body.fetchedAt || Date.now()).toLocaleTimeString()} 刷新 · 最近 ${result.body.lineCount ?? 300} 行`
-                            + `${result.body.truncated ? ' · 已截断' : ''}${result.body.note ? ` · ${result.body.note}` : ''}`;
+                            + `${result.body.truncated ? ' · 已截断' : ''}${result.body.note ? ` · ${result.body.note}` : ''}`
+                            + `${this._logPollMs ? ` · 每 ${this._logPollMs / 1000} 秒自动` : ''}`;
                     }
                     return true;
                 }

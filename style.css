@@ -4419,3 +4419,15 @@ html body #misc_beautify_settings .stmd-term .stmd-term-row textarea::placeholde
 html body #misc_beautify_settings .stmd-term .stmd-term-row button { color: #ffffff !important; background-color: #2d5faa !important; background-image: none !important; border-color: #6ca0e8 !important; font-size: 12px; }
 html body #misc_beautify_settings .stmd-term .stmd-term-row button:hover:not(:disabled) { background-color: #3a70c2 !important; }
 html body #misc_beautify_settings .stmd-term .stmd-term-meta { color: #c0cad8 !important; font-size: 11px; }
+
+/* 持久终端会话：刷新/重开按钮 + 日志刷新间隔选择 */
+.stmd-term-actions { margin-top: 7px; }
+.stmd-term-actions button { flex: 1 1 0; }
+html body #misc_beautify_settings .stmd-term .stmd-term-actions button {
+    color: #e3e9f2 !important;
+    background-color: #1a2330 !important;
+    background-image: none !important;
+    border-color: #4b566b !important;
+    font-size: 12px;
+}
+html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not(:disabled) { background-color: #243247 !important; }
