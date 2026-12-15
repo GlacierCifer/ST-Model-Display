@@ -1131,7 +1131,7 @@ ${rows}
         const prompt = document.getElementById('stmd_terminal_prompt');
         if (prompt) prompt.textContent = info.prompt || '$';
         const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
-        if (input) input.placeholder = `输入命令，Ctrl+Enter 发送（${info.label || '后端'}）`;
+        if (input) input.placeholder = '输入命令，Ctrl+Enter 发送';
         const output = document.getElementById('stmd_terminal_output');
         if (output && !output.textContent) {
             output.textContent = `${info.label || '后端'} · ${info.cwd || ''}\n输入命令后点「发送」（Ctrl+Enter 也行）。\n`;
