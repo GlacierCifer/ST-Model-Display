@@ -42,7 +42,7 @@ export const Devtools = {
                                     <span class="stmd-code-sub" id="stmd_code_version">点开读取</span>
                                 </summary>
                                 <div class="stmd-code-body">
-                                    <div class="stmd-code-note">只读查看当前安装目录里的源码（每次从磁盘读取）。仅管理员账户可用；不是 git 仓库中尚未部署的文件。</div>
+                                    <div class="stmd-code-note">只读查看 SillyTavern 当前安装目录里的服务端源码（server.js、src/** 等，每次从磁盘读取）。仅管理员账户可用；不含 data、config、secrets、public 前端。</div>
                                     <div class="stmd-code-tools">
                                         <select id="stmd_code_file" aria-label="选择后端源码文件"></select>
                                         <button type="button" id="stmd_code_refresh">刷新</button>
@@ -281,7 +281,11 @@ export const Devtools = {
                 }
                 this._codeFiles = Array.isArray(result.body.files) ? result.body.files : [];
                 const version = document.getElementById('stmd_code_version');
-                if (version) version.textContent = `v${result.body.version || '?'} · ${this._codeFiles.length} 个文件`;
+                if (version) {
+                    version.textContent = result.body.scope === 'sillytavern'
+                        ? `SillyTavern ${result.body.stVersion || '?'} · ${this._codeFiles.length} 个文件`
+                        : `v${result.body.version || '?'} · ${this._codeFiles.length} 个文件`;
+                }
                 this.renderCodeFileSelect();
                 await this.loadCodeFile();
                 return this._codeFiles;
@@ -299,7 +303,7 @@ export const Devtools = {
         if (!select) return;
         const files = this._codeFiles || [];
         if (!this._codeCurrent || !files.some((file) => file.path === this._codeCurrent)) {
-            const preferred = files.find((file) => file.path === 'services/plugins/tavern-tools/index.mjs');
+            const preferred = files.find((file) => file.path === 'server.js');
             this._codeCurrent = preferred?.path || files[0]?.path || null;
         }
         select.replaceChildren(...files.map((file) => {
