@@ -173,7 +173,7 @@ export const BetaModule = {
                                     <span class="stmd-term-platform" id="stmd_terminal_platform">检测中…</span>
                                 </summary>
                                 <div class="stmd-term-body">
-                                    <div class="stmd-term-note">直接在这台后端机器上执行，当前目录 <span id="stmd_terminal_cwd">…</span>。权限等同运行酒馆的账号；能登录这个酒馆的人都能用，多人共享账号请勿开启。</div>
+                                    <div class="stmd-term-note">直接在这台后端机器上执行，当前目录 <span id="stmd_terminal_cwd">…</span>。仅管理员账户可用；命令权限等同运行酒馆的账号。</div>
                                     <pre class="stmd-term-output" id="stmd_terminal_output"></pre>
                                     <div class="stmd-term-row">
                                         <span class="stmd-term-prompt" id="stmd_terminal_prompt">$</span>
@@ -1230,6 +1230,8 @@ ${rows}
         this._codeCurrent = null;
         this._codeUnavailable = false;
         this._codeReq += 1;
+        const codeVersion = document.getElementById('stmd_code_version');
+        if (codeVersion) codeVersion.textContent = '点开读取';
         this._env = null;
         this._envPromise = null;
         this._probed = false;
