@@ -89,6 +89,7 @@ export const BetaModule = {
     _codeLoading: null,
     _codeUnavailable: false,
     _codeReq: 0,
+    _devtoolsEnabled: false,
 
     getSettings() {
         const ext = this.deps.extensionSettings;
@@ -166,6 +167,12 @@ export const BetaModule = {
                                 </div>
                                 <div class="stmd-beta-line" id="stmd_backend_uninstall_note"></div>
                             </div>
+                            <div class="stmd-devtools-toggle" id="stmd_devtools_toggle_box" style="display: none;">
+                                <label class="checkbox_label">
+                                    <input type="checkbox" id="stmd_devtools_enable">
+                                    <span>启用开发工具：后端终端 / 实时后端（默认关闭，刷新后需重新勾选）</span>
+                                </label>
+                            </div>
                             <details class="stmd-term" id="stmd_backend_terminal_box" style="display: none;">
                                 <summary class="stmd-term-summary">
                                     <span class="stmd-term-dot"></span>
@@ -177,7 +184,7 @@ export const BetaModule = {
                                     <pre class="stmd-term-output" id="stmd_terminal_output"></pre>
                                     <div class="stmd-term-row">
                                         <span class="stmd-term-prompt" id="stmd_terminal_prompt">$</span>
-                                        <textarea id="stmd_terminal_input" rows="2" spellcheck="false" autocomplete="off" placeholder="输入命令，Ctrl+Enter 发送"></textarea>
+                                        <textarea id="stmd_terminal_input" rows="1" spellcheck="false" autocomplete="off" placeholder="输入命令，Ctrl+Enter 发送"></textarea>
                                         <button type="button" id="stmd_terminal_send">发送</button>
                                     </div>
                                     <div class="stmd-term-meta" id="stmd_terminal_meta"></div>
@@ -187,7 +194,7 @@ export const BetaModule = {
                                 <summary class="stmd-code-summary">
                                     <span class="stmd-code-dot"></span>
                                     <span>实时后端</span>
-                                    <span class="stmd-code-sub" id="stmd_code_version">读取中…</span>
+                                    <span class="stmd-code-sub" id="stmd_code_version">点开读取</span>
                                 </summary>
                                 <div class="stmd-code-body">
                                     <div class="stmd-code-note">只读查看当前安装目录里的源码（每次从磁盘读取）。仅管理员账户可用；不是 git 仓库中尚未部署的文件。</div>
@@ -319,16 +326,16 @@ ${rows}
             uninstallBox.style.display = backendSeen && adminAllowed ? '' : 'none';
         }
         const terminalBox = document.getElementById('stmd_backend_terminal_box');
-        if (terminalBox) {
-            const terminalSeen = backendSeen && adminAllowed && this._terminalInfo?.available !== false;
-            terminalBox.style.display = terminalSeen ? '' : 'none';
-            if (terminalSeen) void this.ensureTerminalInfo();
-        }
         const codeBox = document.getElementById('stmd_backend_code_box');
-        if (codeBox) {
-            const codeSeen = backendSeen && adminAllowed && this._terminalInfo?.available === true && !this._codeUnavailable;
-            codeBox.style.display = codeSeen ? '' : 'none';
-        }
+        const toggleBox = document.getElementById('stmd_devtools_toggle_box');
+        const toggle = /** @type {HTMLInputElement | null} */ (document.getElementById('stmd_devtools_enable'));
+        const terminalAvailable = backendSeen && adminAllowed && this._terminalInfo?.available === true;
+        if (toggleBox) toggleBox.style.display = terminalAvailable ? '' : 'none';
+        if (toggle) toggle.checked = Boolean(this._devtoolsEnabled);
+        if (terminalBox) terminalBox.style.display = terminalAvailable && this._devtoolsEnabled ? '' : 'none';
+        if (codeBox) codeBox.style.display = terminalAvailable && this._devtoolsEnabled && !this._codeUnavailable ? '' : 'none';
+        // 只花一个很轻的 /terminal/info 用来判断是不是管理员；终端与源码列表在勾选开发工具之前都不碰。
+        if (backendSeen && adminAllowed) void this.ensureTerminalInfo();
         if (!guide) return;
         // 没装后端的人看到安装指引；已经装好的收起来，别占着功能列表的位置。
         guide.style.display = backendUp ? 'none' : '';
@@ -543,6 +550,18 @@ ${rows}
                 if (!codeBox.open) return;
                 if (this._codeFiles) void this.loadCodeFile();
                 else void this.ensureCodeList();
+            });
+        }
+        const devtoolsToggle = /** @type {HTMLInputElement | null} */ (document.getElementById('stmd_devtools_enable'));
+        if (devtoolsToggle && devtoolsToggle.dataset.bound !== '1') {
+            devtoolsToggle.dataset.bound = '1';
+            devtoolsToggle.addEventListener('change', () => {
+                this._devtoolsEnabled = devtoolsToggle.checked;
+                this.updateGuide();
+                if (this._devtoolsEnabled) {
+                    const terminalBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_terminal_box'));
+                    if (terminalBox) terminalBox.open = true;
+                }
             });
         }
 
@@ -1120,7 +1139,7 @@ ${rows}
     },
 
     async sendTerminalCommand() {
-        if (this._terminalRunning) return;
+        if (this._terminalRunning || !this._devtoolsEnabled) return;
         const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
         const send = document.getElementById('stmd_terminal_send');
         const output = document.getElementById('stmd_terminal_output');
@@ -1243,6 +1262,7 @@ ${rows}
 
     /** 实时后端：列出当前安装目录里实际在跑的源码文件（只读、管理员专属）。 */
     async ensureCodeList(force = false) {
+        if (!this._devtoolsEnabled) return null;
         if (this._codeLoading) return this._codeLoading;
         if (this._codeFiles && !force) return this._codeFiles;
         this._codeLoading = (async () => {

@@ -4375,7 +4375,7 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-term-body { padding: 8px 10px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .stmd-term-note { font-family: inherit; font-size: 0.78em; line-height: 1.5; color: #d7deea; margin-bottom: 6px; }
 .stmd-term-output { margin: 0; padding: 8px; min-height: 48px; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 0.82em; line-height: 1.55; color: #f3f6fb; background: #06080c; border-radius: 6px; }
-.stmd-term-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 7px; }
+.stmd-term-row { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
 .stmd-term-prompt { flex: 0 0 auto; color: #86e2b0; font-size: 0.9em; line-height: 1.6; }
 .stmd-term-row textarea { flex: 1; min-height: 34px; max-height: 140px; resize: vertical; margin: 0; padding: 6px 7px; min-width: 0; border: 1px solid #4b566b; border-radius: 6px; background: #0c1118; color: #f8fafc; font: inherit; font-size: 0.84em; line-height: 1.45; box-sizing: border-box; }
 .stmd-term-row textarea::placeholder { color: #b6c0d0; opacity: 1; }
@@ -4401,3 +4401,20 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-code-tools button { flex: 0 0 auto; padding: 5px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: color-mix(in srgb, currentColor 7%, transparent); color: inherit; font-size: 0.78em; cursor: pointer; }
 .stmd-code-meta { margin: 5px 0; font-size: 0.7em; opacity: 0.65; word-break: break-all; }
 .stmd-code-view { margin: 0; padding: 8px; max-height: 360px; overflow: auto; border-radius: 6px; background: #0f1115; color: #dbe4f0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.73em; line-height: 1.5; white-space: pre; tab-size: 4; }
+
+/* 主题给抽屉里的文字写了 color: … !important（日间 #304749），会盖掉黑框的固定色。
+   黑框是固定深色的应用内面板：用更高优先级 + !important 锁死对比度，不随主题变。 */
+.stmd-devtools-toggle { margin: 4px 0 8px; padding: 6px 9px; border-radius: 8px; border: 1px dashed color-mix(in srgb, currentColor 28%, transparent); font-size: 0.82em; }
+.stmd-devtools-toggle .checkbox_label { margin: 0; display: flex; align-items: center; gap: 6px; }
+html body #misc_beautify_settings .stmd-term { color: #f3f6fb !important; background-color: #0b0d12 !important; }
+html body #misc_beautify_settings .stmd-term > summary { color: #f5f7fb !important; background-color: #171b22 !important; font-size: 13px; }
+html body #misc_beautify_settings .stmd-term > summary::after { color: #c0cad8 !important; }
+html body #misc_beautify_settings .stmd-term .stmd-term-platform { color: #c0cad8 !important; font-size: 11px; }
+html body #misc_beautify_settings .stmd-term .stmd-term-note { color: #e3e9f2 !important; font-size: 12px !important; line-height: 1.55 !important; }
+html body #misc_beautify_settings .stmd-term .stmd-term-output { color: #f3f6fb !important; background-color: #06080c !important; font-size: 12px; line-height: 1.55; }
+html body #misc_beautify_settings .stmd-term .stmd-term-prompt { color: #86e2b0 !important; font-size: 12px; }
+html body #misc_beautify_settings .stmd-term .stmd-term-row textarea { color: #f8fafc !important; background-color: #0c1118 !important; border-color: #4b566b !important; font-size: 12px; }
+html body #misc_beautify_settings .stmd-term .stmd-term-row textarea::placeholder { color: #b6c0d0 !important; opacity: 1 !important; }
+html body #misc_beautify_settings .stmd-term .stmd-term-row button { color: #ffffff !important; background-color: #2d5faa !important; border-color: #6ca0e8 !important; font-size: 12px; }
+html body #misc_beautify_settings .stmd-term .stmd-term-row button:hover:not(:disabled) { background-color: #3a70c2 !important; }
+html body #misc_beautify_settings .stmd-term .stmd-term-meta { color: #c0cad8 !important; font-size: 11px; }
