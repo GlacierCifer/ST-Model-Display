@@ -6,7 +6,8 @@
 ## 1.17.189 — 2026-12-15
 
 ### 修复（真实主题下的黑框）
-- 主题里 `#misc_beautify_settings ... { color: … !important }` 把黑框的提示字又压回了深色。
+- 主题里 `html body :is(.drawer-content,…) :is(h2,label,button,…,input,select,textarea) { color: #304749 }`
+  的高优先级选择器（没有 `!important`）把黑框的提示字又压回了深色。
   改用更高优先级 + `!important` 锁死黑框内所有固定色；说明字 / 占位符放大到 12px，平台 / meta 11px。
 - `$`、输入框、发送按钮改为垂直居中；输入框默认缩成一行（可手工拉高）。
 

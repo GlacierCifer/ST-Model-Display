@@ -4402,7 +4402,8 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-code-meta { margin: 5px 0; font-size: 0.7em; opacity: 0.65; word-break: break-all; }
 .stmd-code-view { margin: 0; padding: 8px; max-height: 360px; overflow: auto; border-radius: 6px; background: #0f1115; color: #dbe4f0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.73em; line-height: 1.5; white-space: pre; tab-size: 4; }
 
-/* 主题给抽屉里的文字写了 color: … !important（日间 #304749），会盖掉黑框的固定色。
+/* 主题用高优先级 `html body :is(.drawer-content,…) :is(h2,label,button,…)` 给抽屉文字写了 #304749
+   （没有 !important），会盖掉我们普通选择器写的固定色。
    黑框是固定深色的应用内面板：用更高优先级 + !important 锁死对比度，不随主题变。 */
 .stmd-devtools-toggle { margin: 4px 0 8px; padding: 6px 9px; border-radius: 8px; border: 1px dashed color-mix(in srgb, currentColor 28%, transparent); font-size: 0.82em; }
 .stmd-devtools-toggle .checkbox_label { margin: 0; display: flex; align-items: center; gap: 6px; }
