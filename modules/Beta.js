@@ -81,15 +81,9 @@ export const BetaModule = {
     _envPromise: null,
     /** 本轮探测里「同一路径只请求一次」的缓存；只在 probeAll 期间存在，避免动作刷新读到旧响应 */
     _probeRound: null,
-    _terminalInfo: null,
-    _terminalLoading: null,
-    _terminalRunning: false,
-    _codeFiles: null,
-    _codeCurrent: null,
-    _codeLoading: null,
-    _codeUnavailable: false,
-    _codeReq: 0,
     _devtoolsEnabled: false,
+    _devtoolsModule: null,
+    _devtoolsLoading: null,
 
     getSettings() {
         const ext = this.deps.extensionSettings;
@@ -170,42 +164,10 @@ export const BetaModule = {
                             <div class="stmd-devtools-toggle" id="stmd_devtools_toggle_box" style="display: none;">
                                 <label class="checkbox_label">
                                     <input type="checkbox" id="stmd_devtools_enable">
-                                    <span>启用开发工具：后端终端 / 实时后端（默认关闭，刷新后需重新勾选）</span>
+                                    <span>启用开发工具：后端终端 / 实时后端（按需加载，默认关闭，刷新后需重新勾选）</span>
                                 </label>
                             </div>
-                            <details class="stmd-term" id="stmd_backend_terminal_box" style="display: none;">
-                                <summary class="stmd-term-summary">
-                                    <span class="stmd-term-dot"></span>
-                                    <span>后端终端（黑框）</span>
-                                    <span class="stmd-term-platform" id="stmd_terminal_platform">检测中…</span>
-                                </summary>
-                                <div class="stmd-term-body">
-                                    <div class="stmd-term-note">直接在这台后端机器上执行，当前目录 <span id="stmd_terminal_cwd">…</span>。仅管理员账户可用；命令权限等同运行酒馆的账号。</div>
-                                    <pre class="stmd-term-output" id="stmd_terminal_output"></pre>
-                                    <div class="stmd-term-row">
-                                        <span class="stmd-term-prompt" id="stmd_terminal_prompt">$</span>
-                                        <textarea id="stmd_terminal_input" rows="1" spellcheck="false" autocomplete="off" placeholder="输入命令，Ctrl+Enter 发送"></textarea>
-                                        <button type="button" id="stmd_terminal_send">发送</button>
-                                    </div>
-                                    <div class="stmd-term-meta" id="stmd_terminal_meta"></div>
-                                </div>
-                            </details>
-                            <details class="stmd-codebox" id="stmd_backend_code_box" style="display: none;">
-                                <summary class="stmd-code-summary">
-                                    <span class="stmd-code-dot"></span>
-                                    <span>实时后端</span>
-                                    <span class="stmd-code-sub" id="stmd_code_version">点开读取</span>
-                                </summary>
-                                <div class="stmd-code-body">
-                                    <div class="stmd-code-note">只读查看当前安装目录里的源码（每次从磁盘读取）。仅管理员账户可用；不是 git 仓库中尚未部署的文件。</div>
-                                    <div class="stmd-code-tools">
-                                        <select id="stmd_code_file" aria-label="选择后端源码文件"></select>
-                                        <button type="button" id="stmd_code_refresh">刷新</button>
-                                    </div>
-                                    <div class="stmd-code-meta" id="stmd_code_meta"></div>
-                                    <pre class="stmd-code-view" id="stmd_code_view"></pre>
-                                </div>
-                            </details>
+                            <div id="stmd_devtools_slot"></div>
                             <div class="stmd-beta-pinned">
 ${pinnedRows}
                                 <!-- 没装后端的人看到安装指引（默认收起，点开才展开）；已经装好的隐藏。 -->
@@ -319,26 +281,59 @@ ${rows}
         const settled = BETA_FEATURES.every((f) => this.stateOf(f.id).state !== 'checking');
         if (group) group.classList.toggle('stmd-group-offline', settled && !backendUp);
         const backendSeen = Backend.state().result === 'ok' && Boolean(Backend.version());
-        const adminAllowed = this._terminalInfo?.admin !== false;
         const uninstallBox = document.getElementById('stmd_backend_uninstall_box');
         if (uninstallBox) {
-            // 检测到后端（包括临时切到纯前端模式但本地还留着上次探测结果的情况）才显示卸载入口。
-            uninstallBox.style.display = backendSeen && adminAllowed ? '' : 'none';
+            // /status、/health 等全部在管理员闸门后面；能探测到后端就说明当前账户是管理员。
+            uninstallBox.style.display = backendSeen ? '' : 'none';
         }
-        const terminalBox = document.getElementById('stmd_backend_terminal_box');
-        const codeBox = document.getElementById('stmd_backend_code_box');
         const toggleBox = document.getElementById('stmd_devtools_toggle_box');
         const toggle = /** @type {HTMLInputElement | null} */ (document.getElementById('stmd_devtools_enable'));
-        const terminalAvailable = backendSeen && adminAllowed && this._terminalInfo?.available === true;
-        if (toggleBox) toggleBox.style.display = terminalAvailable ? '' : 'none';
+        if (toggleBox) toggleBox.style.display = backendSeen ? '' : 'none';
         if (toggle) toggle.checked = Boolean(this._devtoolsEnabled);
-        if (terminalBox) terminalBox.style.display = terminalAvailable && this._devtoolsEnabled ? '' : 'none';
-        if (codeBox) codeBox.style.display = terminalAvailable && this._devtoolsEnabled && !this._codeUnavailable ? '' : 'none';
-        // 只花一个很轻的 /terminal/info 用来判断是不是管理员；终端与源码列表在勾选开发工具之前都不碰。
-        if (backendSeen && adminAllowed) void this.ensureTerminalInfo();
+        const slot = document.getElementById('stmd_devtools_slot');
+        if (slot) {
+            const showDevtools = backendSeen && this._devtoolsEnabled;
+            slot.style.display = showDevtools ? '' : 'none';
+            if (showDevtools) void this.loadDevtools();
+        }
         if (!guide) return;
         // 没装后端的人看到安装指引；已经装好的收起来，别占着功能列表的位置。
         guide.style.display = backendUp ? 'none' : '';
+    },
+
+    /**
+     * 开发工具懒加载：勾选「启用开发工具」后才动态 import devtools.js。
+     * 不勾选时这里不会发任何网络请求，也不会加载该 chunk（终端 / 实时后端都不在首屏 bundle 里）。
+     */
+    async loadDevtools() {
+        if (this._devtoolsModule) return this._devtoolsModule;
+        if (this._devtoolsLoading) return this._devtoolsLoading;
+        this._devtoolsLoading = (async () => {
+            try {
+                const w = /** @type {any} */ (window);
+                const base = w.__STMD_EXT_ROOT__ || new URL('./', import.meta.url).href;
+                const version = encodeURIComponent(String(w.__STMD_VERSION__ || ''));
+                const mod = await import(`${base}devtools.js?v=${version}`);
+                if (typeof mod?.Devtools?.mount !== 'function') throw new Error('devtools chunk missing');
+                this._devtoolsModule = mod.Devtools;
+                this._devtoolsModule.mount({
+                    fetchJson: (path, options) => this.fetchJson(path, options),
+                    probeAll: (options) => this.probeAll(options),
+                    backendVersion: () => Backend.version(),
+                });
+                return this._devtoolsModule;
+            } catch (error) {
+                console.warn('[stmd] 开发工具加载失败，已恢复默认关闭', error);
+                this._devtoolsEnabled = false;
+                const toggle = /** @type {HTMLInputElement | null} */ (document.getElementById('stmd_devtools_enable'));
+                if (toggle) toggle.checked = false;
+                this.updateGuide();
+                return null;
+            } finally {
+                this._devtoolsLoading = null;
+            }
+        })();
+        return this._devtoolsLoading;
     },
 
     // ── 内部页签 ──────────────────────────────────────────
@@ -516,52 +511,13 @@ ${rows}
             uninstallButton.dataset.bound = '1';
             uninstallButton.addEventListener('click', () => { void this.uninstallBackend(); });
         }
-        const terminalSend = document.getElementById('stmd_terminal_send');
-        if (terminalSend && terminalSend.dataset.bound !== '1') {
-            terminalSend.dataset.bound = '1';
-            terminalSend.addEventListener('click', () => { void this.sendTerminalCommand(); });
-            document.getElementById('stmd_terminal_input')?.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                    event.preventDefault();
-                    // 别让 Ctrl+Enter 冒泡到酒馆的全局快捷键（它会把最后一条消息“重新生成”）。
-                    event.stopImmediatePropagation();
-                    void this.sendTerminalCommand();
-                }
-            });
-            const terminalBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_terminal_box'));
-            terminalBox?.addEventListener('toggle', () => {
-                if (terminalBox.open) {
-                    void this.ensureTerminalInfo();
-                    document.getElementById('stmd_terminal_input')?.focus();
-                }
-            });
-        }
-        const codeRefresh = document.getElementById('stmd_code_refresh');
-        if (codeRefresh && codeRefresh.dataset.bound !== '1') {
-            codeRefresh.dataset.bound = '1';
-            codeRefresh.addEventListener('click', () => { void this.ensureCodeList(true); });
-            const codeSelect = /** @type {HTMLSelectElement | null} */ (document.getElementById('stmd_code_file'));
-            codeSelect?.addEventListener('change', () => {
-                this._codeCurrent = codeSelect.value;
-                void this.loadCodeFile();
-            });
-            const codeBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_code_box'));
-            codeBox?.addEventListener('toggle', () => {
-                if (!codeBox.open) return;
-                if (this._codeFiles) void this.loadCodeFile();
-                else void this.ensureCodeList();
-            });
-        }
         const devtoolsToggle = /** @type {HTMLInputElement | null} */ (document.getElementById('stmd_devtools_enable'));
         if (devtoolsToggle && devtoolsToggle.dataset.bound !== '1') {
             devtoolsToggle.dataset.bound = '1';
             devtoolsToggle.addEventListener('change', () => {
                 this._devtoolsEnabled = devtoolsToggle.checked;
                 this.updateGuide();
-                if (this._devtoolsEnabled) {
-                    const terminalBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_terminal_box'));
-                    if (terminalBox) terminalBox.open = true;
-                }
+                if (this._devtoolsEnabled) void this.loadDevtools();
             });
         }
 
@@ -1084,256 +1040,6 @@ ${rows}
             });
         });
         panel.querySelector(`#stmd_beta_${feature.id}_reload`)?.addEventListener('click', () => location.reload());
-    },
-
-    /** 读取后端终端信息（平台、shell、工作目录）；老后端没有这个接口时自动收起终端入口。 */
-    async ensureTerminalInfo() {
-        if (this._terminalInfo) {
-            if (this._terminalInfo.available !== false) this.renderTerminalInfo();
-            return this._terminalInfo;
-        }
-        if (this._terminalLoading) return this._terminalLoading;
-        this._terminalLoading = (async () => {
-            try {
-                const result = await this.fetchJson('/api/plugins/tavern-tools/terminal/info', { method: 'GET' });
-                if (result.status === 200 && result.body?.ok) {
-                    this._terminalInfo = result.body;
-                    this.renderTerminalInfo();
-                    this.updateGuide();
-                    return result.body;
-                }
-                if (result.status === 403) {
-                    // 多人模式里的普通用户：终端、实时后端、一键卸载都是管理员专属。
-                    this._terminalInfo = { available: false, admin: false, reason: 'admin-only' };
-                    this.updateGuide();
-                    return this._terminalInfo;
-                }
-                // 前端先更新、后端还是旧版（没有 /terminal/info）：收起入口，别留一个点了就 404 的黑框。
-                this._terminalInfo = { available: false, reason: result.status === 404 ? 'old-backend' : 'offline' };
-                this.updateGuide();
-                return this._terminalInfo;
-            } catch {
-                return null;
-            } finally {
-                this._terminalLoading = null;
-            }
-        })();
-        return this._terminalLoading;
-    },
-
-    renderTerminalInfo() {
-        const info = this._terminalInfo;
-        if (!info || info.available === false) return;
-        const platform = document.getElementById('stmd_terminal_platform');
-        if (platform) platform.textContent = info.label || info.platform || '';
-        const cwd = document.getElementById('stmd_terminal_cwd');
-        if (cwd) cwd.textContent = info.cwd || '';
-        const prompt = document.getElementById('stmd_terminal_prompt');
-        if (prompt) prompt.textContent = info.prompt || '$';
-        const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
-        if (input) input.placeholder = '输入命令，Ctrl+Enter 发送';
-        const output = document.getElementById('stmd_terminal_output');
-        if (output && !output.textContent) {
-            output.textContent = `${info.label || '后端'} · ${info.cwd || ''}\n输入命令后点「发送」（Ctrl+Enter 也行）。\n`;
-        }
-    },
-
-    async sendTerminalCommand() {
-        if (this._terminalRunning || !this._devtoolsEnabled) return;
-        const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
-        const send = document.getElementById('stmd_terminal_send');
-        const output = document.getElementById('stmd_terminal_output');
-        const meta = document.getElementById('stmd_terminal_meta');
-        const command = String(input?.value || '').trim();
-        if (!command) { input?.focus(); return; }
-        this._terminalRunning = true;
-        if (send) send.disabled = true;
-        if (meta) meta.textContent = '运行中…';
-        const prompt = this._terminalInfo?.prompt || '$';
-        const append = (text) => {
-            if (!output) return;
-            output.textContent += text;
-            output.scrollTop = output.scrollHeight;
-        };
-        append(`\n${prompt} ${command}\n`);
-        if (input) input.value = '';
-        try {
-            const result = await this.fetchJson('/api/plugins/tavern-tools/terminal/run', {
-                method: 'POST', body: JSON.stringify({ command }), timeoutMs: 125000,
-            });
-            const body = result.body;
-            if (!result.status || result.status === 502 || result.status === 503 || result.status === 504) {
-                // 重启命令会连当前酒馆进程一起杀掉；nginx 在重启窗口返回 502，fetch 也可能直接断。
-                // 这些都不要当失败：等后端回来，然后自动重新获取状态。
-                append(`\n[连接中断（${result.status || '无响应'}）：后端可能在重启，等它回来…]\n`);
-                if (meta) meta.textContent = '等待后端重启…';
-                await this.waitForTerminalBackend();
-                return;
-            }
-            if (!body) {
-                append(`\n[HTTP ${result.status}：后端没有返回可读结果]\n`);
-                if (meta) meta.textContent = '失败';
-                return;
-            }
-            if (result.status === 409) {
-                append('\n[上一条命令还在运行]\n');
-                if (meta) meta.textContent = '忙';
-                return;
-            }
-            if (result.status !== 200) {
-                append(`\n[HTTP ${result.status}：${body.reason || ''}]\n`);
-                if (meta) meta.textContent = '失败';
-                return;
-            }
-            if (body.stdout) append(String(body.stdout).replace(/\n?$/, '\n'));
-            if (body.stderr) append(String(body.stderr).replace(/\n?$/, '\n'));
-            if (!body.stdout && !body.stderr) append('(无输出)\n');
-            if (body.timedOut) append(`\n[超时 ${Math.round((Number(body.durationMs) || 0) / 1000)}s，进程已终止]\n`);
-            else if (body.error) append(`\n[${body.error}]\n`);
-            else append(`\n[退出码 ${body.exitCode ?? '?'} · ${((Number(body.durationMs) || 0) / 1000).toFixed(1)}s]\n`);
-            if (body.truncated) append('[输出过长，已截断]\n');
-            if (meta) meta.textContent = body.ok ? '完成' : (body.timedOut ? '超时' : '有错误');
-            if (!body.timedOut) await this.checkTerminalBackendAfterCommand(command);
-        } catch (error) {
-            append(`\n[终端请求出错：${error?.message || error}]\n`);
-            if (meta) meta.textContent = '出错';
-        } finally {
-            this._terminalRunning = false;
-            if (send) send.disabled = false;
-            input?.focus();
-        }
-    },
-
-    /** 重启类命令可能在返回后才让酒馆断线：稍等一下，确认后端还在或已回来。 */
-    async checkTerminalBackendAfterCommand(command) {
-        if (!/\b(restart|reboot|reload|stop|start|kill|st-ctl\.sh|supervisorctl|systemctl)\b|重启/i.test(command)) return;
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        try {
-            const response = await fetch('/api/plugins/tavern-tools/health', { cache: 'no-store' });
-            if (response.ok) return;
-        } catch { /* 掉线：下面等重启回来 */ }
-        await this.waitForTerminalBackend();
-    },
-
-    /** 等酒馆重启回来，然后自动重新探测全部状态。 */
-    async waitForTerminalBackend(maxMs = 90000) {
-        const output = document.getElementById('stmd_terminal_output');
-        const meta = document.getElementById('stmd_terminal_meta');
-        const append = (text) => {
-            if (!output) return;
-            output.textContent += text;
-            output.scrollTop = output.scrollHeight;
-        };
-        const started = Date.now();
-        let health = null;
-        while (Date.now() - started < maxMs) {
-            try {
-                const response = await fetch('/api/plugins/tavern-tools/health', { cache: 'no-store' });
-                if (response.ok) {
-                    health = await response.json().catch(() => null);
-                    break;
-                }
-            } catch { /* 重启中连接会断，继续等 */ }
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-        }
-        if (!health) {
-            append(`\n[等待 ${Math.round(maxMs / 1000)}s 后端没有回来；如果这是停止命令，请手动启动酒馆后刷新页面]\n`);
-            if (meta) meta.textContent = '后端未回来';
-            return false;
-        }
-        append(`\n[后端已恢复 v${health.version || '?'}，正在重新获取状态…]\n`);
-        if (meta) meta.textContent = '后端已恢复，刷新状态…';
-        // 后端已经换成新进程：丢掉旧缓存的能力 / 源码目录 / 环境结论，再走一次完整探测。
-        this._terminalInfo = null;
-        this._codeFiles = null;
-        this._codeCurrent = null;
-        this._codeUnavailable = false;
-        this._codeReq += 1;
-        const codeVersion = document.getElementById('stmd_code_version');
-        if (codeVersion) codeVersion.textContent = '点开读取';
-        this._env = null;
-        this._envPromise = null;
-        this._probed = false;
-        try { await this.probeAll({ force: true }); } catch { /* 探测错误留给面板状态 */ }
-        append(`[状态已重新获取 · v${Backend.version() || health.version || '?'}]\n`);
-        if (meta) meta.textContent = '重启完成，状态已刷新';
-        return true;
-    },
-
-    /** 实时后端：列出当前安装目录里实际在跑的源码文件（只读、管理员专属）。 */
-    async ensureCodeList(force = false) {
-        if (!this._devtoolsEnabled) return null;
-        if (this._codeLoading) return this._codeLoading;
-        if (this._codeFiles && !force) return this._codeFiles;
-        this._codeLoading = (async () => {
-            try {
-                const result = await this.fetchJson('/api/plugins/tavern-tools/code/list', { method: 'GET' });
-                if (result.status !== 200 || !result.body?.ok) {
-                    if (result.status === 404) {
-                        this._codeUnavailable = true;
-                        this.updateGuide();
-                    }
-                    return null;
-                }
-                this._codeFiles = Array.isArray(result.body.files) ? result.body.files : [];
-                const version = document.getElementById('stmd_code_version');
-                if (version) version.textContent = `v${result.body.version || '?'} · ${this._codeFiles.length} 个文件`;
-                this.renderCodeFileSelect();
-                await this.loadCodeFile();
-                return this._codeFiles;
-            } catch {
-                return null;
-            } finally {
-                this._codeLoading = null;
-            }
-        })();
-        return this._codeLoading;
-    },
-
-    renderCodeFileSelect() {
-        const select = /** @type {HTMLSelectElement | null} */ (document.getElementById('stmd_code_file'));
-        if (!select) return;
-        const files = this._codeFiles || [];
-        if (!this._codeCurrent || !files.some((file) => file.path === this._codeCurrent)) {
-            const preferred = files.find((file) => file.path === 'services/plugins/tavern-tools/index.mjs');
-            this._codeCurrent = preferred?.path || files[0]?.path || null;
-        }
-        select.replaceChildren(...files.map((file) => {
-            const option = document.createElement('option');
-            option.value = file.path;
-            option.textContent = file.path;
-            return option;
-        }));
-        if (this._codeCurrent) select.value = this._codeCurrent;
-    },
-
-    async loadCodeFile() {
-        const select = /** @type {HTMLSelectElement | null} */ (document.getElementById('stmd_code_file'));
-        if (select?.value) this._codeCurrent = select.value;
-        const rel = this._codeCurrent;
-        if (!rel) return;
-        const view = document.getElementById('stmd_code_view');
-        const meta = document.getElementById('stmd_code_meta');
-        if (meta) meta.textContent = '读取中…';
-        const req = ++this._codeReq;
-        const result = await this.fetchJson(`/api/plugins/tavern-tools/code/file?path=${encodeURIComponent(rel)}`, { method: 'GET' });
-        if (req !== this._codeReq) return;
-        if (result.status === 200 && result.body?.ok) {
-            if (view) view.textContent = result.body.content;
-            if (meta) meta.textContent = `${result.body.path} · ${result.body.size} bytes · ${new Date(result.body.mtimeMs).toLocaleString()}${result.body.truncated ? ' · 已截断' : ''}`;
-            return;
-        }
-        if (result.status === 404) {
-            if (view) view.textContent = '';
-            if (meta) meta.textContent = '文件不存在（可能刚被升级替换），点「刷新」重试。';
-        } else if (result.status === 403) {
-            this._codeUnavailable = true;
-            this._terminalInfo = { ...(this._terminalInfo || {}), admin: false };
-            this.updateGuide();
-        } else if (view) {
-            view.textContent = '';
-            if (meta) meta.textContent = `读取失败（${result.body?.reason || result.status}）`;
-        }
     },
 
     /**

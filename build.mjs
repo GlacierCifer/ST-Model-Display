@@ -75,3 +75,18 @@ await build({
 
 const bytes = fs.statSync(path.join(root, 'bundle.js')).size;
 console.log(`bundle.js 已生成：${(bytes / 1024).toFixed(1)} KB（v${manifest.version}）`);
+
+// 开发工具（黑框 + 实时后端）单独成一个 chunk：只有勾选「启用开发工具」时才动态 import。
+await build({
+    entryPoints: [path.join(root, 'modules', 'beta', 'Devtools.js')],
+    outfile: path.join(root, 'devtools.js'),
+    bundle: true,
+    format: 'esm',
+    target: ['es2020'],
+    minify: true,
+    legalComments: 'none',
+    sourcemap: false,
+    charset: 'utf8',
+});
+const devBytes = fs.statSync(path.join(root, 'devtools.js')).size;
+console.log(`devtools.js 已生成：${(devBytes / 1024).toFixed(1)} KB（懒加载）`);
