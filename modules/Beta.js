@@ -489,6 +489,8 @@ ${rows}
             document.getElementById('stmd_terminal_input')?.addEventListener('keydown', (event) => {
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                     event.preventDefault();
+                    // 别让 Ctrl+Enter 冒泡到酒馆的全局快捷键（它会把最后一条消息“重新生成”）。
+                    event.stopImmediatePropagation();
                     void this.sendTerminalCommand();
                 }
             });
