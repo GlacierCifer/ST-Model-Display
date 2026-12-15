@@ -126,6 +126,15 @@ cd 你的酒馆/data/<用户名>/extensions
 git clone https://github.com/GlacierCifer/ST-Model-Display.git
 ```
 
+如果手机直连 GitHub 超时（克隆卡在连接），可改用 Git 镜像，例如：
+
+```bash
+git clone --depth 1 https://gh.catmak.name/github.com/GlacierCifer/ST-Model-Display.git
+```
+
+本次安卓实机直连 `github.com:443` 超时，用该 Git 镜像成功；默认单用户目录是
+`<酒馆>/data/default-user/extensions/ST-Model-Display`。仍然是 `git clone`，不要下载 zip 后手动导入。
+
 装好后在「扩展设置」里找到 **小美化集**。所有功能默认关闭的会在面板里标灰色，打开后再点「应用」（滚动条/打码这类有独立开关的按各自面板来）。
 
 ## 使用要点
