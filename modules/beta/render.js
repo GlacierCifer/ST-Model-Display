@@ -7,7 +7,10 @@
  * 约定：函数只读 feature 声明与常量，不读 this / 全局状态；需要模块实例的地方
  * （自定义面板 renderPanel）显式传进来。
  */
-import { INSTALL_COMMAND, INSTALL_COMMAND_MANUAL, INSTALL_COMMAND_MASKED, INSTALL_GUIDE } from './constants.js';
+import {
+    INSTALL_COMMAND, INSTALL_COMMAND_ANDROID, INSTALL_COMMAND_WINDOWS, INSTALL_COMMAND_MANUAL,
+    INSTALL_COMMAND_MASKED, INSTALL_GUIDE,
+} from './constants.js';
 
 /** 单条功能的 HTML；顶部固定行与三个页签共用，避免把同一段模板复制两遍。 */
 export function featureRowHtml(feature) {
@@ -68,21 +71,38 @@ export function guideHtml() {
     const masked = INSTALL_COMMAND_MASKED;
     return `
                                 ${sections}
-                                <div class="stmd-beta-guide-line"><b>Linux 服务器</b>（有 systemd，推荐）：</div>
+                                <div class="stmd-beta-guide-line"><b>云酒馆（Linux 服务器 + systemd）</b>：先在酒馆根目录：</div>
                                 <div class="stmd-beta-cmd-wrap${masked ? ' is-masked' : ''}">
                                     <pre class="stmd-beta-cmd" id="stmd_beta_cmd">${INSTALL_COMMAND}</pre>
                                     ${masked ? '<div class="stmd-beta-mask">调试中，暂未开放</div>' : ''}
                                 </div>
                                 <div class="stmd-beta-actions">
-                                    <button type="button" id="stmd_beta_copy"${masked ? ' disabled title="调试中，暂未开放"' : ''}>复制 Linux 指令</button>
+                                    <button type="button" id="stmd_beta_copy"${masked ? ' disabled title="调试中，暂未开放"' : ''}>复制云酒馆指令</button>
                                 </div>
-                                <div class="stmd-beta-guide-line"><b>Windows / macOS / 安卓 Termux</b>（手动模式，不要 sudo）：</div>
+                                <div class="stmd-beta-guide-line"><b>安卓 Termux</b>：先在酒馆根目录（不要 sudo）：</div>
+                                <div class="stmd-beta-cmd-wrap">
+                                    <pre class="stmd-beta-cmd" id="stmd_beta_cmd_android">${INSTALL_COMMAND_ANDROID}</pre>
+                                </div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_beta_copy_android">复制安卓指令</button>
+                                </div>
+                                <div class="stmd-beta-guide-line"><b>Windows（PowerShell）</b>：先在酒馆根目录：</div>
+                                <div class="stmd-beta-cmd-wrap">
+                                    <pre class="stmd-beta-cmd" id="stmd_beta_cmd_windows">${INSTALL_COMMAND_WINDOWS}</pre>
+                                </div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_beta_copy_windows">复制 Windows 指令</button>
+                                </div>
+                                <details class="stmd-beta-guide">
+                                    <summary class="stmd-beta-guide-title">macOS / 没有 systemd 的 Linux（手动模式）</summary>
+                                    <div class="stmd-beta-guide-line">同样在酒馆根目录，不要 sudo：</div>
                                 <div class="stmd-beta-cmd-wrap">
                                     <pre class="stmd-beta-cmd" id="stmd_beta_cmd_manual">${INSTALL_COMMAND_MANUAL}</pre>
                                 </div>
                                 <div class="stmd-beta-actions">
                                     <button type="button" id="stmd_beta_copy_manual">复制手动模式指令</button>
                                 </div>
+                                </details>
                                 <div class="stmd-beta-guide-line">装完重启一次酒馆，回来点上面的「重新检测」。</div>`;
 }
 

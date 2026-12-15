@@ -18,7 +18,7 @@
 import { debug } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
 import {
-    INSTALL_COMMAND, INSTALL_COMMAND_MANUAL, STATE_TEXT,
+    INSTALL_COMMAND, INSTALL_COMMAND_ANDROID, INSTALL_COMMAND_WINDOWS, INSTALL_COMMAND_MANUAL, STATE_TEXT,
     RESTART_GRACE_MS, RESTART_MAX_POLLS, RESTART_POLL_MS,
 } from './beta/constants.js';
 import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
@@ -150,6 +150,14 @@ export const BetaModule = {
                                 <b>兼容性提醒</b>：和「鸡尾酒（Cocktail）」「柏宝库」等同样做后端优化 / 请求改写的插件可能冲突
                                 （重复接管设置或生成请求），建议只启用一套；TT酒馆等独立应用暂未做兼容。
                             </div>
+                            <div class="stmd-beta-warn" id="stmd_backend_uninstall_box" style="display: none;">
+                                <b>后端已安装</b>：不用了可以一键还原酒馆原版后端 —— 先还原物化补丁，再停辅助服务、摘掉头像插件改动，
+                                删除 tavern-tools / tavern-avatar 和后端安装目录。<b>前端小美化集、角色卡和聊天数据不会动。</b>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_backend_uninstall">一键卸载后端</button>
+                                </div>
+                                <div class="stmd-beta-line" id="stmd_backend_uninstall_note"></div>
+                            </div>
                             <div class="stmd-beta-pinned">
 ${pinnedRows}
                                 <!-- 没装后端的人看到安装指引（默认收起，点开才展开）；已经装好的隐藏。 -->
@@ -262,6 +270,11 @@ ${rows}
         // 全部探测完、一个可用的都没有，才说明没有后端 → 灰显。
         const settled = BETA_FEATURES.every((f) => this.stateOf(f.id).state !== 'checking');
         if (group) group.classList.toggle('stmd-group-offline', settled && !backendUp);
+        const uninstallBox = document.getElementById('stmd_backend_uninstall_box');
+        if (uninstallBox) {
+            // 检测到后端（包括临时切到纯前端模式但本地还留着上次探测结果的情况）才显示卸载入口。
+            uninstallBox.style.display = Backend.state().result === 'ok' && Backend.version() ? '' : 'none';
+        }
         if (!guide) return;
         // 没装后端的人看到安装指引；已经装好的收起来，别占着功能列表的位置。
         guide.style.display = backendUp ? 'none' : '';
@@ -433,8 +446,15 @@ ${rows}
                 }
             });
         };
-        bindCopy('stmd_beta_copy', INSTALL_COMMAND, '复制 Linux 指令');
+        bindCopy('stmd_beta_copy', INSTALL_COMMAND, '复制云酒馆指令');
+        bindCopy('stmd_beta_copy_android', INSTALL_COMMAND_ANDROID, '复制安卓指令');
+        bindCopy('stmd_beta_copy_windows', INSTALL_COMMAND_WINDOWS, '复制 Windows 指令');
         bindCopy('stmd_beta_copy_manual', INSTALL_COMMAND_MANUAL, '复制手动模式指令');
+        const uninstallButton = document.getElementById('stmd_backend_uninstall');
+        if (uninstallButton && uninstallButton.dataset.bound !== '1') {
+            uninstallButton.dataset.bound = '1';
+            uninstallButton.addEventListener('click', () => { void this.uninstallBackend(); });
+        }
 
         // 标题旁的「?」：展开/收起这一条自己的说明（不占独立一行）
         document.querySelectorAll('.stmd-beta-helpbtn').forEach((button) => {
@@ -788,13 +808,15 @@ ${rows}
      * 后端不存在时这是最常见的情况，不该在控制台留下红字。
      */
     async fetchJson(path, options = {}) {
+        const init = /** @type {any} */ (options);
+        const timeoutMs = Number.isFinite(init.timeoutMs) ? init.timeoutMs : PROBE_TIMEOUT_MS;
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
             const headers = await requestHeaders();
             const response = await fetch(path, {
-                ...options,
-                headers: { ...headers, ...(options.headers || {}) },
+                ...init,
+                headers: { ...headers, ...(init.headers || {}) },
                 signal: controller.signal,
                 cache: 'no-store',
             });
@@ -953,6 +975,60 @@ ${rows}
             });
         });
         panel.querySelector(`#stmd_beta_${feature.id}_reload`)?.addEventListener('click', () => location.reload());
+    },
+
+    /**
+     * 一键卸载后端：后端用现有安装器还原物化补丁、停辅助服务、摘头像/插件、清安装目录。
+     * 前端小美化集在 extensions 里，不归安装器管，所以卸载后它仍然在。
+     */
+    async uninstallBackend() {
+        const button = document.getElementById('stmd_backend_uninstall');
+        const note = document.getElementById('stmd_backend_uninstall_note');
+        if (button?.disabled) return;
+        if (!window.confirm('确定卸载后端？\n\n会还原物化的酒馆源码、停止 maintenance / blur 辅助服务、摘掉头像插件对 index.html 和派生图的改动，并删除 tavern-tools / tavern-avatar 插件与后端安装目录。\n\n前端「小美化集」、角色卡和聊天数据不受影响。')) return;
+        if (button) button.disabled = true;
+        if (note) note.textContent = '正在卸载：还原源码、停辅助服务、删除插件…';
+        // 还原补丁 + 跑清理脚本可能超过探测用的 12 秒超时，这里单独放宽。
+        const result = await this.fetchJson('/api/plugins/tavern-tools/uninstall', {
+            method: 'POST', body: JSON.stringify({ purge: true }), timeoutMs: 120000,
+        });
+        const http = classifyHttp(result.status);
+        if (http.state !== 'ok' || !result.body?.ok) {
+            if (button) button.disabled = false;
+            if (note) {
+                const detail = result.body?.reason || (result.status ? `HTTP ${result.status}` : '后端没有回应');
+                const tail = result.body?.output ? `：${String(result.body.output).slice(-300)}` : '';
+                note.textContent = `卸载失败：${detail}${tail}`;
+            }
+            return;
+        }
+        if (result.body?.restarting) {
+            if (note) note.textContent = '后端已卸载，酒馆正在重启…';
+            await new Promise((resolve) => setTimeout(resolve, RESTART_GRACE_MS));
+            let gone = false;
+            for (let i = 0; i < RESTART_MAX_POLLS; i += 1) {
+                try {
+                    const response = await fetch('/api/plugins/tavern-tools/health', { cache: 'no-store' });
+                    if (response.status === 404) { gone = true; break; }
+                } catch { /* 重启过程中连接会断，继续等 */ }
+                await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
+            }
+            if (gone) {
+                if (note) note.textContent = '已卸载，正在刷新页面…';
+                try {
+                    Backend.setMode('none');
+                    Backend.clear();
+                } catch { /* 隐私模式 */ }
+                await new Promise((resolve) => setTimeout(resolve, 800));
+                location.reload();
+                return;
+            }
+            if (note) note.textContent = '卸载已完成，但没等到酒馆恢复：请手动重启后刷新页面。';
+            if (button) button.disabled = false;
+            return;
+        }
+        // Windows 手动模式没有自动重启通道：安装器已经清理完，用户重启一次酒馆即可。
+        if (note) note.textContent = '后端已卸载。请手动重启酒馆，然后刷新页面。';
     },
 
     /**

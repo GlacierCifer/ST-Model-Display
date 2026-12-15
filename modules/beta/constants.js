@@ -2,42 +2,53 @@
 /** 安装指令当前阶段是否遮盖。调好后把这里改成 false 就开放。 */
 export const INSTALL_COMMAND_MASKED = false;
 
-/** Linux 服务器（有 systemd）的安装指令（不可编辑，只能整段复制）。 */
+/** 云酒馆 / Linux 服务器（有 systemd）：假设当前已在酒馆根目录。 */
 export const INSTALL_COMMAND = [
-    'sudo git clone https://github.com/GlacierCifer/stmd-server.git /opt/stmd-server || sudo git -C /opt/stmd-server pull --ff-only',
+    'sudo git clone https://github.com/GlacierCifer/stmd-server.git /opt/stmd-server',
     'sudo bash /opt/stmd-server/install.sh',
 ].join('\n');
 
-/** Windows / macOS / 安卓 Termux / 无 systemd 的 Linux：手动模式，不用 sudo。 */
+/** 安卓 Termux：假设当前已在酒馆根目录。 */
+export const INSTALL_COMMAND_ANDROID = [
+    'pkg install -y nodejs git python',
+    'python -m pip install pillow',
+    'git clone https://github.com/GlacierCifer/stmd-server.git',
+    'node stmd-server/install.mjs',
+].join('\n');
+
+/** Windows PowerShell：假设当前已在酒馆根目录。 */
+export const INSTALL_COMMAND_WINDOWS = [
+    'git clone https://github.com/GlacierCifer/stmd-server.git',
+    'node stmd-server/install.mjs',
+].join('\n');
+
+/** macOS / 无 systemd 的 Linux 手动模式，不用 sudo；同样假设已在酒馆根目录。 */
 export const INSTALL_COMMAND_MANUAL = [
-    'git clone https://github.com/GlacierCifer/stmd-server.git || git -C stmd-server pull --ff-only',
+    'git clone https://github.com/GlacierCifer/stmd-server.git',
     'node stmd-server/install.mjs',
 ].join('\n');
 
 export const INSTALL_GUIDE = [
     {
-        title: '① 先站对地方',
+        title: '① 前提：已经在酒馆根目录',
         lines: [
             '<b>安装前请先阅读上方兼容性提醒。</b>',
-            '在跑酒馆的那台机器上，<b>进入酒馆文件夹再打开终端</b>——文件夹里有 server.js。',
-            '名字、版本都无所谓：叫 st、SillyTavern、1.19.0 都行，脚本只认「当前目录里有没有 server.js 和 data/」。',
-            'Linux 服务器（有 systemd）用第一段命令；Windows / macOS / 安卓 Termux 用第二段手动模式，不要加 sudo。',
+            '下面所有命令都假设你<b>已经在酒馆根目录</b>（能看到 server.js 和 data/）。名字、版本都无所谓。',
+            '还不在的话：Linux/Termux 用 <code>ls server.js</code>、Windows 用 <code>dir server.js</code> 确认；Windows 可在资源管理器地址栏输入 powershell 打开终端。',
         ],
     },
     {
-        title: '② 怎么在酒馆文件夹里开终端',
+        title: '② 按设备选一段命令',
         lines: [
-            'Linux 桌面：文件管理器里右键酒馆文件夹 →「在终端中打开」。',
-            'Windows：资源管理器进入酒馆文件夹，地址栏输入 powershell 回车（或右键「在终端中打开」）。',
-            '1Panel / 宝塔 / 云控制台：文件管理里进入酒馆目录 → 打开终端 / SSH。',
-            '已经在终端里：cd 到酒馆目录；Linux 跑 ls server.js、Windows 跑 dir server.js，能看到就对了。',
+            '云酒馆（Linux + systemd）看「云酒馆」；安卓手机 Termux 看「安卓 Termux」；Windows（PowerShell）看「Windows」。',
+            '安卓 / Windows 手动模式不要加 sudo。安卓的 nodejs / git / python 依赖和可选 Pillow 已写进复制框。',
         ],
     },
     {
-        title: '③ 安卓手机',
+        title: '③ 装完 & 旧版升级',
         lines: [
-            '装 Termux（F-Droid 版），pkg install openssh → ssh root@你的服务器地址；连上后 cd 进酒馆目录，用第一段命令。',
-            '如果酒馆就跑在这台安卓上（Termux）：在酒馆目录里用第二段手动模式；没有 node 就先 pkg install nodejs。',
+            '装完重启一次酒馆，回来点上面的「重新检测」。',
+            '旧版已安装：仍在酒馆根目录，先 <code>git -C stmd-server pull --ff-only</code>（云是 <code>sudo git -C /opt/stmd-server pull --ff-only</code>），再重跑对应的安装器；不用卸载。Windows / 安卓重跑 <code>node stmd-server/install.mjs</code>，云重跑 <code>sudo bash /opt/stmd-server/install.sh --update --no-nginx --no-config</code>。',
         ],
     },
     {
