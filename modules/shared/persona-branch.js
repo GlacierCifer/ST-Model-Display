@@ -46,6 +46,34 @@ export function nextTreeIndex(records, avatar) {
     return max + 1;
 }
 
+/** 某个头像下面的所有后代（不含自己），递归；防环。 */
+export function descendantsOf(records, avatar) {
+    const result = [];
+    const seen = new Set([avatar]);
+    const queue = [avatar];
+    while (queue.length) {
+        const parent = queue.shift();
+        for (const [key, rec] of Object.entries(records || {})) {
+            if (!rec || rec.parent !== parent || seen.has(key)) continue;
+            seen.add(key);
+            result.push(key);
+            queue.push(key);
+        }
+    }
+    return result;
+}
+
+/**
+ * 移除某棵子树：删掉自己（如果自己是分支）和全部后代的分支记录。
+ * 剩下的人设自动变回独立根；根角色调用时只删后代，根自己保留。
+ */
+export function withoutSubtree(records, avatar) {
+    const next = { ...(records || {}) };
+    delete next[avatar];
+    for (const id of descendantsOf(records, avatar)) delete next[id];
+    return next;
+}
+
 /**
  * 同一棵树里的所有人设（根排最前，其余按分支序号，再按名字排）。
  * @param {Record<string, {parent:string,index:number,root:string}>} records

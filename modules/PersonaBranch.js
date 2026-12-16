@@ -22,6 +22,8 @@ import {
     BRANCH_TITLE,
     rootOf,
     nextTreeIndex,
+    descendantsOf,
+    withoutSubtree,
     siblingsOf,
     depthOf,
     withBranch,
@@ -74,6 +76,7 @@ export const PersonaBranchModule = {
     _popupOpen: false,
     _branchPopup: null,
     _nativePersonas: null,
+    _suppressStackClick: false,
 
     defaultSettings() {
         return { enabled: true, avatars: {} };
@@ -393,14 +396,74 @@ export const PersonaBranchModule = {
         }
     },
 
-    // ── 动作 3：切换 ────────────────────────────────────────
+    // ── 动作 3：移除分支 ────────────────────────────────────
+    /** 把当前人设从分支树里抽出来；有下级或自己是主角色时先确认会解组哪些人。 */
+    async removeBranch() {
+        if (!this.settings().enabled || this._busy) return;
+        const avatar = this.currentAvatar();
+        if (!avatar) return;
+        this._busy = true;
+        try {
+            const records = this.syncRecords();
+            const record = records[avatar];
+            const children = descendantsOf(records, avatar);
+            if (!record && children.length === 0) return;
+
+            const label = branchLabel(
+                this.personas()[avatar] || avatar,
+                this.descriptions()[avatar]?.title || '',
+            );
+            // 叶子分支直接抽出来，不打扰；主角色或还有下级的节点才确认。
+            if (!record || children.length > 0) {
+                const content = document.createElement('div');
+                content.className = 'stmd-branch-confirm';
+                const heading = document.createElement('strong');
+                heading.textContent = '移除分支？';
+                const text = document.createElement('p');
+                if (!record) {
+                    text.textContent = `「${label}」是这棵分支树的主角色。移除后，其下的 ${children.length} 个角色会全部解组为独立人设；主角色本身保留。`;
+                } else {
+                    text.textContent = `「${label}」下面还有 ${children.length} 个角色。移除后，它和其下的角色都会解组为独立人设。`;
+                }
+                content.append(heading, text);
+                const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
+                    okButton: '移除',
+                    cancelButton: '取消',
+                });
+                if (result !== POPUP_RESULT.AFFIRMATIVE) return;
+            }
+
+            const s = this.settings();
+            s.avatars = withoutSubtree(records, avatar);
+            this.save();
+            this._stackSig = '';
+            this.scheduleInject();
+            this.decorateList();
+            if (record) {
+                toast('success', children.length
+                    ? `已移除分支：${label}，其下 ${children.length} 个角色已解组`
+                    : `已移除分支：${label}（现在是独立人设）`);
+            } else {
+                toast('success', `已移除分支：其下 ${children.length} 个角色已解组`);
+            }
+        } catch (error) {
+            debug('[人设分支] 移除分支失败:', error);
+            toast('error', `移除分支失败：${error?.message || error}`);
+        } finally {
+            this._busy = false;
+        }
+    },
+
+    // ── 动作 4：切换 ────────────────────────────────────────
     /** 点酒馆自己的人设卡，走它原生的切换逻辑（聊天锁、头像、事件都跟着）。 */
     switchTo(avatar) {
         const cards = document.querySelectorAll('#user_avatar_block .avatar-container');
         for (const card of cards) {
             if (card.getAttribute('data-avatar-id') !== avatar) continue;
             const target = card.querySelector('.avatar') || card;
-            target.click();
+            // 这是程序化切换：别让下面的「点堆叠头像开分支列表」拦截它。
+            this._suppressStackClick = true;
+            try { target.click(); } finally { this._suppressStackClick = false; }
             // 原生切换后可能立刻重绘列表；先补一次，rAF 再补一次，尽量不露白。
             this.decorateList();
             requestAnimationFrame(() => this.decorateList());
@@ -465,6 +528,9 @@ export const PersonaBranchModule = {
         const descs = this.descriptions();
         const group = avatar ? siblingsOf(records, Object.keys(personas), avatar) : [];
         const others = group.filter((item) => item !== avatar);
+        const record = avatar ? records[avatar] : null;
+        const children = avatar ? descendantsOf(records, avatar) : [];
+        const canRemove = Boolean(avatar && (record || children.length > 0));
         const optionText = (item) => {
             const depth = Math.min(depthOf(records, item), 4);
             const indent = depth > 0 ? `${'\u00A0\u00A0'.repeat(depth)}↳ ` : '';
@@ -477,6 +543,8 @@ export const PersonaBranchModule = {
             avatar,
             others.map((item) => `${item}:${descs[item]?.title || ''}`).join(','),
             group.length,
+            canRemove ? '1' : '0',
+            children.length,
         ].join('|');
         const barExists = Boolean(block.querySelector(`.stmd-branch-bar[${MARK}]`));
         if (block.getAttribute('data-stmd-sig') === sig && barExists) return;
@@ -500,7 +568,7 @@ export const PersonaBranchModule = {
             select.appendChild(og);
         });
 
-        // 1) 主入口：标题 + 自己的下拉 + 两个按钮
+        // 1) 主入口：标题 + 自己的下拉 + 动作按钮
         block.querySelectorAll(`.stmd-branch-bar[${MARK}]`).forEach((el) => el.remove());
         const bar = document.createElement('div');
         bar.className = 'stmd-branch-bar';
@@ -541,6 +609,12 @@ export const PersonaBranchModule = {
             makeButton('建立分支', 'fa-plus', (event) => { event.preventDefault(); void this.createBranch(); }),
             makeButton('成为分支', 'fa-sitemap', (event) => { event.preventDefault(); void this.becomeBranch(); }),
         );
+        if (canRemove) {
+            bar.append(makeButton('移除分支', 'fa-unlink', (event) => {
+                event.preventDefault();
+                void this.removeBranch();
+            }));
+        }
         if (this.group(avatar).length > 1) {
             const hint = document.createElement('span');
             hint.className = 'stmd-branch-hint';
@@ -609,6 +683,7 @@ export const PersonaBranchModule = {
         // 点堆叠卡的头像：弹开这棵树的头像列表，在列表里点谁就切谁。
         // 用 capture 抢在酒馆原生「点头像 = 选这张卡」之前，避免根/分支被错误选中。
         this._onStackAvatarClick = (event) => {
+            if (this._suppressStackClick) return;
             const avatar = event.target?.closest?.(
                 '#user_avatar_block .avatar-container.stmd-stack-host .avatar',
             );

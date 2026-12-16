@@ -3950,6 +3950,10 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 
 /* ── 人设分支（小美化集 / stmd_persona_branch） ── */
 .stmd-branch-bar { display: flex; gap: 6px; align-items: center; margin: 8px 0 10px; flex-wrap: wrap; }
+
+.stmd-branch-confirm { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.stmd-branch-confirm strong { font-size: 0.95em; }
+.stmd-branch-confirm p { margin: 0; font-size: 0.9em; line-height: 1.45; opacity: 0.8; }
 .stmd-branch-lead { display: inline-flex; align-items: center; gap: 5px; font-size: 0.85em; letter-spacing: 0.02em; opacity: 0.78; white-space: nowrap; }
 .stmd-branch-lead i { font-size: 0.95em; }
 /* 酒馆的 .menu_button 在某些容器里会撑满一行，这里强制它们按内容宽度并排 */

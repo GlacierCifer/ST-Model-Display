@@ -10,7 +10,7 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from '../modules/shared/day-night.js';
-import { rootOf, nextIndex, nextTreeIndex, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
+import { rootOf, nextIndex, nextTreeIndex, descendantsOf, withoutSubtree, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
@@ -422,6 +422,32 @@ test('人设分支：编号按整棵树延续', () => {
     assert.equal(nextTreeIndex(records, 'b'), 3);
     assert.equal(nextTreeIndex(records, 'd'), 3);
     assert.equal(nextTreeIndex({}, 'x'), 1);
+});
+
+test('人设分支：移除分支会连带解组后代', () => {
+    const records = {
+        b: { parent: 'a', index: 1, root: 'a' },
+        c: { parent: 'a', index: 2, root: 'a' },
+        d: { parent: 'b', index: 1, root: 'a' },
+        e: { parent: 'd', index: 1, root: 'a' },
+        z: { parent: 'y', index: 1, root: 'y' },
+    };
+    assert.deepEqual(descendantsOf(records, 'a'), ['b', 'c', 'd', 'e']);
+    assert.deepEqual(descendantsOf(records, 'b'), ['d', 'e']);
+    assert.deepEqual(descendantsOf(records, 'e'), []);
+    assert.deepEqual(withoutSubtree(records, 'b'), {
+        c: { parent: 'a', index: 2, root: 'a' },
+        z: { parent: 'y', index: 1, root: 'y' },
+    });
+    assert.deepEqual(withoutSubtree(records, 'a'), {
+        z: { parent: 'y', index: 1, root: 'y' },
+    });
+    // 环也不会死循环
+    const cyclic = {
+        x: { parent: 'y', index: 1, root: 'x' },
+        y: { parent: 'x', index: 1, root: 'x' },
+    };
+    assert.deepEqual(descendantsOf(cyclic, 'x'), ['y']);
 });
 
 test('人设分支：下拉文字', () => {
