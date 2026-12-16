@@ -761,6 +761,11 @@ export const PersonaBranchModule = {
         const bar = document.createElement('div');
         bar.className = 'stmd-branch-bar';
         bar.setAttribute(MARK, '1');
+        const mainRow = document.createElement('div');
+        mainRow.className = 'stmd-branch-row stmd-branch-row-main';
+        const selectRow = document.createElement('div');
+        selectRow.className = 'stmd-branch-row stmd-branch-row-selects';
+        bar.append(mainRow, selectRow);
 
         const lead = document.createElement('span');
         lead.className = 'stmd-branch-lead';
@@ -768,7 +773,7 @@ export const PersonaBranchModule = {
         leadIcon.className = 'fa-solid fa-code-branch';
         leadIcon.setAttribute('aria-hidden', 'true');
         lead.append(leadIcon, document.createTextNode('人设分支'));
-        bar.appendChild(lead);
+        mainRow.appendChild(lead);
 
         if (others.length) {
             const select = document.createElement('select');
@@ -790,15 +795,15 @@ export const PersonaBranchModule = {
             if (!target) return;
             this.switchTo(target);
             });
-            bar.appendChild(select);
+            selectRow.appendChild(select);
         }
 
-        bar.append(
+        mainRow.append(
             makeButton('建立分支', 'fa-plus', (event) => { event.preventDefault(); void this.createBranch(); }),
             makeButton('成为分支', 'fa-sitemap', (event) => { event.preventDefault(); void this.becomeBranch(); }),
         );
         if (canRemove) {
-            bar.append(makeButton('移除分支', 'fa-unlink', (event) => {
+            mainRow.append(makeButton('移除分支', 'fa-unlink', (event) => {
                 event.preventDefault();
                 void this.removeBranch();
             }));
@@ -807,7 +812,7 @@ export const PersonaBranchModule = {
             const hint = document.createElement('span');
             hint.className = 'stmd-branch-hint';
             hint.textContent = `共 ${this.group(avatar).length} 个`;
-            bar.appendChild(hint);
+            mainRow.appendChild(hint);
         }
 
         const sortWrap = document.createElement('label');
@@ -826,7 +831,7 @@ export const PersonaBranchModule = {
         sortSelect.value = sortMode;
         sortSelect.addEventListener('change', () => { void this.setSortMode(sortSelect.value); });
         sortWrap.append(sortLabel, sortSelect);
-        bar.appendChild(sortWrap);
+        selectRow.prepend(sortWrap);
 
         if (sortMode === 'derived' && treeRoot && group.length > 1) {
             const moveWrap = document.createElement('span');
@@ -847,7 +852,10 @@ export const PersonaBranchModule = {
                 void this.moveTreeTo(treeRoot, input.value);
             });
             moveWrap.append(before, input, after, moveBtn);
-            bar.appendChild(moveWrap);
+            const moveRow = document.createElement('div');
+            moveRow.className = 'stmd-branch-row stmd-branch-row-move';
+            moveRow.appendChild(moveWrap);
+            bar.appendChild(moveRow);
         }
 
         // 放在「当前人设」名字/图标那一行的下面（不是整个当前人设块的下面），
