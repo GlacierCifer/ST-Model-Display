@@ -929,9 +929,17 @@ export const PersonaBranchModule = {
                 '#user_avatar_block .avatar-container.stmd-stack-host .avatar',
             );
             if (!avatar) return;
+            const card = avatar.closest('.avatar-container');
+            const records = this.syncRecords();
+            const currentRoot = rootOf(records, this.currentAvatar());
+            const folderRoot = card?.dataset.stmdFolderRoot
+                || rootOf(records, card?.getAttribute('data-avatar-id'));
+            // 不在这个分支树里：头像跟点名称/标签一样，先切到该树当前角色；
+            // 已经在树里，才让头像展开分支选择。
+            if (!folderRoot || folderRoot !== currentRoot) return;
             event.preventDefault();
             event.stopPropagation();
-            this.openBranchPopup(avatar.closest('.avatar-container'));
+            this.openBranchPopup(card);
         };
         document.addEventListener('click', this._onStackAvatarClick, true);
 
