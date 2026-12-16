@@ -1231,7 +1231,9 @@ ${rows}
         this.renderLine(feature, '酒馆正在重启…等它回来（页面会断开几秒）');
 
         const alive = async () => {
-            const result = await this.fetchJson('/api/plugins/tavern-tools/update/check', { method: 'GET' });
+            // 用不需要联网的本地健康检查判断“新进程回来了”。
+            // update/check 会 git fetch，网络抖动时即使后端已重启也会被误判为没回来。
+            const result = await this.fetchJson('/api/plugins/tavern-tools/health', { method: 'GET' });
             return result.status === 200;
         };
 
