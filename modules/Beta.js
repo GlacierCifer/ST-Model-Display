@@ -155,8 +155,9 @@ export const BetaModule = {
                                 （重复接管设置或生成请求），建议只启用一套；TT酒馆等独立应用暂未做兼容。
                             </div>
                             <div class="stmd-beta-warn" id="stmd_backend_uninstall_box" style="display: none;">
-                                <b>后端已安装</b>：不用了可以一键还原酒馆原版后端 —— 先还原物化补丁，再停辅助服务、摘掉头像插件改动，
-                                删除 tavern-tools / tavern-avatar 和后端安装目录。<b>前端小美化集、角色卡和聊天数据不会动。</b>
+                                <b>后端已安装</b>：不用了可以一键卸载。先只读预检并列出将保留的文件，确认后才还原物化补丁、停辅助服务、摘掉头像插件改动，
+                                删除 tavern-tools / tavern-avatar 和后端程序。<b>默认保留备份和归档</b>，彻底删除会再次询问。
+                                <b>前端小美化集、角色卡和聊天数据不会动。</b>
                                 <div class="stmd-beta-actions">
                                     <button type="button" id="stmd_backend_uninstall">一键卸载后端</button>
                                 </div>
@@ -1049,19 +1050,134 @@ ${rows}
     },
 
     /**
-     * 一键卸载后端：后端用现有安装器还原物化补丁、停辅助服务、摘头像/插件、清安装目录。
-     * 前端小美化集在 extensions 里，不归安装器管，所以卸载后它仍然在。
+     * 冲突文件逐项询问（网页版同样使用 1/2/3，不再用只有“确定/取消”的确认框）。
+     * 返回 null 表示用户选了 2 否：停止本次补丁应用，本轮不写补丁源码。
      */
+    async askConflictDecisions(targets) {
+        const replaceTargets = [];
+        const skipTargets = [];
+        for (let index = 0; index < targets.length; index += 1) {
+            const target = targets[index];
+            const answer = window.prompt(
+                `发现 ${index + 1}/${targets.length} 个需要确认的源码文件：\n${target}\n\n`
+                + '它不是当前版本的官方原版，可能被其他插件或手工修改过。\n'
+                + '1 是：先另存冲突快照，再替换这个文件并继续；\n'
+                + '2 否：不替换，停止本次补丁应用；本轮不写补丁源码（已完成的安装/更新保留）；\n'
+                + '3 跳过并继续：这个文件原样保留，继续处理其它文件。\n\n'
+                + '请输入 1、2 或 3。',
+                '2',
+            );
+            if (answer === null || answer === undefined) return null;
+            const choice = String(answer).trim();
+            if (choice === '1') replaceTargets.push(target);
+            else if (choice === '3') skipTargets.push(target);
+            else if (choice === '2') return null;
+            else index -= 1;
+        }
+        return { replaceTargets, skipTargets };
+    },
+
+    skippedConflictText(items) {
+        return (Array.isArray(items) ? items : []).map((item) => {
+            const target = item?.target || String(item);
+            const reason = item?.source === 'upstream-original' ? '已经是新版官方原版，原样保留' : '被外部改过或来源不明，原样保留';
+            return `  · ${target}（${reason}）`;
+        }).join('\n');
+    },
+
+    /**
+     * 更新并重启之后，按当前补丁开关重新对账；冲突时逐文件询问 1/2/3。
+     * 补丁对账走新后端 /patches/reconcile；若用户选 2，更新本身已生效但本轮不写补丁。
+     */
+    async reconcilePatchesAfterUpdate(feature, extraNote = '') {
+        this.renderLine(feature, '更新完成，正在按当前补丁开关重新对账源码（只读预检）…');
+        let result = await this.fetchJson('/api/plugins/tavern-tools/patches/reconcile', {
+            method: 'POST', body: JSON.stringify({}), timeoutMs: 120000,
+        });
+        for (let round = 0; round < 3; round += 1) {
+            if (result.status === 200 && result.body?.ok) {
+                const changed = Array.isArray(result.body.changed) ? result.body.changed : [];
+                const skipped = Array.isArray(result.body.skippedExternal) ? result.body.skippedExternal : [];
+                let message = `更新完成；补丁对账通过：更新 ${changed.length} 个文件`;
+                if (skipped.length) message += `，跳过 ${skipped.length} 个冲突文件（原样保留）`;
+                message += changed.length ? '。刷新页面生效；改到 src/** 需要重启。' : '。';
+                if (extraNote) message += ` ${extraNote}`;
+                await this.probe(feature);
+                this.renderLine(feature, message);
+                return true;
+            }
+            const conflicts = Array.isArray(result.body?.conflicts)
+                ? result.body.conflicts.map((item) => item?.target).filter(Boolean) : [];
+            if (conflicts.length) {
+                const decisions = await this.askConflictDecisions(conflicts);
+                if (!decisions) {
+                    await this.probe(feature);
+                    this.renderLine(feature, `已停止本次补丁应用：没有写入任何补丁源码；已完成的更新保留。${extraNote ? ` ${extraNote}` : ''}`);
+                    return false;
+                }
+                this.renderLine(feature, `已选择：替换 ${decisions.replaceTargets.length} 个、跳过 ${decisions.skipTargets.length} 个，正在重新对账…`);
+                result = await this.fetchJson('/api/plugins/tavern-tools/patches/reconcile', {
+                    method: 'POST',
+                    body: JSON.stringify({ replaceExternal: decisions.replaceTargets, skipExternal: decisions.skipTargets }),
+                    timeoutMs: 120000,
+                });
+                continue;
+            }
+            const detail = result.body?.hint || result.body?.reason || (result.status ? `HTTP ${result.status}` : '后端没有回应');
+            await this.probe(feature);
+            this.renderLine(feature, `更新已完成，但补丁对账没有成功：${detail}。可刷新页面后在「补丁总开关」里重试，或运行终端向导。${extraNote ? ` ${extraNote}` : ''}`);
+            return false;
+        }
+        await this.probe(feature);
+        this.renderLine(feature, '补丁对账仍未完成；刷新页面后可再试，或在终端运行 stmd-wizard.mjs。');
+        return false;
+    },
+
+    /** 一键卸载后端：先只读预检并展示将保留的文件，用户确认后默认保留备份。 */
     async uninstallBackend() {
         const button = document.getElementById('stmd_backend_uninstall');
         const note = document.getElementById('stmd_backend_uninstall_note');
         if (button?.disabled) return;
-        if (!window.confirm('确定卸载后端？\n\n会还原物化的酒馆源码、停止 maintenance / blur 辅助服务、摘掉头像插件对 index.html 和派生图的改动，并删除 tavern-tools / tavern-avatar 插件与后端安装目录。\n\n前端「小美化集」、角色卡和聊天数据不受影响。')) return;
+        if (note) note.textContent = '正在只读预检：会先尝试获取最新卸载器，再检查哪些补丁文件能安全还原…';
+        const pre = await this.fetchJson('/api/plugins/tavern-tools/uninstall/preflight', {
+            method: 'POST', body: JSON.stringify({}), timeoutMs: 60000,
+        });
+        if (pre.status === 404) {
+            if (note) note.textContent = '这个后端还没有预检接口：请先在终端运行最新安装器或交互向导更新后端，再回来卸载；本次没有卸载任何东西。';
+            return;
+        }
+        if (pre.status !== 200 || !pre.body?.ok) {
+            if (note) {
+                const reason = pre.body?.hint || pre.body?.reason || (pre.status ? `HTTP ${pre.status}` : '后端没有回应');
+                const first = Array.isArray(pre.body?.errors) && pre.body.errors[0]
+                    ? `${pre.body.errors[0].target ? `${pre.body.errors[0].target}：` : ''}${pre.body.errors[0].reason || ''}` : '';
+                note.textContent = `预检未通过：${reason}${first ? `（${first}）` : ''}。没有卸载任何东西。`;
+            }
+            return;
+        }
+        const restored = Array.isArray(pre.body.restored) ? pre.body.restored : [];
+        const skipped = Array.isArray(pre.body.skippedExternal) ? pre.body.skippedExternal : [];
+        const sync = pre.body.controlSync || {};
+        const syncLine = sync.offline
+            ? `网络不可用或拉取超时：本次使用手机现有的卸载器${sync.localVersion ? ` ${sync.localVersion}` : ''} 继续。`
+            : sync.updated ? `已先更新卸载器到最新提交（${sync.localVersion || '最新'}）。` : '';
+        let summary = `预检通过：可以还原 ${restored.length} 个属于我们的文件。`;
+        if (skipped.length) summary += `\n有 ${skipped.length} 个文件不是我们的当前补丁，卸载时会原样保留：\n${this.skippedConflictText(skipped.slice(0, 8))}${skipped.length > 8 ? `\n  …等 ${skipped.length} 个` : ''}`;
+        if (syncLine) summary += `\n\n${syncLine}`;
+        if (!window.confirm(`${summary}\n\n会停掉辅助服务、摘掉头像插件和后端插件，并删除后端程序。前端小美化集、角色卡和聊天数据不受影响。\n\n继续卸载吗？\n“确定”=继续；“取消”=停止，不写任何东西。`)) {
+            if (note) note.textContent = '已取消，没有卸载。';
+            return;
+        }
+        const purge = window.confirm(
+            '是否同时彻底删除后端备份和归档？\n\n'
+            + '“确定”=彻底删除 ROOT 中的备份、归档和后端数据，不可恢复。\n'
+            + '“取消”=只卸载程序，保留备份（推荐）。',
+        );
         if (button) button.disabled = true;
-        if (note) note.textContent = '正在卸载：还原源码、停辅助服务、删除插件…';
+        if (note) note.textContent = `正在卸载：还原源码、停辅助服务、删除插件…${purge ? '并会删除备份' : '并保留备份'}`;
         // 还原补丁 + 跑清理脚本可能超过探测用的 12 秒超时，这里单独放宽。
         const result = await this.fetchJson('/api/plugins/tavern-tools/uninstall', {
-            method: 'POST', body: JSON.stringify({ purge: true }), timeoutMs: 120000,
+            method: 'POST', body: JSON.stringify({ purge }), timeoutMs: 120000,
         });
         const http = classifyHttp(result.status);
         if (http.state !== 'ok' || !result.body?.ok) {
@@ -1069,12 +1185,14 @@ ${rows}
             if (note) {
                 const detail = result.body?.reason || (result.status ? `HTTP ${result.status}` : '后端没有回应');
                 const tail = result.body?.output ? `：${String(result.body.output).slice(-300)}` : '';
-                note.textContent = `卸载失败：${detail}${tail}`;
+                const skippedTail = result.body?.skippedExternal?.length ? `；跳过 ${result.body.skippedExternal.length} 个文件（原样保留）` : '';
+                note.textContent = `卸载失败：${detail}${tail}${skippedTail}`;
             }
             return;
         }
+        const backupNote = result.body?.purged ? '备份和归档已按选择删除。' : '备份和归档已保留。';
         if (result.body?.restarting) {
-            if (note) note.textContent = '后端已卸载，酒馆正在重启…';
+            if (note) note.textContent = `后端已卸载，${backupNote}酒馆正在重启…`;
             await new Promise((resolve) => setTimeout(resolve, RESTART_GRACE_MS));
             let gone = false;
             for (let i = 0; i < RESTART_MAX_POLLS; i += 1) {
@@ -1094,12 +1212,12 @@ ${rows}
                 location.reload();
                 return;
             }
-            if (note) note.textContent = '卸载已完成，但没等到酒馆恢复：请手动重启后刷新页面。';
+            if (note) note.textContent = `卸载已完成，${backupNote}但没等到酒馆恢复：请手动重启后刷新页面。`;
             if (button) button.disabled = false;
             return;
         }
         // Windows 手动模式没有自动重启通道：安装器已经清理完，用户重启一次酒馆即可。
-        if (note) note.textContent = '后端已卸载。请手动重启酒馆，然后刷新页面。';
+        if (note) note.textContent = `后端已卸载，${backupNote}请手动重启酒馆，然后刷新页面。`;
     },
 
     /**
@@ -1137,31 +1255,36 @@ ${rows}
     async runAction(feature, action) {
         // 危险动作先问一句（比如「立即更新」会重跑安装脚本）
         if (action.confirm && !window.confirm(action.confirm)) return;
+        // 更新会让酒馆重启；先记住更新前补丁是否处于物化状态，重启后再对账。
+        let hadMaterializedPatches = false;
+        if (action.reconcilePatchesAfterRestart) {
+            const pre = await this.fetchJson('/api/plugins/tavern-tools/patches/mode', { method: 'GET' });
+            hadMaterializedPatches = pre.status === 200 && Boolean(pre.body?.ok)
+                && Number(pre.body?.summary?.patched || 0) > 0;
+        }
         this.renderLine(feature, `${action.label}…`);
         let result = await this.fetchJson(action.path, {
             method: action.method,
             body: action.method === 'GET' ? undefined : JSON.stringify(action.body || {}),
         });
         // 安装/物化遇到其他插件或手工改过的文件：后端预检零写入并把清单带回来。
-        // 只有用户明确同意，才把这些目标交给后端“先备份再替换”；取消则保持原样。
+        // 逐文件询问：1 是→备份替换；2 否→停止本次补丁应用；3→这个文件原样保留继续其它。
         if (result.status !== 200 && Array.isArray(result.body?.conflicts) && result.body.conflicts.length) {
             const targets = result.body.conflicts.map((item) => item.target).filter(Boolean);
-            const list = targets.slice(0, 8).map((target) => `  · ${target}`).join('\n');
-            const more = targets.length > 8 ? `\n  …等 ${targets.length} 个文件` : '';
-            const replace = window.confirm(
-                `检测到 ${targets.length} 个文件不是当前版本的官方原版，可能被其他插件或手工修改过：\n${list}${more}\n\n`
-                + '“确定” = 先把这些文件另存一份冲突快照，再用我们的原版基线和补丁替换；可能影响依赖这些修改的插件。\n'
-                + '“取消” = 本次不替换，所有冲突文件保持原样。',
-            );
-            if (!replace) {
-                this.renderLine(feature, '已取消替换：冲突文件保持原样，没有写入任何源码');
+            const decisions = await this.askConflictDecisions(targets);
+            if (!decisions) {
                 await this.probe(feature);
+                this.renderLine(feature, '已停止本次补丁应用：没有写入任何补丁源码；已完成的安装/更新保留。');
                 return;
             }
-            this.renderLine(feature, `已同意替换 ${targets.length} 个冲突文件，正在备份并重试…`);
+            this.renderLine(feature, `已选择：替换 ${decisions.replaceTargets.length} 个、跳过 ${decisions.skipTargets.length} 个，正在重试…`);
             result = await this.fetchJson(action.path, {
                 method: action.method,
-                body: JSON.stringify({ ...(action.body || {}), replaceExternal: targets }),
+                body: JSON.stringify({
+                    ...(action.body || {}),
+                    replaceExternal: decisions.replaceTargets,
+                    skipExternal: decisions.skipTargets,
+                }),
             });
         }
         const http = classifyHttp(result.status);
@@ -1176,7 +1299,16 @@ ${rows}
         }
         // 后端要重启时不能立刻 probe：那段时间接口是断的，只会显示"后端报错"
         if (result.body?.restarting) {
-            await this.waitForRestart(feature);
+            const frontends = result.body?.frontends;
+            let frontNote = '';
+            if (frontends?.failed > 0) frontNote = `注意：有 ${frontends.failed} 份前端扩展没更新成功，请到酒馆扩展管理器更新。`;
+            else if (frontends && frontends.found === 0) frontNote = '前端扩展不是 Git 安装，没自动更新；请在酒馆扩展管理器里更新。';
+            const restarted = await this.waitForRestart(feature);
+            if (restarted && action.reconcilePatchesAfterRestart && hadMaterializedPatches) {
+                await this.reconcilePatchesAfterUpdate(feature, frontNote);
+            } else if (restarted && frontNote) {
+                this.renderLine(feature, frontNote);
+            }
             return;
         }
         // 先显示这次动作的回执，再重新拉一次状态，避免「可清几份」停在旧数字。

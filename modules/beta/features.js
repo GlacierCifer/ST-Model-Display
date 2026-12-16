@@ -308,8 +308,8 @@ export const BETA_FEATURES = [
         backend: true,
         capability: 'selfUpdate',
         page: 'pinned',
-        title: '后端更新',
-        note: '把 stmd-server 拉到最新并重跑安装脚本（只更新程序与服务，不动 nginx 与酒馆配置）。更新完需要重启一次酒馆才会加载新插件。',
+        title: '更新后端与前端',
+        note: '把 stmd-server 和 git 安装的小美化集前端快进到最新提交，再跑最新安装/更新脚本（不动酒馆配置、聊天和备份）。完成后自动重启酒馆，并对账已启用的源码补丁；有冲突会逐文件询问 1 是 / 2 否 / 3 跳过并继续。',
         probePath: '/api/plugins/tavern-tools/update/check',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
@@ -330,7 +330,8 @@ export const BETA_FEATURES = [
                 method: 'POST',
                 body: { dryRun: false, restart: true },
                 refresh: true,
-                confirm: '确定要更新后端吗？\n\n会 git pull 并重跑安装脚本（不动 nginx 与酒馆配置），然后自动重启酒馆。\n页面会断开几秒，回来刷新一下即可。',
+                reconcilePatchesAfterRestart: true,
+                confirm: '确定要更新后端和前端吗？\n\n会先快进到最新代码，再跑最新更新脚本并自动重启酒馆（不动酒馆配置、聊天和备份）。\n重启后会重新对账已启用的源码补丁；有冲突会逐个询问：\n1 是＝备份后替换；2 否＝停止补丁应用（更新本身保留）；3＝跳过这个文件并继续。\n\n页面会断开几秒。',
             },
         ],
         needsBackend: 'tavern-tools',
@@ -699,7 +700,6 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdLongChat?.setEnabled(enabled),
     },
 ];
-
 
 
 

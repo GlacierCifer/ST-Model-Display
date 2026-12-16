@@ -35,11 +35,11 @@ export const INSTALL_ONECLICK_COMMAND =
 
 /** 一键脚本（推荐）：安卓 Termux / 兼容安卓鸿蒙；4 个下载地址自动轮换。 */
 export const INSTALL_ONECLICK_COMMAND_ANDROID =
-    'f=$HOME/oneclick.sh; ok=0; for u in \'https://raw.githubusercontent.com/GlacierCifer/stmd-server/main/scripts/oneclick-install.sh?v=d63463d\' \'https://fastly.jsdelivr.net/gh/GlacierCifer/stmd-server@d63463d/scripts/oneclick-install.sh\' \'https://gcore.jsdelivr.net/gh/GlacierCifer/stmd-server@d63463d/scripts/oneclick-install.sh\' \'https://gh.catmak.name/github.com/GlacierCifer/stmd-server/raw/main/scripts/oneclick-install.sh\'; do echo "尝试下载：$u"; if curl -fSL --connect-timeout 15 --max-time 60 --retry 1 -o "$f" "$u"; then bash "$f"; ok=1; break; fi; done; [ "$ok" = 1 ] || echo \'一键脚本下载失败：4 个地址都不通，请把这一行截图发给发布者\'';
+    'f=$HOME/oneclick.sh; ok=0; for u in \'https://raw.githubusercontent.com/GlacierCifer/stmd-server/main/scripts/oneclick-install.sh\' \'https://fastly.jsdelivr.net/gh/GlacierCifer/stmd-server@main/scripts/oneclick-install.sh\' \'https://gcore.jsdelivr.net/gh/GlacierCifer/stmd-server@main/scripts/oneclick-install.sh\' \'https://gh.catmak.name/github.com/GlacierCifer/stmd-server/raw/main/scripts/oneclick-install.sh\'; do echo "尝试下载：$u"; if curl -fSL --connect-timeout 15 --max-time 60 --retry 1 -o "$f" "$u"; then bash "$f"; ok=1; break; fi; done; [ "$ok" = 1 ] || echo \'一键脚本下载失败：4 个地址都不通，请把这一行截图发给发布者\'';
 
 /** 一键脚本（推荐）：Windows PowerShell；用 WebClient 按 UTF-8 读取后执行。 */
 export const INSTALL_ONECLICK_COMMAND_WINDOWS =
-    '$wc=New-Object Net.WebClient;$wc.Encoding=[Text.Encoding]::UTF8;$wc.DownloadString(\'https://fastly.jsdelivr.net/gh/GlacierCifer/stmd-server@d63463d/scripts/oneclick-install.ps1\')|iex';
+    '$wc=New-Object Net.WebClient;$wc.Encoding=[Text.Encoding]::UTF8;$wc.DownloadString(\'https://raw.githubusercontent.com/GlacierCifer/stmd-server/main/scripts/oneclick-install.ps1\')|iex';
 
 export const INSTALL_GUIDE = [
     {
@@ -57,6 +57,7 @@ export const INSTALL_GUIDE = [
             '云酒馆、安卓 Termux、Windows 各一条；首次安装和旧版更新都用同一条。',
             '安卓 / Windows 不要加 sudo。安卓一键命令会依次尝试 4 个下载地址（GitHub 直连 → jsDelivr → 镜像），一个不通自动换下一个，4 个都不通才提示；开了梯子也能用。',
             '脚本会自动补齐 Node / Git / Python / Pillow（Windows 缺 Python 时用 winget），拉取或更新后端和前端，启动并等待酒馆。',
+            '安卓装好以后，也可以改用交互向导：进入酒馆目录运行 <code>node stmd-server/scripts/stmd-wizard.mjs</code>，主菜单 1 安装 / 2 更新 / 3 卸载 / 0 退出。',
         ],
     },
     {
@@ -64,6 +65,8 @@ export const INSTALL_GUIDE = [
         lines: [
             '安装器会把 <code>config.yaml</code> 的 <code>enableServerPlugins</code> 设为 <code>true</code>（ST 1.19.1 默认 false；改前自动备份 config）。装完或重启酒馆后回来点「重新检测」。',
             '旧版升级也重跑同一条一键命令，不用手动 git pull、git clone，或自己补 stmd-server 目录。',
+            '酒馆「测试中」里的更新、卸载按钮会先比较自己的 Git 仓库：落后就快进到最新提交后用最新脚本。卸载时网络不可用会用现有脚本继续；更新需要网络拉新代码，拉取失败会在超时后明确报错。面板里的更新完成后还会自动重新对账已启用的源码补丁。',
+            '补丁遇到被其它插件或手工改过的文件会逐项询问：<b>1 是</b>＝先另存冲突快照再替换；<b>2 否</b>＝停止本次补丁应用（已经完成的安装/更新不回退，本轮不写补丁源码）；<b>3 跳过并继续</b>＝这个文件原样保留，继续其它文件。',
             '安装结束会自动打印「图像 / 去重能力自检」：哪项不可用、缺什么都会写出来。',
             '安装器失败并怀疑旧版插件冲突时，会询问是否允许卸载旧版插件并全量重新安装（包括图像处理 / 头像优化插件）。',
             '一键脚本会自动启动去重 / 预模糊辅助服务；如果 Termux 被系统回收，可再运行 <code>bash ~/.tavern-tools/services.sh start</code>。',

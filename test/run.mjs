@@ -1530,7 +1530,7 @@ test('环境检测：没探测到环境时不拦（避免误伤）', () => {
     assert.equal(blockedByEnv({ id: 'w' }, { viaProxy: false }), '');
 });
 
-test('补丁冲突：只有用户同意才带 replaceExternal 重试；取消绝不重试', async () => {
+test('补丁冲突：逐文件输入 1/2/3；1 带 replaceExternal、3 带 skipExternal、2 停止不重试', async () => {
     const calls = [];
     const savedFetch = BetaModule.fetchJson;
     const savedProbe = BetaModule.probe;
@@ -1541,11 +1541,11 @@ test('补丁冲突：只有用户同意才带 replaceExternal 重试；取消绝
         method: 'POST',
         body: { mode: 'materialized' },
     };
-    let agree = true;
+    let answers = ['1', '3'];
     try {
         await withGlobals({
             document: { querySelector: () => null, getElementById: () => null },
-            window: { confirm: () => agree },
+            window: { prompt: () => answers.shift() },
         }, async () => {
             BetaModule.probe = async () => {};
             BetaModule.fetchJson = async (_path, init) => {
@@ -1555,7 +1555,7 @@ test('补丁冲突：只有用户同意才带 replaceExternal 重试；取消绝
                         status: 409,
                         body: {
                             ok: false,
-                            conflicts: [{ target: 'public/script.js', action: 'required' }],
+                            conflicts: [{ target: 'public/script.js' }, { target: 'public/other.js' }],
                             errors: [{ target: 'public/script.js', reason: 'modified-externally' }],
                         },
                     };
@@ -1563,19 +1563,196 @@ test('补丁冲突：只有用户同意才带 replaceExternal 重试；取消绝
                 return { status: 200, body: { ok: true } };
             };
             await BetaModule.runAction(feature, action);
-            assert.equal(calls.length, 2, '同意后应重试一次');
+            assert.equal(calls.length, 2, '逐项选择后应带两个清单重试一次');
             assert.deepEqual(calls[1].replaceExternal, ['public/script.js']);
+            assert.deepEqual(calls[1].skipExternal, ['public/other.js']);
             assert.deepEqual(calls[1].mode, 'materialized', '重试必须沿用原动作参数');
 
             calls.length = 0;
-            agree = false;
+            answers = ['2'];
             await BetaModule.runAction(feature, action);
-            assert.equal(calls.length, 1, '取消后不能再次请求或替换');
+            assert.equal(calls.length, 1, '选 2 后不能再次请求或替换');
             assert.equal(calls[0].replaceExternal, undefined);
         });
     } finally {
         BetaModule.fetchJson = savedFetch;
         BetaModule.probe = savedProbe;
+    }
+});
+
+test('补丁冲突：无效输入重问当前文件；取消等同 2，不写入', async () => {
+    const seen = [];
+    let result = null;
+    const answers = ['9', '3', null];
+    await withGlobals({
+        window: { prompt: (text) => { seen.push(text); return answers.shift(); } },
+    }, async () => {
+        result = await BetaModule.askConflictDecisions(['a.js']);
+        assert.deepEqual(result, { replaceTargets: [], skipTargets: ['a.js'] });
+    });
+    assert.equal(seen.length, 2, '无效输入应重问同一个文件');
+    assert.ok(seen.every((text) => text.includes('1 是') && text.includes('2 否') && text.includes('3 跳过并继续')));
+
+    answers.push(null);
+    await withGlobals({ window: { prompt: () => null } }, async () => {
+        result = await BetaModule.askConflictDecisions(['a.js']);
+        assert.equal(result, null, '取消（等价 2 否）必须停止本次补丁应用');
+    });
+});
+
+test('更新后对账：先查预算建了补丁，再更新、对账；3=跳过并继续，1=备份替换', async () => {
+    const calls = [];
+    const savedFetch = BetaModule.fetchJson;
+    const savedWait = BetaModule.waitForRestart;
+    const savedProbe = BetaModule.probe;
+    const savedRender = BetaModule.renderLine;
+    const feature = { id: 'selfUpdate', title: '更新' };
+    const action = {
+        label: '立即更新', path: '/api/plugins/tavern-tools/update', method: 'POST',
+        body: { dryRun: false, restart: true }, reconcilePatchesAfterRestart: true,
+    };
+    const answers = ['3', '1'];
+    try {
+        await withGlobals({
+            document: { querySelector: () => null, getElementById: () => null },
+            window: { confirm: () => true, prompt: () => answers.shift() },
+        }, async () => {
+            let reconcileCount = 0;
+            BetaModule.probe = async () => {};
+            BetaModule.renderLine = () => {};
+            BetaModule.waitForRestart = async () => true;
+            BetaModule.fetchJson = async (url, init) => {
+                calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(init.body) : null });
+                if (url.endsWith('/patches/mode')) return { status: 200, body: { ok: true, summary: { patched: 2 } } };
+                if (url.endsWith('/update')) return { status: 200, body: { ok: true, restarting: true } };
+                if (url.endsWith('/patches/reconcile')) {
+                    reconcileCount += 1;
+                    if (reconcileCount === 1) return { status: 409, body: { ok: false, conflicts: [{ target: 'a.js' }] } };
+                    if (reconcileCount === 2) return { status: 409, body: { ok: false, conflicts: [{ target: 'b.js' }] } };
+                    return { status: 200, body: { ok: true, changed: ['a.js'], skippedExternal: [{ target: 'b.js' }] } };
+                }
+                throw new Error(`unexpected url ${url}`);
+            };
+            await BetaModule.runAction(feature, action);
+            assert.equal(calls[0].url, '/api/plugins/tavern-tools/patches/mode');
+            assert.equal(calls[1].url, '/api/plugins/tavern-tools/update');
+            assert.equal(calls.filter((c) => c.url.endsWith('/patches/reconcile')).length, 3);
+            const retries = calls.filter((c) => c.url.endsWith('/patches/reconcile')).slice(1);
+            assert.deepEqual(retries[0].body, { replaceExternal: [], skipExternal: ['a.js'] });
+            assert.deepEqual(retries[1].body, { replaceExternal: ['b.js'], skipExternal: [] });
+        });
+    } finally {
+        BetaModule.fetchJson = savedFetch;
+        BetaModule.waitForRestart = savedWait;
+        BetaModule.probe = savedProbe;
+        BetaModule.renderLine = savedRender;
+    }
+});
+
+test('更新后对账：原来没物化补丁就不自动应用；选 2 则停止重试', async () => {
+    const calls = [];
+    const savedFetch = BetaModule.fetchJson;
+    const savedWait = BetaModule.waitForRestart;
+    const savedProbe = BetaModule.probe;
+    const savedRender = BetaModule.renderLine;
+    const feature = { id: 'selfUpdate', title: '更新' };
+    const action = {
+        label: '立即更新', path: '/api/plugins/tavern-tools/update', method: 'POST',
+        body: { dryRun: false, restart: true }, reconcilePatchesAfterRestart: true,
+    };
+    try {
+        await withGlobals({
+            document: { querySelector: () => null, getElementById: () => null },
+            window: { prompt: () => '2' },
+        }, async () => {
+            BetaModule.probe = async () => {};
+            BetaModule.renderLine = () => {};
+            BetaModule.waitForRestart = async () => true;
+            let modePatched = 0;
+            BetaModule.fetchJson = async (url, init) => {
+                calls.push(url);
+                if (url.endsWith('/patches/mode')) return { status: 200, body: { ok: true, summary: { patched: modePatched } } };
+                if (url.endsWith('/update')) return { status: 200, body: { ok: true, restarting: true } };
+                if (url.endsWith('/patches/reconcile')) return { status: 409, body: { ok: false, conflicts: [{ target: 'a.js' }] } };
+                throw new Error(`unexpected url ${url}`);
+            };
+            await BetaModule.runAction(feature, action);
+            assert.ok(!calls.some((u) => u.endsWith('/patches/reconcile')), '未物化补丁时不能自动应用');
+
+            calls.length = 0;
+            modePatched = 1;
+            await BetaModule.runAction(feature, action);
+            const reconciles = calls.filter((u) => u.endsWith('/patches/reconcile'));
+            assert.equal(reconciles.length, 1, '选 2 后不能再写补丁或重试');
+        });
+    } finally {
+        BetaModule.fetchJson = savedFetch;
+        BetaModule.waitForRestart = savedWait;
+        BetaModule.probe = savedProbe;
+        BetaModule.renderLine = savedRender;
+    }
+});
+
+test('面板卸载：先只读预检并显示保留文件；默认保留备份，彻底删除需再次确认', async () => {
+    const calls = [];
+    const savedFetch = BetaModule.fetchJson;
+    const button = { disabled: false };
+    const note = { textContent: '' };
+    const confirms = [];
+    let confirmAnswers = [];
+    try {
+        await withGlobals({
+            document: { getElementById: (id) => (id.endsWith('_note') ? note : id.endsWith('_uninstall') ? button : null) },
+            window: { confirm: (text) => { confirms.push(text); return confirmAnswers.shift(); } },
+        }, async () => {
+            let preflight = {
+                status: 200,
+                body: {
+                    ok: true, restored: ['a.js'],
+                    skippedExternal: [{ target: 'b.js', source: 'external' }],
+                    controlSync: { offline: true, localVersion: '0.8.64' },
+                },
+            };
+            BetaModule.fetchJson = async (url, init) => {
+                calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+                if (url.endsWith('/uninstall/preflight')) return preflight;
+                if (url.endsWith('/uninstall')) return { status: 200, body: { ok: true, uninstalled: true, restarting: false, purged: calls.at(-1).body.purge } };
+                throw new Error(`unexpected url ${url}`);
+            };
+
+            confirmAnswers = [true, false]; // 继续卸载，但保留备份
+            await BetaModule.uninstallBackend();
+            assert.equal(calls.length, 2);
+            assert.ok(calls[0].url.endsWith('/uninstall/preflight'));
+            assert.equal(calls[0].body.purge, undefined, '预检必须只读，不带 purge');
+            assert.ok(calls[1].url.endsWith('/uninstall'));
+            assert.equal(calls[1].body.purge, false, '第二次确认取消 = 默认保留备份');
+            assert.ok(confirms[0].includes('b.js') && confirms[0].includes('原样保留'), '确认前必须列出保留文件');
+            assert.ok(confirms[0].includes('现有的卸载器') && confirms[0].includes('0.8.64'), '离线用本地脚本要告知用户');
+            assert.match(note.textContent, /保留/);
+
+            calls.length = 0; confirms.length = 0; button.disabled = false; note.textContent = '';
+            confirmAnswers = [true, true]; // 继续卸载，并明确选择彻底删除
+            await BetaModule.uninstallBackend();
+            assert.equal(calls[1].body.purge, true);
+            assert.match(note.textContent, /删除/);
+
+            calls.length = 0; confirms.length = 0; button.disabled = false; note.textContent = '';
+            preflight = { status: 409, body: { ok: false, reason: 'missing-backup', errors: [{ target: 'a.js', reason: 'missing-backup' }] } };
+            await BetaModule.uninstallBackend();
+            assert.equal(calls.length, 1, '预检不通过绝对不能调用真卸载');
+            assert.equal(confirms.length, 0, '预检不通过不应再问确认');
+            assert.match(note.textContent, /预检未通过.*没有卸载任何东西/);
+
+            calls.length = 0; confirms.length = 0; button.disabled = false; note.textContent = '';
+            preflight = { status: 404, body: { ok: false } };
+            await BetaModule.uninstallBackend();
+            assert.equal(calls.length, 1, '旧后端不支持预检时不能回退到旧卸载接口');
+            assert.equal(confirms.length, 0);
+            assert.match(note.textContent, /预检接口/);
+        });
+    } finally {
+        BetaModule.fetchJson = savedFetch;
     }
 });
 
