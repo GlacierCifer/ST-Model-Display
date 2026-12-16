@@ -1138,10 +1138,32 @@ ${rows}
         // 危险动作先问一句（比如「立即更新」会重跑安装脚本）
         if (action.confirm && !window.confirm(action.confirm)) return;
         this.renderLine(feature, `${action.label}…`);
-        const result = await this.fetchJson(action.path, {
+        let result = await this.fetchJson(action.path, {
             method: action.method,
             body: action.method === 'GET' ? undefined : JSON.stringify(action.body || {}),
         });
+        // 安装/物化遇到其他插件或手工改过的文件：后端预检零写入并把清单带回来。
+        // 只有用户明确同意，才把这些目标交给后端“先备份再替换”；取消则保持原样。
+        if (result.status !== 200 && Array.isArray(result.body?.conflicts) && result.body.conflicts.length) {
+            const targets = result.body.conflicts.map((item) => item.target).filter(Boolean);
+            const list = targets.slice(0, 8).map((target) => `  · ${target}`).join('\n');
+            const more = targets.length > 8 ? `\n  …等 ${targets.length} 个文件` : '';
+            const replace = window.confirm(
+                `检测到 ${targets.length} 个文件不是当前版本的官方原版，可能被其他插件或手工修改过：\n${list}${more}\n\n`
+                + '“确定” = 先把这些文件另存一份冲突快照，再用我们的原版基线和补丁替换；可能影响依赖这些修改的插件。\n'
+                + '“取消” = 本次不替换，所有冲突文件保持原样。',
+            );
+            if (!replace) {
+                this.renderLine(feature, '已取消替换：冲突文件保持原样，没有写入任何源码');
+                await this.probe(feature);
+                return;
+            }
+            this.renderLine(feature, `已同意替换 ${targets.length} 个冲突文件，正在备份并重试…`);
+            result = await this.fetchJson(action.path, {
+                method: action.method,
+                body: JSON.stringify({ ...(action.body || {}), replaceExternal: targets }),
+            });
+        }
         const http = classifyHttp(result.status);
         if (http.state !== 'ok') {
             // 5xx 且后端说明了原因（比如脚本跑不起来）：当成「不可用」，把原因显示出来。

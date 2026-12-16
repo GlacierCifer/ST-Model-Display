@@ -104,10 +104,29 @@ export function bindPatchesPanel(feature, module, panel) {
             if (!ok) return;
         }
         if (line) line.textContent = direction === 'apply' ? '应用中…' : '还原中…';
-        const result = await module.fetchJson(`/api/plugins/tavern-tools/patches/${direction}`, {
+        let result = await module.fetchJson(`/api/plugins/tavern-tools/patches/${direction}`, {
             method: 'POST',
             body: JSON.stringify({ id }),
         });
+        if (result.status !== 200 && Array.isArray(result.body?.conflicts) && result.body.conflicts.length) {
+            const targets = result.body.conflicts.map((item) => item.target).filter(Boolean);
+            const ok = confirm(
+                `检测到 ${targets.length} 个文件不是当前版本的官方原版，可能被其他插件或手工修改过：\n`
+                + targets.slice(0, 8).map((target) => `  · ${target}`).join('\n')
+                + (targets.length > 8 ? `\n  …等 ${targets.length} 个文件` : '')
+                + '\n\n“确定” = 先另存冲突快照，再用我们的原版基线和补丁替换；可能影响依赖这些修改的插件。\n'
+                + '“取消” = 不替换，所有冲突文件保持原样。',
+            );
+            if (!ok) {
+                if (line) line.textContent = '已取消替换：冲突文件保持原样，没有写入任何源码';
+                await module.probe(feature);
+                return;
+            }
+            result = await module.fetchJson(`/api/plugins/tavern-tools/patches/${direction}`, {
+                method: 'POST',
+                body: JSON.stringify({ id, replaceExternal: targets }),
+            });
+        }
         if (result.status !== 200) {
             const reasonMap = {
                 conflict: '冲突：酒馆这段代码和补丁不匹配（可能升级过），未做任何修改',

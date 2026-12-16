@@ -1530,6 +1530,55 @@ test('环境检测：没探测到环境时不拦（避免误伤）', () => {
     assert.equal(blockedByEnv({ id: 'w' }, { viaProxy: false }), '');
 });
 
+test('补丁冲突：只有用户同意才带 replaceExternal 重试；取消绝不重试', async () => {
+    const calls = [];
+    const savedFetch = BetaModule.fetchJson;
+    const savedProbe = BetaModule.probe;
+    const feature = { id: 'conflictTest', title: '冲突测试' };
+    const action = {
+        label: '开启补丁',
+        path: '/api/plugins/tavern-tools/patches/mode',
+        method: 'POST',
+        body: { mode: 'materialized' },
+    };
+    let agree = true;
+    try {
+        await withGlobals({
+            document: { querySelector: () => null, getElementById: () => null },
+            window: { confirm: () => agree },
+        }, async () => {
+            BetaModule.probe = async () => {};
+            BetaModule.fetchJson = async (_path, init) => {
+                calls.push(JSON.parse(init.body || '{}'));
+                if (calls.length === 1) {
+                    return {
+                        status: 409,
+                        body: {
+                            ok: false,
+                            conflicts: [{ target: 'public/script.js', action: 'required' }],
+                            errors: [{ target: 'public/script.js', reason: 'modified-externally' }],
+                        },
+                    };
+                }
+                return { status: 200, body: { ok: true } };
+            };
+            await BetaModule.runAction(feature, action);
+            assert.equal(calls.length, 2, '同意后应重试一次');
+            assert.deepEqual(calls[1].replaceExternal, ['public/script.js']);
+            assert.deepEqual(calls[1].mode, 'materialized', '重试必须沿用原动作参数');
+
+            calls.length = 0;
+            agree = false;
+            await BetaModule.runAction(feature, action);
+            assert.equal(calls.length, 1, '取消后不能再次请求或替换');
+            assert.equal(calls[0].replaceExternal, undefined);
+        });
+    } finally {
+        BetaModule.fetchJson = savedFetch;
+        BetaModule.probe = savedProbe;
+    }
+});
+
 for (const item of queue) {
     try {
         await item.fn();
