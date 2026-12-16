@@ -113,6 +113,12 @@ export const PersonaBranchModule = {
         return this.ctx()?.powerUserSettings?.persona_descriptions ?? {};
     },
 
+    /** 原生人设搜索框有内容时，临时按原生搜索结果展示（分支卡也要能被搜到）。 */
+    isSearchActive() {
+        const input = document.querySelector('#persona_search_bar');
+        return Boolean(input && String(input.value || '').trim());
+    },
+
     currentAvatar() {
         const ctx = this.ctx();
         const pu = ctx?.powerUserSettings || {};
@@ -555,6 +561,8 @@ export const PersonaBranchModule = {
 
     /** 交给原生分页的数据：过滤掉分支卡；衍生优先时把有分支的主干按自定义顺序提到前面。 */
     sortPersonaIds(ids) {
+        // 搜索时保留原生搜索结果，分支角色也要能被搜到。
+        if (this.isSearchActive()) return ids || [];
         const records = this.syncRecords();
         return sortPersonaIds(ids, records, this.settings().sortMode, this.ensureTreeOrder());
     },
@@ -1136,6 +1144,11 @@ export const PersonaBranchModule = {
         const block = document.querySelector('#user_avatar_block');
         if (!block) {
             this._stackSig = '';
+            return;
+        }
+        // 搜索时分支要按普通原生卡出现；清掉收拢，不拦搜索结果。
+        if (this.isSearchActive()) {
+            this.clearStackDecoration();
             return;
         }
 
