@@ -73,6 +73,7 @@ export const PersonaBranchModule = {
     _stackSig: '',
     _popupOpen: false,
     _branchPopup: null,
+    _nativePersonas: null,
 
     defaultSettings() {
         return { enabled: true, avatars: {} };
@@ -105,6 +106,9 @@ export const PersonaBranchModule = {
     currentAvatar() {
         const ctx = this.ctx();
         const pu = ctx?.powerUserSettings || {};
+        // 原生 personas 模块的 user_avatar 是切人设的真正来源；翻页/搜索时选中的卡可能不在 DOM。
+        const native = this._nativePersonas?.user_avatar;
+        if (native) return String(native);
         // 人设面板开着时，原生「选中的卡」才是当前人设；user_avatar 可能还停在旧值。
         const panel = document.getElementById('PersonaManagement');
         const panelOpen = Boolean(panel)
@@ -403,7 +407,42 @@ export const PersonaBranchModule = {
             this.scheduleInject();
             return true;
         }
-        return false;
+        // 目标不在当前页/被搜索过滤/正被原生重绘：别报“没找到”，
+        // 直接调酒馆自己的 setUserAvatar，它会切当前人设并翻到目标所在页。
+        void this.switchToNative(avatar);
+        return true;
+    },
+
+    async switchToNative(avatar) {
+        try {
+            const mod = await this.nativePersonas();
+            if (typeof mod?.setUserAvatar !== 'function') {
+                throw new Error('原生 setUserAvatar 不可用');
+            }
+            await mod.setUserAvatar(avatar, { navigateToCurrent: true });
+            // 列表可能是旧的一页（刚建的分支还没进数据源）：让原生重画并翻到目标页。
+            if (typeof mod.getUserAvatars === 'function') {
+                await mod.getUserAvatars(true, avatar);
+            }
+            this.decorateList();
+            requestAnimationFrame(() => this.decorateList());
+            this.scheduleInject();
+            return true;
+        } catch (error) {
+            debug('[人设分支] 目标卡未渲染，原生切换失败:', error);
+            toast('warning', '切换失败，请刷新后重试');
+            return false;
+        }
+    },
+
+    async nativePersonas() {
+        if (this._nativePersonas) return this._nativePersonas;
+        const loaded = performance.getEntriesByType('resource')
+            .map((entry) => entry.name)
+            .find((name) => /\/scripts\/personas\.js(?:\?|$)/.test(name));
+        const url = loaded || new URL('scripts/personas.js', document.baseURI).href;
+        this._nativePersonas = await import(url);
+        return this._nativePersonas;
     },
 
     // ── 界面注入 ────────────────────────────────────────────
@@ -490,10 +529,10 @@ export const PersonaBranchModule = {
                 select.appendChild(option);
             }
             select.addEventListener('change', () => {
-                const target = select.value;
-                select.value = '';
-                if (!target) return;
-                if (!this.switchTo(target)) toast('warning', '没找到这张人设卡，先在人设列表里翻到它');
+            const target = select.value;
+            select.value = '';
+            if (!target) return;
+            this.switchTo(target);
             });
             bar.appendChild(select);
         }
@@ -528,6 +567,8 @@ export const PersonaBranchModule = {
     },
 
     bindEvents() {
+        // 先拿住酒馆的 personas 模块，后面切页外分支/读当前人设都靠它。
+        void this.nativePersonas().catch(() => { /* 拿不到就退回看卡片的旧路径 */ });
         if (this._bound) return;
         this._bound = true;
 
@@ -539,7 +580,7 @@ export const PersonaBranchModule = {
             if (!value.startsWith('stmd-branch:')) return;
             const target = value.slice('stmd-branch:'.length);
             const before = this._lorebookBefore;
-            const ok = this.switchTo(target);
+            this.switchTo(target);
             // 酒馆自己的 change 处理器可能已经把 stmd-branch:xxx 写进世界的字段了，
             // 这里把原值写回去（设置里绝不能留下这个假世界书名）
             if (before) {
@@ -552,7 +593,6 @@ export const PersonaBranchModule = {
             // 下拉显示回「当前人设真正的世界书」；面板若被重建，这个引用已经失效，赋值无害
             select.value = this.descriptions()[this.currentAvatar()]?.lorebook || '';
             this.scheduleInject();
-            if (!ok) toast('warning', '没找到这张人设卡，先在人设面板里翻到它');
         };
         document.addEventListener('change', this._onChange);
 
