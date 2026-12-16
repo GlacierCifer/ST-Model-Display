@@ -468,6 +468,13 @@ export const PersonaBranchModule = {
             this.decorateList();
             requestAnimationFrame(() => this.decorateList());
             this.scheduleInject();
+            // 文件夹固定在主干位：如果切到的分支和主干不在同一页，回到主干页。
+            const root = rootOf(this.syncRecords(), avatar);
+            if (root && root !== avatar) {
+                const rootCardPresent = [...document.querySelectorAll('#user_avatar_block .avatar-container')]
+                    .some((item) => (item.dataset.stmdFolderRoot || item.getAttribute('data-avatar-id')) === root);
+                if (!rootCardPresent) void this.focusFolder(root);
+            }
             return true;
         }
         // 目标不在当前页/被搜索过滤/正被原生重绘：别报“没找到”，
@@ -482,10 +489,13 @@ export const PersonaBranchModule = {
             if (typeof mod?.setUserAvatar !== 'function') {
                 throw new Error('原生 setUserAvatar 不可用');
             }
-            await mod.setUserAvatar(avatar, { navigateToCurrent: true });
-            // 列表可能是旧的一页（刚建的分支还没进数据源）：让原生重画并翻到目标页。
+            // 分支的文件夹锚在主干位：切完后翻到主干所在页，不是分支自己的页。
+            const root = rootOf(this.syncRecords(), avatar);
+            const anchor = root && root !== avatar ? root : avatar;
+            await mod.setUserAvatar(avatar, { navigateToCurrent: false });
+            // 列表可能是旧的一页（刚建的分支还没进数据源）：让原生重画并翻到主干页。
             if (typeof mod.getUserAvatars === 'function') {
-                await mod.getUserAvatars(true, avatar);
+                await mod.getUserAvatars(true, anchor);
             }
             this.decorateList();
             requestAnimationFrame(() => this.decorateList());
@@ -495,6 +505,20 @@ export const PersonaBranchModule = {
             debug('[人设分支] 目标卡未渲染，原生切换失败:', error);
             toast('warning', '切换失败，请刷新后重试');
             return false;
+        }
+    },
+
+    async focusFolder(root) {
+        try {
+            const mod = await this.nativePersonas();
+            if (typeof mod.getUserAvatars === 'function') {
+                await mod.getUserAvatars(true, root);
+            }
+            this.decorateList();
+            requestAnimationFrame(() => this.decorateList());
+            this.scheduleInject();
+        } catch (error) {
+            debug('[人设分支] 翻到主干页失败:', error);
         }
     },
 
@@ -825,6 +849,9 @@ export const PersonaBranchModule = {
     clearStackDecoration() {
         const block = document.querySelector('#user_avatar_block');
         if (block) {
+            block.querySelectorAll('.avatar-container[data-stmd-folder-root]').forEach((card) => {
+                this.restoreFolderCard(card, card.dataset.stmdFolderRoot);
+            });
             block.querySelectorAll(`.${HIDDEN_CLASS}`)
                 .forEach((el) => el.classList.remove(HIDDEN_CLASS));
             block.querySelectorAll(`.${STACK_HOST_CLASS}`).forEach((card) => {
@@ -837,10 +864,86 @@ export const PersonaBranchModule = {
         this._stackSig = '';
     },
 
+    /** 人设卡片的头像地址（直链；缩略图会被 AvatarDeblur 之类的扩展改写）。 */
+    personaThumbnail(avatar) {
+        return `/User%20Avatars/${encodeURIComponent(avatar)}`;
+    },
+
+    /** 把一张原生人设卡的内容换成指定人设（不改列表位置）。 */
+    paintCardContent(card, avatar, current) {
+        const personas = this.personas();
+        const descs = this.descriptions();
+        const block = document.querySelector('#user_avatar_block');
+        card.setAttribute('data-avatar-id', avatar);
+        const avatarEl = card.querySelector('.avatar');
+        if (avatarEl) {
+            avatarEl.setAttribute('data-avatar-id', avatar);
+            avatarEl.setAttribute('title', avatar);
+        }
+        const name = card.querySelector('.ch_name');
+        if (name) name.textContent = personas[avatar] || '[Unnamed Persona]';
+        const info = card.querySelector('.ch_additional_info');
+        if (info) info.textContent = descs[avatar]?.title || '';
+        const desc = card.querySelector('.ch_description');
+        if (desc) desc.textContent = descs[avatar]?.description || block?.getAttribute('no_desc_text') || '';
+        card.classList.toggle('selected', avatar === current);
+    },
+
+    /** 把被当作文件夹用的主干卡恢复成主干自己的内容。 */
+    restoreFolderCard(card, root) {
+        delete card.dataset.stmdFolderRoot;
+        this.paintCardContent(card, root, this.currentAvatar());
+        card.classList.remove(STACK_HOST_CLASS, HIDDEN_CLASS);
+        card.querySelectorAll('.stmd-folder-cover').forEach((cover) => cover.remove());
+        card.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
+        card.querySelectorAll('.stmd-stack-count').forEach((badge) => badge.remove());
+    },
+
     /**
-     * 人设列表里把同一棵树收成一张卡：
-     * 当前分支/根保留，其余同树卡片隐藏；当前卡头像后面叠 1–2 张照片。
-     * 只加 class / 图层，清掉就恢复原生列表，不动酒馆的数据和点击逻辑。
+     * 主干卡固定当文件夹位：位置/排序仍由主干决定，
+     * 但卡片内容显示当前分支（当前不在树里时显示主干）。
+     */
+    paintFolderCard(card, tree, current, srcMap) {
+        this.paintCardContent(card, tree.display, current);
+        card.dataset.stmdFolderRoot = tree.root;
+        card.classList.remove(HIDDEN_CLASS);
+        card.classList.add(STACK_HOST_CLASS);
+        const avatarEl = card.querySelector('.avatar');
+        if (!avatarEl) return;
+        avatarEl.querySelectorAll('.stmd-folder-cover').forEach((cover) => cover.remove());
+        avatarEl.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
+        avatarEl.querySelectorAll('.stmd-stack-count').forEach((badge) => badge.remove());
+
+        const others = tree.members.filter((id) => id !== tree.display).slice(0, 2);
+        others.forEach((id, index) => {
+            const src = srcMap.get(id)
+                || `/User%20Avatars/${encodeURIComponent(id)}`;
+            const layer = document.createElement('span');
+            layer.className = STACK_LAYER_CLASS;
+            layer.setAttribute('aria-hidden', 'true');
+            layer.dataset.stmdStackIndex = String(index + 1);
+            layer.style.backgroundImage = `url("${String(src).replace(/"/g, '%22')}")`;
+            avatarEl.insertBefore(layer, avatarEl.firstChild);
+        });
+
+        // 原生 img 可能被懒加载/头像扩展改写；封面用我们自己的层盖在上面，最稳。
+        const cover = document.createElement('span');
+        cover.className = 'stmd-folder-cover';
+        cover.setAttribute('aria-hidden', 'true');
+        cover.style.backgroundImage = `url("${this.personaThumbnail(tree.display)}")`;
+        avatarEl.appendChild(cover);
+
+        const badge = document.createElement('span');
+        badge.className = 'stmd-stack-count';
+        badge.setAttribute('aria-hidden', 'true');
+        badge.textContent = String(tree.members.length);
+        badge.title = `同一棵树共 ${tree.members.length} 个`;
+        avatarEl.appendChild(badge);
+    },
+
+    /**
+     * 人设列表里的树：位置永远锚在主干卡，所有分支卡（不管在第几页）都隐藏；
+     * 主干卡内容显示当前分支，叠 1–2 张其它成员。只改显示，不动酒馆数据。
      */
     decorateList() {
         if (!this.settings().enabled) return;
@@ -856,99 +959,93 @@ export const PersonaBranchModule = {
         const records = this.syncRecords();
         const personas = this.personas();
         const cards = [...block.querySelectorAll('.avatar-container')];
-        const cardMap = new Map(cards.map((card) => [
-            card.getAttribute('data-avatar-id'),
-            card,
-        ]));
 
-        // 把所有人设按树分组：有分支的树都收成一张代表卡；
-        // 当前人设所在的树用当前分支当封面，其它树用根当封面。
         const byRoot = new Map();
         for (const avatar of Object.keys(personas)) {
             const root = rootOf(records, avatar);
             if (!byRoot.has(root)) byRoot.set(root, []);
             byRoot.get(root).push(avatar);
         }
-        const trees = [];
-        const treeByAvatar = new Map();
+        const allTrees = [];
         for (const [root, members] of byRoot) {
             if (members.length <= 1) continue;
-            const rep = members.includes(current) ? current : root;
-            const card = cardMap.get(rep);
-            // 代表卡不在这一页/被搜索过滤掉时不硬藏，显示原生列表。
-            if (!card || card.offsetParent === null) continue;
-            const tree = { root, members, rep, card };
-            trees.push(tree);
-            for (const id of members) treeByAvatar.set(id, tree);
+            allTrees.push({
+                root,
+                members,
+                display: members.includes(current) ? current : root,
+            });
+        }
+        const rootSet = new Set(allTrees.map((tree) => tree.root));
+        const branchIds = new Set();
+        for (const tree of allTrees) {
+            for (const id of tree.members) {
+                if (id !== tree.root) branchIds.add(id);
+            }
+        }
+        const treeByRoot = new Map(allTrees.map((tree) => [tree.root, tree]));
+
+        const folderRootByCard = new Map();
+        const folderByRoot = new Map();
+        for (const card of cards) {
+            const attrRoot = card.dataset.stmdFolderRoot || '';
+            const id = card.getAttribute('data-avatar-id') || '';
+            let root = attrRoot;
+            if (!root && rootSet.has(id)) root = id;
+            if (!root || !rootSet.has(root)) continue;
+            folderRootByCard.set(card, root);
+            if (!folderByRoot.has(root)) folderByRoot.set(root, card);
+        }
+        const trees = allTrees.map((tree) => ({
+            ...tree,
+            card: folderByRoot.get(tree.root) || null,
+        }));
+        const srcMap = new Map();
+        for (const card of cards) {
+            const id = card.getAttribute('data-avatar-id') || '';
+            if (id && !srcMap.has(id)) srcMap.set(id, this.avatarSrc(card));
         }
 
         const sig = [
             current,
-            cards.map((card) => card.getAttribute('data-avatar-id')).join(','),
-            trees.map((tree) => `${tree.rep}:${tree.members.join(',')}`).join(';'),
+            cards.map((card) => `${card.dataset.stmdFolderRoot || ''}:${card.getAttribute('data-avatar-id') || ''}`).join(','),
+            allTrees.map((tree) => `${tree.root}:${tree.display}:${tree.members.join(',')}`).join(';'),
         ].join('|');
         const hiddenOk = cards.every((card) => {
-            const id = card.getAttribute('data-avatar-id');
-            const tree = treeByAvatar.get(id);
-            return card.classList.contains(HIDDEN_CLASS) === Boolean(tree && tree.rep !== id);
+            if (folderRootByCard.has(card)) return !card.classList.contains(HIDDEN_CLASS);
+            return card.classList.contains(HIDDEN_CLASS)
+                === branchIds.has(card.getAttribute('data-avatar-id'));
         });
-        const hostOk = cards.every((card) => {
-            const id = card.getAttribute('data-avatar-id');
-            const tree = treeByAvatar.get(id);
-            return card.classList.contains(STACK_HOST_CLASS) === Boolean(tree && tree.rep === id);
-        });
-        const layersOk = trees.every((tree) => (
-            tree.card.querySelectorAll(`.${STACK_LAYER_CLASS}`).length === Math.min(2, tree.members.length - 1)
-            && tree.card.querySelector('.stmd-stack-count')?.textContent === String(tree.members.length)
+        const hostOk = cards.every((card) => (
+            card.classList.contains(STACK_HOST_CLASS) === folderRootByCard.has(card)
         ));
-        if (this._stackSig === sig && hiddenOk && hostOk && layersOk) return;
+        const folderOk = cards.every((card) => {
+            const root = folderRootByCard.get(card);
+            if (!root) return !card.dataset.stmdFolderRoot;
+            const tree = treeByRoot.get(root);
+            return card.dataset.stmdFolderRoot === root
+                && card.getAttribute('data-avatar-id') === tree.display
+                && card.querySelectorAll(`.${STACK_LAYER_CLASS}`).length === Math.min(2, tree.members.length - 1)
+                && card.querySelector('.stmd-stack-count')?.textContent === String(tree.members.length);
+        });
+        if (this._stackSig === sig && hiddenOk && hostOk && folderOk) return;
         this._stackSig = sig;
 
-        const srcMap = new Map(cards.map((card) => [
-            card.getAttribute('data-avatar-id'),
-            this.avatarSrc(card),
-        ]));
-
-        // 先清掉所有非代表卡的堆叠状态，并统一设置隐藏。
+        // 先恢复已经不属于任何树的旧文件夹卡。
         for (const card of cards) {
-            const id = card.getAttribute('data-avatar-id');
-            const tree = treeByAvatar.get(id);
-            if (!tree || tree.rep !== id) {
-                card.classList.remove(STACK_HOST_CLASS);
-                card.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
-                card.querySelectorAll('.stmd-stack-count').forEach((badge) => badge.remove());
+            if (card.dataset.stmdFolderRoot && !folderRootByCard.has(card)) {
+                this.restoreFolderCard(card, card.dataset.stmdFolderRoot);
             }
-            card.classList.toggle(HIDDEN_CLASS, Boolean(tree && tree.rep !== id));
         }
-
-        // 每棵树只画代表卡：当前树的封面是当前分支，其它树是根。
+        for (const card of cards) {
+            if (folderRootByCard.has(card)) continue;
+            card.classList.remove(STACK_HOST_CLASS);
+            card.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
+            card.querySelectorAll('.stmd-stack-count').forEach((badge) => badge.remove());
+            card.classList.toggle(HIDDEN_CLASS, branchIds.has(card.getAttribute('data-avatar-id')));
+        }
         for (const tree of trees) {
-            const card = tree.card;
-            card.classList.remove(HIDDEN_CLASS);
-            card.classList.add(STACK_HOST_CLASS);
-            const avatarEl = card.querySelector('.avatar');
-            if (!avatarEl) continue;
-            avatarEl.querySelectorAll(`.${STACK_LAYER_CLASS}`).forEach((layer) => layer.remove());
-            avatarEl.querySelectorAll('.stmd-stack-count').forEach((badge) => badge.remove());
-
-            const others = tree.members.filter((id) => id !== tree.rep).slice(0, 2);
-            others.forEach((id, index) => {
-                const src = srcMap.get(id)
-                    || `/thumbnail?type=avatar&file=${encodeURIComponent(id)}`;
-                const layer = document.createElement('span');
-                layer.className = STACK_LAYER_CLASS;
-                layer.setAttribute('aria-hidden', 'true');
-                layer.dataset.stmdStackIndex = String(index + 1);
-                layer.style.backgroundImage = `url("${String(src).replace(/"/g, '%22')}")`;
-                avatarEl.insertBefore(layer, avatarEl.firstChild);
-            });
-
-            const badge = document.createElement('span');
-            badge.className = 'stmd-stack-count';
-            badge.setAttribute('aria-hidden', 'true');
-            badge.textContent = String(tree.members.length);
-            badge.title = `同一棵树共 ${tree.members.length} 个`;
-            avatarEl.appendChild(badge);
+            if (!tree.card) continue;
+            this.paintFolderCard(tree.card, tree, current, srcMap);
         }
     },
 
