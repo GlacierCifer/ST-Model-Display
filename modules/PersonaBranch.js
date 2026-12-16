@@ -763,9 +763,11 @@ export const PersonaBranchModule = {
         bar.setAttribute(MARK, '1');
         const mainRow = document.createElement('div');
         mainRow.className = 'stmd-branch-row stmd-branch-row-main';
-        const selectRow = document.createElement('div');
-        selectRow.className = 'stmd-branch-row stmd-branch-row-selects';
-        bar.append(mainRow, selectRow);
+        const hasSwitch = others.length > 0;
+        const selectRow = hasSwitch ? document.createElement('div') : null;
+        if (selectRow) selectRow.className = 'stmd-branch-row stmd-branch-row-selects';
+        bar.appendChild(mainRow);
+        if (selectRow) bar.appendChild(selectRow);
 
         const lead = document.createElement('span');
         lead.className = 'stmd-branch-lead';
@@ -808,8 +810,9 @@ export const PersonaBranchModule = {
                 void this.removeBranch();
             }));
         }
+        let hint = null;
         if (this.group(avatar).length > 1) {
-            const hint = document.createElement('span');
+            hint = document.createElement('span');
             hint.className = 'stmd-branch-hint';
             hint.textContent = `共 ${this.group(avatar).length} 个`;
             mainRow.appendChild(hint);
@@ -831,7 +834,8 @@ export const PersonaBranchModule = {
         sortSelect.value = sortMode;
         sortSelect.addEventListener('change', () => { void this.setSortMode(sortSelect.value); });
         sortWrap.append(sortLabel, sortSelect);
-        selectRow.prepend(sortWrap);
+        if (selectRow) selectRow.prepend(sortWrap);
+        else mainRow.insertBefore(sortWrap, hint || null);
 
         if (sortMode === 'derived' && treeRoot && group.length > 1) {
             const moveWrap = document.createElement('span');
