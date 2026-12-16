@@ -512,6 +512,13 @@ export const PersonaBranchModule = {
             const root = rootOf(this.syncRecords(), avatar);
             const anchor = root && root !== avatar ? root : avatar;
             await mod.setUserAvatar(avatar, { navigateToCurrent: false });
+            // 文件夹已经在当前页：只换封面/姓名，不重画整个原生列表，避免闪一下。
+            if (this.hasRootCard(anchor)) {
+                this.decorateList();
+                requestAnimationFrame(() => this.decorateList());
+                this.scheduleInject();
+                return true;
+            }
             // 列表可能是旧的一页（刚建的分支还没进数据源）：让原生重画并翻到主干页。
             await this.showPage(anchor);
             return true;
@@ -524,6 +531,12 @@ export const PersonaBranchModule = {
 
     async focusFolder(root) {
         await this.showPage(root);
+    },
+
+    hasRootCard(root) {
+        if (!root) return false;
+        return [...document.querySelectorAll('#user_avatar_block .avatar-container')]
+            .some((card) => (card.dataset.stmdFolderRoot || card.getAttribute('data-avatar-id')) === root);
     },
 
     async nativePersonas() {
@@ -946,11 +959,6 @@ export const PersonaBranchModule = {
 
         const personas = this.personas();
         const descs = this.descriptions();
-        const cards = [...document.querySelectorAll('#user_avatar_block .avatar-container')];
-        const srcMap = new Map(cards.map((item) => [
-            item.getAttribute('data-avatar-id'),
-            this.avatarSrc(item),
-        ]));
 
         const content = document.createElement('div');
         content.className = 'stmd-branch-picker';
@@ -982,8 +990,7 @@ export const PersonaBranchModule = {
             item.dataset.avatar = id;
 
             const img = document.createElement('img');
-            img.src = srcMap.get(id)
-                || `/thumbnail?type=avatar&file=${encodeURIComponent(id)}`;
+            img.src = this.personaThumbnail(id);
             img.alt = '';
             img.loading = 'lazy';
             img.draggable = false;
