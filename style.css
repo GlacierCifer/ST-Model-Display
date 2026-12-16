@@ -3958,6 +3958,20 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 .stmd-branch-confirm { display: flex; flex-direction: column; gap: 8px; text-align: left; }
 .stmd-branch-confirm strong { font-size: 0.95em; }
 .stmd-branch-confirm p { margin: 0; font-size: 0.9em; line-height: 1.45; opacity: 0.8; }
+
+/* 人设「更多」下拉：按内容收窄，别把左边的人设操作按钮挤到第二排 */
+#persona_controls > label[for="persona-management-dropdown"] {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+}
+#persona-management-dropdown {
+    width: auto;
+    max-width: 7em;
+    min-width: 0;
+    padding: 3px 30px 3px 6px;
+    background-position: calc(100% - 11px) 50%, 0 0;
+}
 .stmd-branch-lead { display: inline-flex; align-items: center; gap: 5px; font-size: 0.85em; letter-spacing: 0.02em; opacity: 0.78; white-space: nowrap; }
 .stmd-branch-lead i { font-size: 0.95em; }
 /* 酒馆的 .menu_button 在某些容器里会撑满一行，这里强制它们按内容宽度并排 */
