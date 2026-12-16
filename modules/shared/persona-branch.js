@@ -75,6 +75,34 @@ export function withoutSubtree(records, avatar) {
 }
 
 /**
+ * 原生分页用的可见人设顺序：
+ * - 分支卡一律移除，不参与分页；
+ * - 默认排序保留原生顺序；
+ * - 衍生优先把有分支的主干按 treeOrder 提到前面，其余保持原生顺序。
+ */
+export function sortPersonaIds(ids, records, mode, treeOrder) {
+    const visible = (ids || []).filter((id) => !records?.[id]?.parent);
+    if (mode !== 'derived') return visible;
+    const roots = [];
+    for (const key of Object.keys(records || {})) {
+        const root = rootOf(records, key);
+        if (root && !roots.includes(root)) roots.push(root);
+    }
+    const rootSet = new Set(roots);
+    const orderedRoots = [];
+    for (const root of treeOrder || []) {
+        if (rootSet.has(root) && visible.includes(root) && !orderedRoots.includes(root)) {
+            orderedRoots.push(root);
+        }
+    }
+    for (const root of roots) {
+        if (visible.includes(root) && !orderedRoots.includes(root)) orderedRoots.push(root);
+    }
+    const picked = new Set(orderedRoots);
+    return [...orderedRoots, ...visible.filter((id) => !picked.has(id) && !rootSet.has(id))];
+}
+
+/**
  * 同一棵树里的所有人设（根排最前，其余按分支序号，再按名字排）。
  * @param {Record<string, {parent:string,index:number,root:string}>} records
  * @param {string[]} avatars 全部头像文件名

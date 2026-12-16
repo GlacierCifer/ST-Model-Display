@@ -24,6 +24,7 @@ import {
     nextTreeIndex,
     descendantsOf,
     withoutSubtree,
+    sortPersonaIds,
     siblingsOf,
     depthOf,
     withBranch,
@@ -77,9 +78,13 @@ export const PersonaBranchModule = {
     _branchPopup: null,
     _nativePersonas: null,
     _suppressStackClick: false,
+    _sortedIds: null,
+    _perPage: 0,
+    _paginationOriginal: null,
+    _paginationWrapped: null,
 
     defaultSettings() {
-        return { enabled: true, avatars: {} };
+        return { enabled: true, avatars: {}, sortMode: 'native', treeOrder: [] };
     },
 
     settings() {
@@ -87,6 +92,8 @@ export const PersonaBranchModule = {
         const s = extension_settings[SETTINGS_KEY];
         if (typeof s.avatars !== 'object' || !s.avatars) s.avatars = {};
         if (s.enabled === undefined) s.enabled = true;
+        if (s.sortMode !== 'derived') s.sortMode = 'native';
+        if (!Array.isArray(s.treeOrder)) s.treeOrder = [];
         return s;
     },
 
@@ -227,6 +234,7 @@ export const PersonaBranchModule = {
             pu.persona_descriptions[newAvatar] = { ...desc, title: BRANCH_TITLE(index) };
             s.avatars = withBranch(s.avatars, newAvatar, avatar, index);
             this.save();
+            this.ensureTreeOrder();
 
             // 让酒馆的人设列表自己刷新（不同版本监听的事件名不完全一样，两个都发一次，发错了也没副作用）
             try {
@@ -238,6 +246,7 @@ export const PersonaBranchModule = {
 
             toast('success', `已建立分支：${branchLabel(parent, BRANCH_TITLE(index))}`);
             this.scheduleInject();
+            await this.refreshVisiblePage();
             return newAvatar;
         } catch (error) {
             debug('[人设分支] 建立分支失败:', error);
@@ -382,10 +391,12 @@ export const PersonaBranchModule = {
                 desc.title = BRANCH_TITLE(index);
             }
             this.save();
+            this.ensureTreeOrder();
 
             const title = this.descriptions()[avatar]?.title || '';
             toast('success', `已成为「${this.personas()[parent] || parent}」的分支${title ? `：${title}` : ''}`);
             this.scheduleInject();
+            await this.refreshVisiblePage();
             return parent;
         } catch (error) {
             debug('[人设分支] 成为分支失败:', error);
@@ -436,9 +447,11 @@ export const PersonaBranchModule = {
             const s = this.settings();
             s.avatars = withoutSubtree(records, avatar);
             this.save();
+            this.ensureTreeOrder();
             this._stackSig = '';
             this.scheduleInject();
             this.decorateList();
+            await this.refreshVisiblePage();
             if (record) {
                 toast('success', children.length
                     ? `已移除分支：${label}，其下 ${children.length} 个角色已解组`
@@ -494,12 +507,7 @@ export const PersonaBranchModule = {
             const anchor = root && root !== avatar ? root : avatar;
             await mod.setUserAvatar(avatar, { navigateToCurrent: false });
             // 列表可能是旧的一页（刚建的分支还没进数据源）：让原生重画并翻到主干页。
-            if (typeof mod.getUserAvatars === 'function') {
-                await mod.getUserAvatars(true, anchor);
-            }
-            this.decorateList();
-            requestAnimationFrame(() => this.decorateList());
-            this.scheduleInject();
+            await this.showPage(anchor);
             return true;
         } catch (error) {
             debug('[人设分支] 目标卡未渲染，原生切换失败:', error);
@@ -509,17 +517,7 @@ export const PersonaBranchModule = {
     },
 
     async focusFolder(root) {
-        try {
-            const mod = await this.nativePersonas();
-            if (typeof mod.getUserAvatars === 'function') {
-                await mod.getUserAvatars(true, root);
-            }
-            this.decorateList();
-            requestAnimationFrame(() => this.decorateList());
-            this.scheduleInject();
-        } catch (error) {
-            debug('[人设分支] 翻到主干页失败:', error);
-        }
+        await this.showPage(root);
     },
 
     async nativePersonas() {
@@ -530,6 +528,143 @@ export const PersonaBranchModule = {
         const url = loaded || new URL('scripts/personas.js', document.baseURI).href;
         this._nativePersonas = await import(url);
         return this._nativePersonas;
+    },
+
+    /** 分支树的顺序：新树按第一次出现追加；旧数据按分支记录顺序迁移。 */
+    ensureTreeOrder() {
+        const s = this.settings();
+        const records = s.avatars || {};
+        const roots = [];
+        for (const key of Object.keys(records)) {
+            const root = rootOf(records, key);
+            if (root && !roots.includes(root)) roots.push(root);
+        }
+        const current = Array.isArray(s.treeOrder) ? s.treeOrder : [];
+        const next = current.filter((root) => roots.includes(root));
+        for (const root of roots) {
+            if (!next.includes(root)) next.push(root);
+        }
+        const changed = next.length !== current.length
+            || next.some((root, index) => root !== current[index]);
+        if (changed) {
+            s.treeOrder = next;
+            this.save();
+        }
+        return next;
+    },
+
+    /** 交给原生分页的数据：过滤掉分支卡；衍生优先时把有分支的主干按自定义顺序提到前面。 */
+    sortPersonaIds(ids) {
+        const records = this.syncRecords();
+        return sortPersonaIds(ids, records, this.settings().sortMode, this.ensureTreeOrder());
+    },
+
+    /** 接管原生分页插件的 dataSource：分支不参与分页，骨干顺序由我们决定。 */
+    installSortHook() {
+        const $ = window.jQuery;
+        if (!$?.fn?.pagination) return;
+        if (this._paginationOriginal) return;
+        const original = $.fn.pagination;
+        if (!original) return;
+        const mod = this;
+        const wrapped = function (options, ...args) {
+            if (this?.length && this[0]?.id === 'persona_pagination_container'
+                && options && typeof options === 'object'
+                && Array.isArray(options.dataSource)) {
+                try {
+                    if (mod.settings().enabled) {
+                        const sorted = mod.sortPersonaIds(options.dataSource);
+                        mod._sortedIds = sorted;
+                        mod._perPage = Number(options.pageSize) || 5;
+                        options = { ...options, dataSource: sorted };
+                    }
+                } catch (error) {
+                    debug('[人设分支] 列表排序失败:', error);
+                }
+            }
+            return original.call(this, options, ...args);
+        };
+        Object.assign(wrapped, original);
+        $.fn.pagination = wrapped;
+        this._paginationOriginal = original;
+        this._paginationWrapped = wrapped;
+    },
+
+    /** 调原生列表重画；可见分支已过滤，再按我们的顺序翻到指定人设所在页。 */
+    async showPage(avatar) {
+        try {
+            const mod = await this.nativePersonas();
+            if (typeof mod?.getUserAvatars !== 'function') return false;
+            await mod.getUserAvatars(true);
+            const ids = this._sortedIds;
+            if (Array.isArray(ids) && avatar) {
+                const index = ids.indexOf(avatar);
+                if (index >= 0) {
+                    const perPage = Number(document.querySelector('.J-paginationjs-size-select')?.value)
+                        || Number(this._perPage) || 5;
+                    const page = Math.floor(index / perPage) + 1;
+                    window.jQuery?.('#persona_pagination_container').pagination('go', page);
+                }
+            }
+            this.decorateList();
+            requestAnimationFrame(() => this.decorateList());
+            this.scheduleInject();
+            return true;
+        } catch (error) {
+            debug('[人设分支] 刷新列表失败:', error);
+            return false;
+        }
+    },
+
+    /** 改完分支关系或排序后，刷新列表并停在当前树的主干位置。 */
+    async refreshVisiblePage(preferred) {
+        const current = this.currentAvatar();
+        const records = this.syncRecords();
+        const root = rootOf(records, current);
+        const anchor = preferred || (root && root !== current ? root : current);
+        await this.showPage(anchor);
+    },
+
+    async setSortMode(mode) {
+        if (mode !== 'native' && mode !== 'derived') return;
+        const s = this.settings();
+        if (s.sortMode === mode) return;
+        s.sortMode = mode;
+        this.save();
+        await this.refreshVisiblePage();
+    },
+
+    /** 在「衍生优先」里把当前分支树移到第 X 位（只在有分支的树之间）。 */
+    async moveTreeTo(root, rawPosition) {
+        const order = this.ensureTreeOrder();
+        if (!root || !order.includes(root)) return;
+        const parsed = Math.round(Number(rawPosition));
+        if (!Number.isFinite(parsed)) {
+            toast('warning', '请输入位置数字');
+            return;
+        }
+        const position = Math.max(1, Math.min(order.length, parsed));
+        const next = order.filter((id) => id !== root);
+        next.splice(position - 1, 0, root);
+        if (next.join('|') === order.join('|')) {
+            toast('info', `已经在第 ${position} 位`);
+            return;
+        }
+        this.settings().treeOrder = next;
+        this.save();
+        toast('success', `已移动到第 ${position} 位`);
+        await this.showPage(root);
+    },
+
+    async refreshNativeList() {
+        try {
+            const mod = await this.nativePersonas();
+            if (typeof mod?.getUserAvatars === 'function') {
+                await mod.getUserAvatars(true, '');
+            }
+        } catch (error) {
+            debug('[人设分支] 刷新原生列表失败:', error);
+        }
     },
 
     // ── 界面注入 ────────────────────────────────────────────
@@ -555,6 +690,10 @@ export const PersonaBranchModule = {
         const record = avatar ? records[avatar] : null;
         const children = avatar ? descendantsOf(records, avatar) : [];
         const canRemove = Boolean(avatar && (record || children.length > 0));
+        const sortMode = this.settings().sortMode;
+        const treeRoot = avatar ? rootOf(records, avatar) : '';
+        const treeOrder = treeRoot ? this.ensureTreeOrder() : [];
+        const rank = treeRoot ? treeOrder.indexOf(treeRoot) + 1 : 0;
         const optionText = (item) => {
             const depth = Math.min(depthOf(records, item), 4);
             const indent = depth > 0 ? `${'\u00A0\u00A0'.repeat(depth)}↳ ` : '';
@@ -569,6 +708,10 @@ export const PersonaBranchModule = {
             group.length,
             canRemove ? '1' : '0',
             children.length,
+            sortMode,
+            treeRoot,
+            rank,
+            treeOrder.join(','),
         ].join('|');
         const barExists = Boolean(block.querySelector(`.stmd-branch-bar[${MARK}]`));
         if (block.getAttribute('data-stmd-sig') === sig && barExists) return;
@@ -646,6 +789,46 @@ export const PersonaBranchModule = {
             bar.appendChild(hint);
         }
 
+        const sortWrap = document.createElement('label');
+        sortWrap.className = 'stmd-sort-wrap';
+        sortWrap.title = '默认排序跟随酒馆自己的人设排序；衍生优先把有分支的主干排在最前';
+        const sortLabel = document.createElement('span');
+        sortLabel.textContent = '排序';
+        const sortSelect = document.createElement('select');
+        sortSelect.className = 'text_pole stmd-sort-select';
+        for (const [value, label] of [['native', '默认排序'], ['derived', '衍生优先']]) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            sortSelect.appendChild(option);
+        }
+        sortSelect.value = sortMode;
+        sortSelect.addEventListener('change', () => { void this.setSortMode(sortSelect.value); });
+        sortWrap.append(sortLabel, sortSelect);
+        bar.appendChild(sortWrap);
+
+        if (sortMode === 'derived' && treeRoot && group.length > 1) {
+            const moveWrap = document.createElement('span');
+            moveWrap.className = 'stmd-move-wrap';
+            moveWrap.title = '分支树在「衍生优先」里的位置，1 最靠前';
+            const before = document.createElement('span');
+            before.textContent = `当前第 ${Math.max(1, rank)} 位，移动到第`;
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = '1';
+            input.max = String(Math.max(1, treeOrder.length));
+            input.value = String(Math.max(1, rank));
+            input.className = 'text_pole stmd-move-input';
+            const after = document.createElement('span');
+            after.textContent = '位';
+            const moveBtn = makeButton('移动', 'fa-arrows-up-down', (event) => {
+                event.preventDefault();
+                void this.moveTreeTo(treeRoot, input.value);
+            });
+            moveWrap.append(before, input, after, moveBtn);
+            bar.appendChild(moveWrap);
+        }
+
         // 放在「当前人设」名字/图标那一行的下面（不是整个当前人设块的下面），
         // 进面板第一屏就能看见；手机上也一样，不用滚过描述和链接。
         const anchor = block.querySelector('#persona_controls')
@@ -669,6 +852,7 @@ export const PersonaBranchModule = {
         void this.nativePersonas().catch(() => { /* 拿不到就退回看卡片的旧路径 */ });
         if (this._bound) return;
         this._bound = true;
+        this.installSortHook();
 
         // 下拉被选中：切分支，然后把下拉复原成「当前人设的世界书」
         this._onChange = (event) => {
@@ -1078,6 +1262,13 @@ export const PersonaBranchModule = {
         this._lorebookBefore = null;
         try { void this._branchPopup?.complete?.(POPUP_RESULT.NEGATIVE); } catch { /* ignore */ }
         this.clearStackDecoration();
+        if (this._paginationWrapped && window.jQuery?.fn?.pagination === this._paginationWrapped) {
+            window.jQuery.fn.pagination = this._paginationOriginal;
+        }
+        this._paginationOriginal = null;
+        this._paginationWrapped = null;
+        this._sortedIds = null;
+        this._perPage = 0;
     },
 
     /** 设置面板的总开关。关掉后控件消失，但分支关系仍留在设置里。 */
@@ -1086,7 +1277,10 @@ export const PersonaBranchModule = {
         this.settings().enabled = on;
         this.save();
         if (on) this.init();
-        else this.cleanup();
+        else {
+            this.cleanup();
+            void this.refreshNativeList();
+        }
     },
 
     init() {
@@ -1097,6 +1291,11 @@ export const PersonaBranchModule = {
         this.syncRecords();
         this.bindEvents();
         this.scheduleInject();
+        this.ensureTreeOrder();
+        if (this.settings().sortMode === 'derived'
+            || Object.keys(this.settings().avatars || {}).length > 0) {
+            void this.refreshVisiblePage();
+        }
         debug('[人设分支] 初始化完成');
     },
 };

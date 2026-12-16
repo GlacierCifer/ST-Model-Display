@@ -3950,6 +3950,9 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
 
 /* ── 人设分支（小美化集 / stmd_persona_branch） ── */
 .stmd-branch-bar { display: flex; gap: 6px; align-items: center; margin: 8px 0 10px; flex-wrap: wrap; }
+.stmd-sort-wrap, .stmd-move-wrap { display: inline-flex; align-items: center; gap: 4px; font-size: 0.84em; opacity: 0.9; white-space: nowrap; }
+#PersonaManagement .stmd-branch-bar .stmd-sort-select { flex: 0 0 auto; width: auto; min-width: 0; padding: 2px 6px; height: auto; font-size: 1em; }
+#PersonaManagement .stmd-branch-bar .stmd-move-input { flex: 0 0 3.6em; width: 3.6em; min-width: 0; padding: 2px 4px; height: auto; text-align: center; font-size: 1em; }
 
 .stmd-branch-confirm { display: flex; flex-direction: column; gap: 8px; text-align: left; }
 .stmd-branch-confirm strong { font-size: 0.95em; }

@@ -10,7 +10,7 @@ import {
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from '../modules/shared/day-night.js';
-import { rootOf, nextIndex, nextTreeIndex, descendantsOf, withoutSubtree, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
+import { rootOf, nextIndex, nextTreeIndex, descendantsOf, withoutSubtree, sortPersonaIds, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen } from '../modules/ResumeGen.js';
@@ -455,6 +455,17 @@ test('人设分支：下拉文字', () => {
     assert.equal(branchLabel('晏酩酊', ''), '晏酩酊');
     assert.equal(branchLabel('', '备注'), '备注');
     assert.equal(branchLabel('', ''), '(未命名)');
+});
+
+test('人设分支：分支不进分页列表；衍生优先把主干排前', () => {
+    const records = {
+        b: { parent: 'a', index: 1, root: 'a' },
+        d: { parent: 'c', index: 1, root: 'c' },
+    };
+    const ids = ['z', 'a', 'b', 'c', 'd', 'x'];
+    assert.deepEqual(sortPersonaIds(ids, records, 'native', []), ['z', 'a', 'c', 'x']);
+    assert.deepEqual(sortPersonaIds(ids, records, 'derived', ['c', 'a']), ['c', 'a', 'z', 'x']);
+    assert.deepEqual(sortPersonaIds(ids, records, 'derived', []), ['a', 'c', 'z', 'x']);
 });
 
 test('昼夜模式：只有「跟随 + 至少配了一个动作」才装设备监听', () => {
