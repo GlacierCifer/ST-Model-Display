@@ -14,6 +14,10 @@ import { rootOf, nextIndex, nextTreeIndex, descendantsOf, withoutSubtree, sortPe
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen, installFetchWrapper, unmountFetchWrapper } from '../modules/ResumeGen.js';
+import {
+    pendingForChat, noteGenerationStarted, noteGenerationEnded, genRuntime,
+    writePending, readPending, consumePending,
+} from '../modules/GenState.js';
 import { reuseFetch } from '../modules/SettingsCache.js';
 import { AvatarOptimize } from '../modules/AvatarOptimize.js';
 import { SettingsPersist } from '../modules/SettingsPersist.js';
@@ -1000,6 +1004,42 @@ test('后台生成恢复：上游 502 不重发；代理自己的错误（带 x-
     });
 });
 
+test('后台生成恢复：群聊也带 x-tt-chat（generation/latest 索引不再缺群聊）', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const calls = [];
+    const ctx = {
+        chatId: '群聊 - 2026-12-17.jsonl', groupId: 'group-1', chat: [],
+        getRequestHeaders: () => ({}), saveChat: async () => {},
+    };
+    const original = async (url, init) => {
+        calls.push({ url: String(url), init });
+        return new Response('data: {"choices":[{"delta":{"content":"群聊回复"}}]}\n\n', {
+            status: 200, headers: { 'content-type': 'text/event-stream' },
+        });
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: original },
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            const sent = calls.find((call) => call.url.includes('/gen-proxy'));
+            assert.ok(sent);
+            assert.equal(sent.init.headers['x-tt-chat'], encodeURIComponent(ctx.chatId));
+            await response.text();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        } finally {
+            unmountFetchWrapper();
+        }
+    });
+});
+
 test('后台生成恢复：占位消息 "..." 回来也能补上，swipes 同步更新', async () => {
     const storage = fakeStorage({
         'stmd.backend.v2': readyBackendState(),
@@ -1042,6 +1082,57 @@ test('后台生成恢复：占位消息 "..." 回来也能补上，swipes 同步
         assert.equal(chat[0].mes, '后台补全的一段正文', '占位 "..." 也应自动补上');
         assert.equal(chat[0].swipes[0], '后台补全的一段正文', 'swipes 要一起更新，不能还留着 "..."');
         assert.equal(saved, 1, '补全后要保存聊天');
+    });
+});
+
+console.log('GenState.js');
+
+test('GenState：pendingForChat 只接受当前聊天、且不早于最后一条 user 消息', () => {
+    const now = Date.now();
+    const pending = { id: 'p1', chatId: 'c1', startedAt: now };
+    const olderUser = [{ is_user: true, mes: '旧问题', send_date: new Date(now - 1000).toISOString() }];
+    assert.equal(pendingForChat(pending, 'c1', olderUser)?.id, 'p1');
+    assert.equal(pendingForChat(pending, 'c2', olderUser), null, '别的聊天不能用');
+    assert.equal(pendingForChat({ id: 'p2', startedAt: now }, 'c1', olderUser), null, '旧格式没有 chatId 不能用');
+    const newerUser = [{ is_user: true, mes: '新问题', send_date: new Date(now + 1000).toISOString() }];
+    assert.equal(pendingForChat(pending, 'c1', newerUser), null, '早于新 user 消息的旧 pending 不能用');
+    const placeholder = [{ is_user: false, mes: '...' }];
+    assert.equal(pendingForChat(pending, 'c1', placeholder)?.id, 'p1', '最后一条是 assistant 占位不受时间限制');
+});
+
+test('GenState：normal 生成开始清旧 pending 并重置计数；quiet 只改类型、不碰 pending', async () => {
+    const storage = fakeStorage();
+    await withGlobals({ localStorage: storage }, () => {
+        writePending({ id: 'old', chatId: 'c1', startedAt: 1 });
+        genRuntime.stuck = 2;
+        genRuntime.retry = 5;
+        noteGenerationStarted('normal', false);
+        assert.equal(readPending(), null, '新生成开始要作废旧 pending');
+        assert.equal(genRuntime.stuck, 0);
+        assert.equal(genRuntime.retry, 0);
+        assert.equal(genRuntime.generationType, 'normal');
+
+        writePending({ id: 'keep', chatId: 'c1', startedAt: 1 });
+        genRuntime.stuck = 2;
+        genRuntime.retry = 5;
+        noteGenerationStarted('quiet', false);
+        assert.equal(genRuntime.generationType, 'quiet');
+        assert.equal(readPending()?.id, 'keep', 'quiet 不能清主生成的 pending');
+        assert.equal(genRuntime.stuck, 2, 'quiet 也不能重置看门狗计数');
+        assert.equal(genRuntime.retry, 5);
+
+        noteGenerationEnded();
+        assert.equal(genRuntime.generationType, '', 'GENERATION_ENDED 要清类型，quiet 不能残留');
+    });
+});
+
+test('GenState：consumePending 只清 id 对得上的那条', async () => {
+    await withGlobals({ localStorage: fakeStorage() }, () => {
+        writePending({ id: 'a', chatId: 'c1', startedAt: 1 });
+        consumePending('b');
+        assert.equal(readPending()?.id, 'a', '慢半拍的旧收尾不能清掉新的 pending');
+        consumePending('a');
+        assert.equal(readPending(), null);
     });
 });
 

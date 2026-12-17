@@ -1,3 +1,23 @@
+## 1.17.219 — 2026-12-17
+
+### 工程（后台生成恢复：状态集中到 GenState，行为不变 + 生成结束清 quiet 标记）
+
+- 新增 `modules/GenState.js`：pending / recovered 的 localStorage 读写、`consumePending` 的 id 校验、
+  「这条 pending 还算不算当前这一轮」的 `pendingForChat`、以及原来散在 ResumeGen 上的
+  `_stuck / _retry / _recovering / _watchBusy / currentGenerationType` 统一收进 `genRuntime`。
+- `recover()` 和 5 秒 watchdog 现在用同一份 `pendingForChat`，不再各写一份 chatId / 时间判断。
+- 监听 `GENERATION_ENDED` 清 `generationType`：以前 quiet 的标记会留到下一次 `GENERATION_STARTED`，
+  中间若有不发 STARTED 的 `generateRaw` 请求，会被误当 quiet 而绕过捕获。
+- 新增 3 条 GenState 单测（136 项通过）。
+
+## 1.17.218 — 2026-12-17
+
+### 修复（后台生成恢复：群聊的 latest 索引缺失）
+
+- 以前 `x-tt-chat` 只在非群聊时发；群聊的 chatId 是群聊文件名，没这个头服务端就不会
+  登记 `generation/latest` 索引（pending 丢了就找不回捕获）。现在群聊也带。
+- 新增 1 条回归断言（132 → 133 项）。
+
 ## 1.17.217 — 2026-12-17
 
 ### 修复（后台生成恢复：剩下的几个会吞内容 / 误判的坑）
