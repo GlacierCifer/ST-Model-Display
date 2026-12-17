@@ -151,7 +151,7 @@ export const BETA_FEATURES = [
         capability: 'avatar',
         page: 'memory',
         title: '角色卡头像优化',
-        note: '把角色卡里的展示图剥离成派生小图，页面只加载派生图。需要服务器上的 tavern-avatar 插件（它会自己往页面注入显示逻辑，这里只管状态与重建）。',
+        note: '把角色卡里的展示图剥离成派生小图，页面只加载派生图。自后端 0.8.70 起已内置在 tavern-tools 主插件（不再需要独立的 tavern-avatar 插件）；它会自己往页面注入显示逻辑，这里负责状态、检查与重建。',
         probePath: '/api/plugins/tavern-tools/status',
         interpret: (body) => {
             const info = body?.capabilities?.avatar;
@@ -165,6 +165,16 @@ export const BETA_FEATURES = [
             };
         },
         formatResult: (body) => {
+            if (typeof body?.synced === 'boolean') {
+                const tail = body.output ? `：${String(body.output).split('\n').slice(-2).join('；')}` : '';
+                return body.synced
+                    ? '检查通过：头像派生图已同步。'
+                    : `检查发现派生图没有同步，点「重建派生图」生成一次${tail}`;
+            }
+            if (body && typeof body.ok === 'boolean' && typeof body.output === 'string') {
+                const tail = body.output ? `：${String(body.output).split('\n').slice(-2).join('；')}` : '';
+                return body.ok ? `头像重建完成，正在刷新状态${tail}` : `头像重建失败${tail}`;
+            }
             const info = body?.capabilities?.avatar;
             if (!info) return '';
             const total = (info.displayMB || 0) + (info.bigMB || 0);
@@ -182,8 +192,8 @@ export const BETA_FEATURES = [
         },
         actions: [
             { label: '刷新状态', path: '/api/plugins/tavern-tools/status', method: 'GET', refresh: true },
-            { label: '检查', path: '/api/plugins/tavern-avatar/check', method: 'GET', refresh: true },
-            { label: '重建派生图', path: '/api/plugins/tavern-avatar/rebuild', method: 'POST', body: {}, refresh: true },
+            { label: '检查', path: '/api/plugins/tavern-tools/avatar/check', method: 'GET', refresh: true },
+            { label: '重建派生图', path: '/api/plugins/tavern-tools/avatar/rebuild', method: 'POST', body: {}, refresh: true },
         ],
     },
     {
@@ -700,7 +710,5 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdLongChat?.setEnabled(enabled),
     },
 ];
-
-
 
 

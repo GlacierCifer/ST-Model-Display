@@ -155,8 +155,8 @@ export const BetaModule = {
                                 （重复接管设置或生成请求），建议只启用一套；TT酒馆等独立应用暂未做兼容。
                             </div>
                             <div class="stmd-beta-warn" id="stmd_backend_uninstall_box" style="display: none;">
-                                <b>后端已安装</b>：不用了可以一键卸载。先只读预检并列出将保留的文件，确认后才还原物化补丁、停辅助服务、摘掉头像插件改动，
-                                删除 tavern-tools / tavern-avatar 和后端程序。<b>默认保留备份和归档</b>，彻底删除会再次询问。
+                                <b>后端已安装</b>：不用了可以一键卸载。先只读预检并列出将保留的文件，确认后才还原物化补丁、停辅助服务、摘掉头像优化注入，
+                                删除主插件和后端程序（旧独立 tavern-avatar 插件升级时已由安装器备份迁移）。<b>默认保留备份和归档</b>，彻底删除会再次询问。
                                 <b>前端小美化集、角色卡和聊天数据不会动。</b>
                                 <div class="stmd-beta-actions">
                                     <button type="button" id="stmd_backend_uninstall">一键卸载后端</button>
@@ -1293,7 +1293,8 @@ ${rows}
         if (http.state !== 'ok') {
             // 5xx 且后端说明了原因（比如脚本跑不起来）：当成「不可用」，把原因显示出来。
             if (result.body && result.body.reason) {
-                this.setState(feature, { state: 'unavailable', detail: String(result.body.reason) });
+                const tail = result.body.output ? `：${String(result.body.output).slice(-500)}` : '';
+                this.setState(feature, { state: 'unavailable', detail: `${String(result.body.hint || result.body.reason)}${tail}` });
                 return;
             }
             this.setState(feature, http);

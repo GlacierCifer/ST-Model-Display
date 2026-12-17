@@ -1793,6 +1793,21 @@ test('面板卸载：先只读预检并显示保留文件；默认保留备份�
     }
 });
 
+test('头像优化已并入主插件：动作走新路径，检查未同步/重建失败都给具体提示', () => {
+    const avatar = BETA_FEATURES.find((feature) => feature.id === 'avatar');
+    assert.ok(avatar);
+    const paths = avatar.actions.map((action) => action.path);
+    assert.ok(paths.includes('/api/plugins/tavern-tools/avatar/check'));
+    assert.ok(paths.includes('/api/plugins/tavern-tools/avatar/rebuild'));
+    assert.ok(!paths.some((item) => item.includes('/api/plugins/tavern-avatar/')));
+    const synced = avatar.formatResult({ ok: true, synced: false, output: 'OUT OF SYNC: 3 card(s)' });
+    assert.match(synced, /检查/);
+    assert.match(synced, /重建派生图/);
+    assert.match(avatar.formatResult({ ok: false, output: 'missing PIL' }), /重建失败.*missing PIL/);
+    assert.match(avatar.formatResult({ ok: true, output: 'done' }), /重建完成/);
+    assert.match(avatar.note, /0\.8\.70/);
+});
+
 for (const item of queue) {
     try {
         await item.fn();

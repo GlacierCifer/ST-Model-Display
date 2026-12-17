@@ -40,7 +40,7 @@
 | 条目 | 依赖 |
 |---|---|
 | 角色卡去重 | 酒馆旁边的 `/tt-maintenance/`（自建维护 API） |
-| 角色卡头像优化 | `tavern-avatar` 服务端插件 |
+| 角色卡头像优化 | `tavern-tools` 主插件内置头像模块（后端 0.8.70 起合并） |
 | 背景图自动压缩 | `tavern-tools` 服务端插件 |
 | 聊天备份清理 | `tavern-tools` 服务端插件 |
 
@@ -166,7 +166,7 @@ git clone --depth 1 https://gh.catmak.name/github.com/GlacierCifer/ST-Model-Disp
 - 需要酒馆 1.12+（1.19.x 为当前测试版本）。打码的渲染前替换依赖 `messageFormatter` 钩子，老版本会自动退回 DOM 扫描（功能一致，成本略高）。
 - 与「酒馆助手（JS-Slash-Runner）」的渲染器共用时会提示接管；两边同时开会对同一条消息重复包装。
 - 渲染器只处理「完整文档型」前端卡（含 `<body>` 或成对的 `<html>…</html>`），教程里出现 `<html>` 字样的代码块不会被当成卡执行。
-- 头像优化不随本扩展发布：它需要自建的 `tavern-avatar` 服务端插件（把派生的展示图/大图生成到 `/avatar-display/`），前端显示脚本由后端自己注入。装了本扩展但没有该后端的酒馆不会发任何 `/avatar-display/` 请求。
+- 头像优化不随本扩展发布：它由自建后端 `tavern-tools` 主插件内置的头像模块把展示图/大图生成到 `/avatar-display/`，前端显示脚本由该后端自己注入。0.8.70 起不再需要独立的 `tavern-avatar` 插件；旧独立安装升级时会由安装器备份迁移。装了本扩展但没有该后端的酒馆不会发任何 `/avatar-display/` 请求。
 
 ## 目录结构
 
