@@ -156,6 +156,10 @@ export const BETA_FEATURES = [
         interpret: (body) => {
             const info = body?.capabilities?.avatar;
             if (!info) return { state: 'bad' };
+            const backendVersion = Backend.version();
+            if (backendVersion && !Backend.available('0.8.70')) {
+                return { state: 'old', detail: `后端版本 ${backendVersion}，低于 0.8.70：头像优化已并入 tavern-tools 主插件，请先把后端更新到 0.8.70 或更新（更新按钮或一键脚本）` };
+            }
             if (!info.available) return { state: 'missing' };
             if (!info.linked) return { state: 'bad', detail: '符号链接没建好，页面取不到派生图' };
             if (!info.displayCount) return { state: 'ready', detail: `${info.cardCount} 张卡，但还没有派生图，点「重建」生成一次` };
@@ -319,7 +323,7 @@ export const BETA_FEATURES = [
         capability: 'selfUpdate',
         page: 'pinned',
         title: '更新后端与前端',
-        note: '把 stmd-server 和 git 安装的小美化集前端快进到最新提交，再跑最新安装/更新脚本（不动酒馆配置、聊天和备份）。完成后自动重启酒馆，并对账已启用的源码补丁；有冲突会逐文件询问 1 是 / 2 否 / 3 跳过并继续。',
+        note: '把 stmd-server 和 git 安装的小美化集前端快进到最新提交，再跑最新安装/更新脚本（不动酒馆配置、聊天和备份）。0.8.70 起安装器会自动备份并迁移旧独立头像插件。完成后自动重启酒馆，并对账已启用的源码补丁；有冲突会逐文件询问 1 是 / 2 否 / 3 跳过并继续。',
         probePath: '/api/plugins/tavern-tools/update/check',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
@@ -710,5 +714,3 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdLongChat?.setEnabled(enabled),
     },
 ];
-
-
