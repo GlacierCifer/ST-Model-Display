@@ -4,7 +4,7 @@
 
 ![设置面板总览](docs/screenshots/panel-overview.png)
 
-> 当前版本 **1.17.213** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
+> 当前版本 **1.17.223** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
 
 ## 功能一览
 
@@ -16,7 +16,7 @@
 | **滚动条美化** | 系统淡出 / 自绘两种模式。自绘支持色条、文字/符号、图片、SVG 四种材质，可调宽度/圆角/最短长度/空心/位置，白名单选择生效界面 | 关 |
 | **全局字体替换** | 导入字体文件或字体规则，全局应用（含可选跨设备同步） | 关 |
 | **壁纸取色** | 从当前壁纸计算主色/重点色，输出 CSS 变量供主题与滚动条使用 | 关 |
-| **昼夜模式** | 跟随设备 / 固定日间 / 固定夜间；切昼夜时按预设自动换壁纸、自动换主题 | 关 |
+| **昼夜模式** | 跟随设备 / 固定日间 / 固定夜间；切昼夜时按预设自动换壁纸、自动换主题；可给露出的 html 补页面底色（页面主色 / 自定义颜色） | 关 |
 | **人设分支** | 在原生人设面板里建立 / 成为 / 移除 / 切换「同位异构体」，不另开管理面板 | 开 |
 | **打码模式** | 按规则给名字、头像、正文打码；三种样式：替换 `***`、黑框 `█`、模糊 | 关 |
 | **主页按角色分组** | 把「最近聊天」按角色折叠成文件夹，置顶与删除照旧可用 | 关 |
@@ -65,6 +65,7 @@
 
 - **昼夜壁纸**：日间、夜间各选一张酒馆壁纸，切模式时换；
 - **按昼夜换主题**：日间、夜间各选一个酒馆主题，切模式时换（会连主题的 `custom_css` 一起换，这是酒馆的机制）。
+- **页面底色**：给 `html` 补一层底色（`background-color: var(--stmd-page-bg)`），解决有些插件把页面元素下推/撑高后露出浏览器默认纯黑/纯白的问题。可选「使用页面主色」（壁纸取色的主色 → 重点色 → 酒馆主题 tint 兜底）或「自定义颜色」；换壁纸后主色会跟着更新。需要昼夜模式总开关开着（壁纸/主题动作可以不选）；关掉即移除 style、恢复透明。
 
 「跟随设备」读的是设备的 `prefers-color-scheme`：设备日夜变化时再按预设切一次，回到前台时补比一次；**两个动作都没配时不装任何监听**。
 
@@ -171,54 +172,23 @@ git clone --depth 1 https://gh.catmak.name/github.com/GlacierCifer/ST-Model-Disp
 ## 目录结构
 
 ```
-manifest.json          # 扩展清单（版本、加载入口、更新说明）
-bundle.js              # 酒馆实际加载的入口：由 script.js + modules/ 打包而成（生成物，勿手改）
-build.mjs              # 打包脚本（esbuild），见「构建」
-script.js              # 源码入口：设置面板 + 各模块装配
-style.css              # 面板与卡片的样式
-modules/
-  ModelDisplay.js      # 模型名称
-  Placeholder.js       # 输入框文案（含标语注入）
-  DetailsFold.js       # 折叠框收起
-  Scrollbar.js         # 自绘滚动条
-  GlobalFont.js        # 全局字体
-  ThemeColor.js        # 壁纸取色
-  DayNight.js          # 昼夜模式（切壁纸 / 切主题）
-  PersonaBranch.js     # 人设分支（原生人设面板里的建立 / 成为 / 切换）
-  PrivacyMask.js       # 打码
-  RecentFolders.js     # 主页按角色分组
-  Renderer.js          # Apple 专研渲染器
-  RendererTakeover.js  # 与其它渲染器的接管/恢复
-  Platform.js          # 平台与特性自检
-  Updater.js           # 检查更新
-  util.js              # 公共小工具（escapeHtml）
-  shared/
-    stream.js          # 流式切段/签名/前端卡判定（纯逻辑，可单测）
-    privacy-rules.js   # 打码规则：正则、黑框字符、替换（纯逻辑，可单测）
-    day-night.js       # 昼夜预设解析：模式 + 设备昼夜 → 这次执行什么（纯逻辑，可单测）
-    persona-branch.js  # 人设分支关系：树的排序、编号、孤儿清理（纯逻辑，可单测）
-    extension-root.js  # 扩展根目录 / 版本号（打包与源码两种模式都正确）
-  beta/                # 「测试中」（依赖自建后端）那一块
-    constants.js       # 状态文案、安装指引、超时/轮询参数
-    classify.js        # HTTP/响应体 → 界面状态（纯函数，可单测）
-    features.js        # 功能清单（每条自带 interpret / effect / formatResult）
-    panels.js          # 需要自定义 UI 的面板（去重 / 扩展清理 / iOS 修复）
-    render.js          # 面板 HTML 生成（纯函数，不碰 DOM）
-test/
-  run.mjs              # 纯逻辑自测：node test/run.mjs
-  ui/
-    fixture-entry.js   # 面板夹具入口：假数据渲染真实模块
-    run.mjs            # UI 夹具断言：node test/ui/run.mjs（离线，不需要酒馆）
-types/
-  st-shims.d.ts        # 酒馆本体模块的占位声明（CI 拿不到它们）
-  globals.d.ts         # DOM「现实补丁」+ 酒馆全局（放宽 Element 的理由写在文件头）
-tsconfig.json          # checkJs + JSDoc 的类型检查配置（noEmit，不产出文件）
-docs/screenshots/      # README 用图
+manifest.json     # 扩展清单（版本、加载入口、更新说明）
+bundle.js         # 酒馆实际加载的入口：script.js + modules/ 打包而成（生成物，勿手改）
+devtools.js       # 懒加载块：勾「启用开发工具」才加载（黑框终端 + 实时后端）
+style.css         # 扩展的全部样式
+script.js         # 源码入口：设置面板 + 各模块装配
+build.mjs         # 打包脚本（esbuild）
+modules/          # 61 个模块文件（42 个平铺在顶层 + scrollbar/ beta/ shared/ model_icons/）
+test/             # 纯逻辑单测 + 需要酒馆的 DOM 夹具 + 离线 UI 夹具
+docs/             # MODULES.md（完整模块地图）+ README 截图
+types/            # 酒馆本体模块的 shim 声明
 ```
+
+完整模块地图（每个模块文件负责什么、哪些路径被写死不能挪）见 **[docs/MODULES.md](docs/MODULES.md)**。
 
 ## 构建
 
-酒馆加载的是 `bundle.js`（`manifest.json` 的 `js` 字段）。**32 个模块合成一个文件**，
+酒馆加载的是 `bundle.js`（`manifest.json` 的 `js` 字段）。**61 个模块文件合成一个文件**，
 冷启动时扩展只剩 `bundle.js` + `style.css` 两个请求；不打包时每个模块都是独立请求，
 直连酒馆（HTTP/1.1，同源 6 连接）要排队好几轮。
 
@@ -233,9 +203,9 @@ npm run build      # 生成 bundle.js；版本号取自 manifest.json
 ## 自测
 
 ```bash
-node test/run.mjs              # 16 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
+node test/run.mjs              # 142 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
 npm run typecheck              # tsc --checkJs + JSDoc：源码零类型错误（不产出文件）
-npm run test:ui                # 25 项面板 UI 夹具断言（离线渲染真实模块：布局/展开/排序/多选/清理组包）
+npm run test:ui                # 面板 UI 夹具断言（离线渲染真实模块：布局/展开/排序/多选/清理组包）
 node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）
 node test/home-harness.mjs     # 9 项主页分组断言（展开/折叠/置顶/开关还原/重绘重建）
 node test/model-harness.mjs    # 9 项模型名称断言（无图标不叠标签、图标晚到、换模型重画）
