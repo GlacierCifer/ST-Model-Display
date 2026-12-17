@@ -1,7 +1,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
-import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from './shared/day-night.js';
+import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName, normalizePageBg, resolvePageBgColor, PAGE_BG_DEFAULT_COLOR } from './shared/day-night.js';
 
 /** 「本机上次切到哪一档」的记录键（localStorage，每台设备各一份） */
 const RECORD_KEY = 'stmd.daynight.last';
@@ -23,6 +23,7 @@ const AUTO_REASONS = new Set(['init', 'system', 'visible']);
  * @property {string} [wallpaperResult]
  * @property {string} [wallpaperActual]
  * @property {boolean} [lockedBackground]
+ * @property {string} [pageBg]       这次刷到 html 上的页面底色（没开/没色时不带）
  */
 
 /**
@@ -52,6 +53,9 @@ export const DayNightModule = {
         mode: 'follow',
         wallpaper: { enabled: false, day: '', night: '' },
         theme: { enabled: false, day: '', night: '' },
+        // 页面底色：有些插件把页面元素撑高后，露出来的 html 画布是浏览器默认的纯黑/纯白。
+        // 给 html 补一个跟页面协调的底色（页面主色或自定义颜色）。
+        pageBg: { enabled: false, mode: 'main', color: PAGE_BG_DEFAULT_COLOR },
     }),
 
     _bound: false,
@@ -86,6 +90,7 @@ export const DayNightModule = {
             settings[key].day = String(settings[key].day || '');
             settings[key].night = String(settings[key].night || '');
         }
+        settings.pageBg = normalizePageBg(settings.pageBg);
         return settings;
     },
 
@@ -133,6 +138,29 @@ export const DayNightModule = {
                 '切到日间/夜间时，自动切到下面选的酒馆主题（UI Theme）',
                 '日间', '夜间', 'stmd_dn_theme_day', 'stmd_dn_theme_night')}
 
+            <label class="checkbox_label" title="有些插件把页面元素下推/撑高时，露出来的 html 画布是浏览器默认的纯黑或纯白；打开后给 html 补一个协调的底色">
+                <input type="checkbox" id="stmd_dn_pagebg_enabled" ${s.pageBg.enabled ? 'checked' : ''}>
+                <span>页面底色（露出的网页底色）</span>
+            </label>
+            <div class="stmd-dn-pair" id="stmd_dn_pagebg_panel" style="${s.pageBg.enabled ? '' : 'display: none;'}">
+                <label class="stmd-dn-field"><span>颜色来源</span>
+                    <select id="stmd_dn_pagebg_mode" class="text_pole">
+                        <option value="main" ${s.pageBg.mode === 'main' ? 'selected' : ''}>使用页面主色</option>
+                        <option value="custom" ${s.pageBg.mode === 'custom' ? 'selected' : ''}>自定义颜色</option>
+                    </select>
+                </label>
+                <label class="stmd-dn-field"><span>自定义</span>
+                    <input type="color" id="stmd_dn_pagebg_color" value="${s.pageBg.color}"
+                        style="width:52px;height:26px;padding:0;border:0;background:transparent;"
+                        ${s.pageBg.mode === 'custom' ? '' : 'disabled'}>
+                </label>
+                <div class="stmd-dn-status" id="stmd_dn_pagebg_preview"></div>
+                <div class="sub-setting-description" style="margin: 0; font-size: 0.85em;">
+                    给 html 补一层底色（插件把页面元素撑高时露出的就是它）。需要上面的「昼夜模式」总开关开着；
+                    壁纸 / 主题不选也不影响。「使用页面主色」读取壁纸取色的主色（取不到时依次退到重点色、酒馆主题底色）。
+                </div>
+            </div>
+
             <div class="stmd-dn-status" id="stmd_dn_status"></div>
             <div class="stmd-dn-actions">
                 <button type="button" class="menu_button" id="stmd_dn_reapply" title="无视「上次已经切过」的记录，按当前模式再执行一次">按当前模式重新应用</button>
@@ -159,6 +187,7 @@ export const DayNightModule = {
             } else {
                 this.unwatch();
                 this.unwatchLists();
+                this.removePageBg();
                 this.setStatus('昼夜模式已关闭');
             }
         });
@@ -197,6 +226,39 @@ export const DayNightModule = {
             void this.apply(`${key}-${slot}`);
         });
 
+        // 页面底色：开/关、来源（页面主色 / 自定义）、自定义颜色
+        $doc.on('change.stmdDayNight', '#stmd_dn_pagebg_enabled', (event) => {
+            const enabled = $(event.currentTarget).is(':checked');
+            this.getSettings().pageBg.enabled = enabled;
+            $('#stmd_dn_pagebg_panel').toggle(enabled);
+            this.saveSettings();
+            this.applyPageBg();
+        });
+        $doc.on('change.stmdDayNight', '#stmd_dn_pagebg_mode', (event) => {
+            const pageBg = this.getSettings().pageBg;
+            pageBg.mode = event.currentTarget.value === 'custom' ? 'custom' : 'main';
+            const colorInput = document.getElementById('stmd_dn_pagebg_color');
+            if (colorInput) colorInput.disabled = pageBg.mode !== 'custom';
+            this.saveSettings();
+            this.applyPageBg();
+        });
+        $doc.on('input.stmdDayNight change.stmdDayNight', '#stmd_dn_pagebg_color', (event) => {
+            const value = String(event.currentTarget.value || '');
+            if (!/^#[0-9a-f]{6}$/i.test(value)) return;
+            this.getSettings().pageBg.color = value;
+            this.saveSettings();
+            this.applyPageBg();
+        });
+
+        // 壁纸取色重新算完之后（换壁纸了）：主色模式跟着刷新底下的 html 底色
+        if (!this._themeColorBound) {
+            this._themeColorBound = true;
+            document.addEventListener('stmd:theme-color', () => {
+                const pageBg = this.getSettings().pageBg;
+                if (this.getSettings().enabled && pageBg.enabled && pageBg.mode === 'main') this.applyPageBg();
+            });
+        }
+
         // 展开「详细设置」时刷新列表：用户可能刚导入过主题/壁纸
         $doc.on('click.stmdDayNight', '#day_night_settings_panel .sub-setting-toggle', () => {
             void this.refreshLists();
@@ -217,6 +279,7 @@ export const DayNightModule = {
         this.watchLists();
         if (!this.getSettings().enabled) {
             this.unwatch();
+            this.removePageBg();
             debug('[模块-昼夜模式] 总开关关着，不执行。');
             return;
         }
@@ -298,6 +361,18 @@ export const DayNightModule = {
                 if (select) select.value = s[key][slot] || '';
             }
         }
+        const pb = s.pageBg;
+        const pbEnabled = document.getElementById('stmd_dn_pagebg_enabled');
+        if (pbEnabled) pbEnabled.checked = pb.enabled;
+        $('#stmd_dn_pagebg_panel').toggle(pb.enabled);
+        const pbMode = document.getElementById('stmd_dn_pagebg_mode');
+        if (pbMode) pbMode.value = pb.mode;
+        const pbColor = document.getElementById('stmd_dn_pagebg_color');
+        if (pbColor) {
+            pbColor.value = pb.color;
+            pbColor.disabled = pb.mode !== 'custom';
+        }
+        this.renderPageBgPreview();
         this.renderStatus();
     },
 
@@ -392,10 +467,70 @@ export const DayNightModule = {
         return Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
     },
 
+    /** 当前该用的页面底色（读 CSS 变量 / 壁纸取色的缓存值，不额外计算） */
+    currentPageBgColor() {
+        const pageBg = this.getSettings().pageBg;
+        if (!pageBg.enabled) return '';
+        const root = getComputedStyle(document.documentElement);
+        const readVar = (name) => String(root.getPropertyValue(name) || '').trim();
+        const theme = window.STModelDisplay?.theme || {};
+        return resolvePageBgColor(pageBg, {
+            dominant: theme.dominant || readVar('--stmd-wall-dominant'),
+            accent: theme.accent || readVar('--stmd-accent'),
+            tint: readVar('--SmartThemeBlurTintColor'),
+        });
+    },
+
+    /**
+     * 把页面底色刷到 html 上（不是 body：body 的底色是酒馆主题的毛玻璃 tint，不能动）。
+     * 用独立 <style> + CSS 变量，关闭时整块移除，恢复原样。
+     */
+    applyPageBg() {
+        const settings = this.getSettings();
+        const STYLE_ID = 'stmd-page-bg-style';
+        if (!settings.enabled || !settings.pageBg.enabled) {
+            this.removePageBg();
+            return '';
+        }
+        const color = this.currentPageBgColor();
+        if (!color) {
+            this.removePageBg();
+            this.renderPageBgPreview();
+            return '';
+        }
+        let style = document.getElementById(STYLE_ID);
+        if (!style) {
+            style = document.createElement('style');
+            style.id = STYLE_ID;
+            (document.head || document.documentElement).appendChild(style);
+        }
+        style.textContent = 'html { background-color: var(--stmd-page-bg) !important; }';
+        document.documentElement.style.setProperty('--stmd-page-bg', color);
+        this.renderPageBgPreview(color);
+        return color;
+    },
+
+    removePageBg() {
+        document.getElementById('stmd-page-bg-style')?.remove();
+        document.documentElement.style.removeProperty('--stmd-page-bg');
+        this.renderPageBgPreview();
+    },
+
+    renderPageBgPreview(color = '') {
+        const el = document.getElementById('stmd_dn_pagebg_preview');
+        if (!el) return;
+        const pageBg = this.getSettings().pageBg;
+        if (!pageBg.enabled) { el.textContent = ''; return; }
+        const effective = color || this.currentPageBgColor();
+        if (!effective) { el.textContent = '现在没有可用的颜色（先选一张壁纸或改用自定义颜色）'; return; }
+        el.textContent = `现在生效：${effective}（${pageBg.mode === 'custom' ? '自定义颜色' : '页面主色'}）`;
+    },
+
     async apply(reason = 'manual', options = {}) {
         const settings = this.getSettings();
         if (!settings.enabled) {
             this.unwatch();
+            this.removePageBg();
             return { reason, disabled: true, skipped: true };
         }
         const plan = resolveActions({
@@ -413,6 +548,9 @@ export const DayNightModule = {
         };
         /** @type {ApplyDetail} */
         const detail = { ...plan, reason, skipped: false };
+        // 页面底色跟「上一档记录」无关：每次都按当前设置刷一遍（成本就是一次 style 赋值）
+        const pageBg = this.applyPageBg();
+        if (pageBg) detail.pageBg = pageBg;
 
         // 「上次已经切到这一档、并且生效过」就不再跑一遍。
         // 只对自动路径生效（页面载入 / 设备昼夜变化 / 回到前台），
@@ -512,8 +650,10 @@ export const DayNightModule = {
             parts.push(`壁纸：${whenLabel}这一档还没选`);
         }
 
-        if (!this.getSettings().theme.enabled && !this.getSettings().wallpaper.enabled) {
-            parts.push('两项动作都没开，现在切昼夜不会改动界面');
+        if (detail.pageBg) parts.push(`页面底色 → ${detail.pageBg}`);
+
+        if (!this.getSettings().theme.enabled && !this.getSettings().wallpaper.enabled && !this.getSettings().pageBg.enabled) {
+            parts.push('没有启用任何动作，现在切昼夜不会改动界面');
         }
 
         return `${modeLabel} · ${parts.join(' · ')}`;

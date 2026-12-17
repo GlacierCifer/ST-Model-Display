@@ -71,6 +71,48 @@ export function sameAsRecord(record, wanted = {}) {
 /** 去掉扩展名（只看最后一个点），大小写不敏感。 */
 export const wallpaperStem = (value) => String(value || '').replace(/\.[^.\\/]+$/, '').toLowerCase();
 
+/** 页面底色：默认关闭、主色优先、默认自定义色取一个中性深色。 */
+export const PAGE_BG_DEFAULT_COLOR = '#1f2428';
+const PAGE_BG_HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+export function normalizePageBgColor(value, fallback = PAGE_BG_DEFAULT_COLOR) {
+    const raw = String(value || '').trim();
+    if (!PAGE_BG_HEX.test(raw)) return fallback;
+    if (raw.length === 4) return '#' + [...raw.slice(1)].map((c) => c + c).join('').toLowerCase();
+    return raw.toLowerCase();
+}
+
+/**
+ * 页面底色的设置（settings.pageBg 的结构）：
+ *   enabled  要不要给 html 补底色
+ *   mode     'main' = 用页面主色（壁纸取色的主色 → 重点色 → 酒馆主题 tint 的兜底链）
+ *            'custom' = 用 color
+ *   color    自定义颜色（#rrggbb）
+ */
+export function normalizePageBg(value) {
+    const src = value && typeof value === 'object' ? value : {};
+    return {
+        enabled: Boolean(src.enabled),
+        mode: src.mode === 'custom' ? 'custom' : 'main',
+        color: normalizePageBgColor(src.color),
+    };
+}
+
+/**
+ * 算出这次要刷到 html 上的底色；关着 / 没有可用色时返回空串。
+ * 顺序：自定义 → 主色（壁纸主色）→ 重点色 → 酒馆主题的 blur tint。
+ */
+export function resolvePageBgColor(pageBg, { dominant = '', accent = '', tint = '' } = {}) {
+    const bg = normalizePageBg(pageBg);
+    if (!bg.enabled) return '';
+    if (bg.mode === 'custom') return bg.color;
+    for (const candidate of [dominant, accent, tint]) {
+        const value = String(candidate || '').trim();
+        if (value) return value;
+    }
+    return '';
+}
+
 /**
  * 把预设里记下的壁纸名，解析成背景列表里「真实存在」的那个文件名。
  *

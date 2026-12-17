@@ -9,7 +9,7 @@ import {
     buildRegex, blockFor, applyRules, markdownSafeToken, escapeRegExp,
 } from '../modules/shared/privacy-rules.js';
 import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
-import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName } from '../modules/shared/day-night.js';
+import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName, normalizePageBg, normalizePageBgColor, resolvePageBgColor, PAGE_BG_DEFAULT_COLOR } from '../modules/shared/day-night.js';
 import { rootOf, nextIndex, nextTreeIndex, descendantsOf, withoutSubtree, sortPersonaIds, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
@@ -380,6 +380,26 @@ test('壁纸解析：对不上就是 null（不能拿别的壁纸顶上）', () 
     assert.equal(resolveWallpaperName('   ', ['a.png']), null);
     assert.equal(resolveWallpaperName('a.png', []), null);
     assert.equal(resolveWallpaperName('a.png', null), null);
+});
+
+test('页面底色：默认关闭，非法模式/颜色回退默认', () => {
+    assert.deepEqual(normalizePageBg(undefined), { enabled: false, mode: 'main', color: PAGE_BG_DEFAULT_COLOR });
+    const bad = normalizePageBg({ enabled: true, mode: 'weird', color: 'red' });
+    assert.equal(bad.mode, 'main');
+    assert.equal(bad.color, PAGE_BG_DEFAULT_COLOR);
+    assert.equal(normalizePageBgColor('#abc'), '#aabbcc');
+    assert.equal(normalizePageBgColor('#AABBCC'), '#aabbcc');
+    assert.equal(normalizePageBgColor('abc'), PAGE_BG_DEFAULT_COLOR);
+});
+
+test('页面底色：主色模式按 主色→重点色→主题tint 兜底；自定义优先；关闭时不出色', () => {
+    const main = { enabled: true, mode: 'main', color: '#123456' };
+    assert.equal(resolvePageBgColor(main, { dominant: '#111111', accent: '#222222', tint: 'rgba(0,0,0,.5)' }), '#111111');
+    assert.equal(resolvePageBgColor(main, { dominant: '', accent: '#222222', tint: 'rgba(0,0,0,.5)' }), '#222222');
+    assert.equal(resolvePageBgColor(main, { dominant: '', accent: '', tint: 'rgba(0,0,0,.5)' }), 'rgba(0,0,0,.5)');
+    assert.equal(resolvePageBgColor(main, {}), '', '三层都拿不到色 → 空（不瞎填）');
+    assert.equal(resolvePageBgColor({ enabled: true, mode: 'custom', color: '#123456' }, { dominant: '#111111' }), '#123456');
+    assert.equal(resolvePageBgColor({ enabled: false, mode: 'custom', color: '#123456' }, { dominant: '#111111' }), '');
 });
 
 test('人设分支：根的判定与编号', () => {
