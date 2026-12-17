@@ -56,6 +56,11 @@ export const genRuntime = {
     retry: 0,
     recovering: false,
     watchBusy: false,
+    /**
+     * 内存里的回复还没确认写进聊天文件：{ id: 捕获 id, chatId, at: 记下的时间 }。
+     * 「流读完」不等于「落盘成功」—— 酒馆的 saveChat 会把网络错误吞掉，这里留给重试器。
+     */
+    unsaved: null,
 };
 
 /**

@@ -48,6 +48,24 @@ function bodyOf(init) {
 }
 
 /**
+ * 两个请求体是不是同一份内容。
+ * 酒馆 1.19.1 的 compressRequest 会把设置体 gzip 成 Uint8Array（requestCompression 开着时），
+ * 这时只比字符串（typeof body === 'string'）永远不相等 —— 保存去重会整个失效。
+ */
+function sameBody(a, b) {
+    if (a === b) return true;
+    if (typeof a === 'string' && typeof b === 'string') return a === b;
+    if (a instanceof Uint8Array && b instanceof Uint8Array) {
+        if (a.byteLength !== b.byteLength) return false;
+        for (let i = 0; i < a.byteLength; i += 1) {
+            if (a[i] !== b[i]) return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+/**
  * 把一层缓存套在 fetch 上。返回新的 fetch —— 测试可以直接拿假 original 调它。
  *
  * @param {Function} original 原始 fetch
@@ -69,7 +87,8 @@ export function reuseFetch(original, {
     let holdUntil = startupHoldMs > 0 ? now() + startupHoldMs : 0;
     let pendingSave = null; // { body, init }
     let flushTimer = null;
-    const stats = { seen: 0, deduped: 0, deferred: 0, flushed: 0, sent: 0 };
+    let activeSave = null; // 正在 await 的直发保存（不是延迟队列的那份）
+    const stats = { seen: 0, deduped: 0, deferred: 0, flushed: 0, sent: 0, coalesced: 0 };
     // 本机/内网：保存请求一律原样透传（本地带宽不值钱；减少对「保存」这件事的介入）
     const localHost = isLocalPage();
     try { globalThis.__stmdSaveStats = stats; } catch { /* 仅诊断用 */ }
@@ -83,20 +102,32 @@ export function reuseFetch(original, {
     const sendDeferred = async (pending) => {
         const response = await original(pending.url, { ...pending.init, body: pending.body });
         if (!response?.ok) throw new Error(`HTTP ${response?.status || 0}`);
-        if (typeof pending.body === 'string') lastSavedBody = pending.body;
+        lastSavedBody = pending.body;
     };
 
     let flushPromise = null;
+    let coalesceTimer = null;
     /**
      * 把压住的那一份真正发出去；返回 promise 只是给 pagehide / 测试 best-effort 等待用。
      * 顺序由「新快照直接淘汰旧快照」保证（见下面 SAVE 分支），这里不等也安全。
+     * force=true：弱网下在飞的那份 8 秒还没落地时不再等它（再等就是无限等）。
      */
-    const flushSave = () => {
+    const flushSave = (force = false) => {
+        if (coalesceTimer !== null) { clearTimeout(coalesceTimer); coalesceTimer = null; }
+        if (activeSave && force !== true) {
+            // 一份直发保存还在飞：等它落地再发这份最新的，别并发两份整包
+            return activeSave.then(() => flushSave(), () => flushSave());
+        }
         if (flushTimer !== null) { timer.clear(flushTimer); flushTimer = null; }
         const pending = pendingSave;
         pendingSave = null;
         holdUntil = 0;
         if (!pending) return flushPromise || Promise.resolve();
+        // 在飞的那份成功之后可能已经把同样的内容存过了：只比了内容就跳过
+        if (sameBody(pending.body, lastSavedBody)) {
+            stats.deduped += 1;
+            return flushPromise || Promise.resolve();
+        }
         cache = null;
         stats.flushed += 1;
         const job = (async () => {
@@ -115,6 +146,8 @@ export function reuseFetch(original, {
                 }
             } finally {
                 if (flushPromise === job) flushPromise = null;
+                // 在飞期间又来了新保存（已压成 pendingSave）：接着发最新那份
+                if (pendingSave) void flushSave();
             }
         })();
         flushPromise = job;
@@ -130,7 +163,7 @@ export function reuseFetch(original, {
     if (typeof w.addEventListener === 'function') {
         // 页面被关/切走：尽量把压住的保存发出去。不能用 keepalive —— 3.5 MB 的 body 远超它的 64 KB 上限，
         // 浏览器会直接拒掉；宁可发一个可能没走完的普通请求，也不能把它变成「一定不发」。
-        w.addEventListener('pagehide', flushSave);
+        w.addEventListener('pagehide', () => flushSave());
         w.addEventListener('visibilitychange', () => { if (w.document?.visibilityState === 'hidden') flushSave(); });
     }
 
@@ -182,6 +215,21 @@ export function reuseFetch(original, {
                     scheduleFlush();
                     return deferredSave();
                 }
+                // 已经有一份保存还在飞（直发 / 延迟队列）：不要再并发传一份整包。
+                // 保存是全量快照、后一份必然覆盖前一份 —— 只留最新这份，等前一份落地再接着发。
+                // 以前这里是 await 等它落定（最多 8 秒），等于每次连点都还是各发一份。
+                if (hasBody && (flushPromise || activeSave)) {
+                    pendingSave = { url, init, body: rawBody };
+                    stats.coalesced += 1;
+                    // 弱网下在飞的那份可能很久不落地：8 秒后还在排就别再等了，直接发最新这份
+                    if (coalesceTimer === null) {
+                        coalesceTimer = setTimeout(() => {
+                            coalesceTimer = null;
+                            if (pendingSave) flushSave(true);
+                        }, 8000);
+                    }
+                    return deferredSave();
+                }
                 // 窗口刚过、旧 timer 还没烧（后台标签页会把定时器节流到分钟级）：
                 // 那份是更旧的全量快照，直接淘汰，发这一份最新的，避免旧的后到覆盖新设置。
                 if (pendingSave) {
@@ -190,24 +238,28 @@ export function reuseFetch(original, {
                     holdUntil = 0;
                     stats.superseded = (stats.superseded || 0) + 1;
                 }
-                // 已经发出去的那份还在飞：等它落定再发（最多等 8 秒，弱网不能把保存无限拖住）
-                if (flushPromise) {
-                    await Promise.race([
-                        flushPromise,
-                        new Promise((resolve) => setTimeout(resolve, 8000)),
-                    ]);
-                }
-                if (typeof rawBody === 'string' && rawBody === lastSavedBody) {
+                // 同样的内容（包括 gzip 后的 Uint8Array）已经存过了：不再传第二遍
+                if (sameBody(rawBody, lastSavedBody)) {
                     stats.deduped += 1;
                     return dedupedSave();
                 }
-                const response = await original(input, init);
-                if (response.ok && typeof rawBody === 'string') {
-                    lastSavedBody = rawBody;
-                    cache = null; // 设置变了：拉取缓存立刻失效
-                    stats.sent += 1;
+                const job = (async () => {
+                    const response = await original(input, init);
+                    if (response.ok) {
+                        lastSavedBody = rawBody;
+                        cache = null; // 设置变了：拉取缓存立刻失效
+                        stats.sent += 1;
+                    }
+                    return response;
+                })();
+                activeSave = job;
+                try {
+                    return await job;
+                } finally {
+                    if (activeSave === job) activeSave = null;
+                    // 在飞期间来的新保存（被压成 pendingSave）：接着发最新那份
+                    if (pendingSave && !flushPromise) void flushSave();
                 }
-                return response;
             }
 
             if (!GET_RE.test(url)) return original(input, init);

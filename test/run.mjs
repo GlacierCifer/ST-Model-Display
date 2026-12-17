@@ -811,8 +811,14 @@ test('后台生成恢复：正常读完后消费 pending，不会把旧捕获留
 
             await response.text(); // 模拟酒馆正常把这次响应读完
             await new Promise((resolve) => setTimeout(resolve, 10));
-            assert.equal(storage.getItem('stmd.gen.pending'), null, '正常读完必须清 pending');
-            assert.equal(storage.getItem('stmd.gen.recovered'), pending.id, '同一条捕获要标为已处理');
+            assert.ok(storage.getItem('stmd.gen.pending'), '流读完 ≠ 落盘成功：等保存确认前 pending 要留着');
+            assert.equal(storage.getItem('stmd.gen.recovered'), null, '还没确认落盘，不能先标已处理');
+
+            // 酒馆自己的收尾保存（走被包装的 fetch）成功 —— 这时才算真的处理完
+            const saved = await window.fetch('/api/chats/save', { method: 'POST', body: '{}' });
+            assert.equal(saved.ok, true);
+            assert.equal(storage.getItem('stmd.gen.pending'), null, '保存成功后才清 pending');
+            assert.equal(storage.getItem('stmd.gen.recovered'), pending.id, '保存成功才标为已处理');
 
             // text-completions 的流也是 SSE：必须标成 chat 让捕获器解析 choices[0].text。
             const second = await window.fetch('/api/backends/text-completions/generate', {
@@ -821,8 +827,69 @@ test('后台生成恢复：正常读完后消费 pending，不会把旧捕获留
             assert.equal(calls[calls.length - 1].init.headers['x-tt-capture-type'], 'chat');
             await second.text();
             await new Promise((resolve) => setTimeout(resolve, 10));
+            await window.fetch('/api/chats/save', { method: 'POST', body: '{}' });
         } finally {
             unmountFetchWrapper();
+        }
+    });
+});
+
+test('后台生成恢复：收尾保存失败（断网被 saveChat 吞掉）时留着 pending，网络恢复后自动补存', async () => {
+    // 事故复现：流在断网期间读完了（数据是本地代理已经送过来的），酒馆的收尾保存
+    // fetch 被 ERR_INTERNET_DISCONNECTED 拒绝，saveChat 自己 catch 掉 —— 回复只在内存里。
+    // 以前这里已经 markRecovered + 清 pending，recover() 直接 return，文件永远没这条 assistant。
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    let saveOk = false;
+    let saveCalls = 0;
+    const ctx = {
+        chatId: 'chat-1', chat: [], name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}),
+        // 模拟酒馆的 saveChatConditional：内部把 fetch 的错吞掉，调用方 await 完也不知道失败
+        saveChat: async () => {
+            try { await window.fetch('/api/chats/save', { method: 'POST', body: '{}' }); } catch { /* 酒馆也 swallow */ }
+        },
+        stopGeneration: () => {},
+    };
+    const originalFetch = async (url) => {
+        if (String(url).includes('/api/chats/save')) {
+            saveCalls += 1;
+            if (!saveOk) throw new TypeError('Failed to fetch');
+            return new Response('{"ok":true}', { status: 200 });
+        }
+        return new Response('data: {"choices":[{"delta":{"content":"断网时读完的回复"}}]}\n\n', {
+            status: 200, headers: { 'content-type': 'text/event-stream' },
+        });
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: originalFetch },
+        document: { body: { dataset: {} } },
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
+            const pending = JSON.parse(storage.getItem('stmd.gen.pending') || 'null');
+            await response.text();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            assert.ok(storage.getItem('stmd.gen.pending'), '流读完但还没确认落盘：pending 要留着');
+            assert.equal(storage.getItem('stmd.gen.recovered'), null);
+
+            await ctx.saveChat();
+            assert.equal(saveCalls, 1, '酒馆收尾保存发了一次（失败了）');
+            assert.ok(storage.getItem('stmd.gen.pending'), '保存失败不能清 pending');
+            assert.equal(storage.getItem('stmd.gen.recovered'), null, '保存失败不能算已恢复');
+
+            saveOk = true; // 网络恢复
+            await new Promise((resolve) => setTimeout(resolve, 2500)); // 等退避重试定时器
+            assert.ok(saveCalls >= 2, '应该真的重试了保存');
+            assert.equal(storage.getItem('stmd.gen.pending'), null, '补存成功后才清 pending');
+            assert.equal(storage.getItem('stmd.gen.recovered'), pending.id, '补存成功后才标已恢复');
+        } finally {
+            unmountFetchWrapper();
+            genRuntime.unsaved = null;
         }
     });
 });
@@ -1082,6 +1149,7 @@ test('后台生成恢复：占位消息 "..." 回来也能补上，swipes 同步
         assert.equal(chat[0].mes, '后台补全的一段正文', '占位 "..." 也应自动补上');
         assert.equal(chat[0].swipes[0], '后台补全的一段正文', 'swipes 要一起更新，不能还留着 "..."');
         assert.equal(saved, 1, '补全后要保存聊天');
+        genRuntime.unsaved = null; // 这个用例没有 fetch 观察器确认，清掉状态免得漏到后面的用例
     });
 });
 
@@ -1248,6 +1316,56 @@ test('保存去重：保存成功后拉取缓存立即失效（不读过期的�
     assert.equal(gets, 2);
     assert.deepEqual(after, { v: 2 });
     assert.equal(saves, 1);
+});
+
+test('保存去重：酒馆自己 gzip 后的 Uint8Array 同样内容也要跳过', async () => {
+    let saves = 0;
+    const fetch = reuseFetch(async () => { saves += 1; return jsonOut({ ok: true }); });
+    const gz = new TextEncoder().encode('fake-gzip-payload-1');
+    await fetch('/api/settings/save', { method: 'POST', body: gz });
+    const second = await fetch('/api/settings/save', { method: 'POST', body: gz });
+    assert.equal(saves, 1, '同样的 gzip 字节不该再传一遍');
+    assert.equal(second.ok, true);
+    const other = new TextEncoder().encode('fake-gzip-payload-2');
+    await fetch('/api/settings/save', { method: 'POST', body: other });
+    assert.equal(saves, 2, '内容变了还是要发');
+});
+
+test('保存合并：一份还在飞时又来新保存，不并发上传，落地后只发最新那份', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const sent = [];
+    const fetch = reuseFetch(async (url, init) => {
+        sent.push(init.body);
+        if (sent.length === 1) await gate;
+        return jsonOut({ ok: true });
+    });
+    const first = fetch('/api/settings/save', { method: 'POST', body: '{"n":1}' });
+    const second = await fetch('/api/settings/save', { method: 'POST', body: '{"n":2}' });
+    assert.equal(sent.length, 1, '第一份还在飞：第二份先不并发传');
+    assert.equal(second.ok, true, '第二份对酒馆先回成功（deferred）');
+    release();
+    await first;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(sent, ['{"n":1}', '{"n":2}'], '第一份落地后补发最新那份');
+});
+
+test('保存合并：在飞那份成功且内容和排队的一样时，补发直接跳过', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const sent = [];
+    const fetch = reuseFetch(async (url, init) => {
+        sent.push(init.body);
+        if (sent.length === 1) await gate;
+        return jsonOut({ ok: true });
+    });
+    const first = fetch('/api/settings/save', { method: 'POST', body: '{"same":1}' });
+    const second = await fetch('/api/settings/save', { method: 'POST', body: '{"same":1}' });
+    assert.equal(second.ok, true);
+    release();
+    await first;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(sent, ['{"same":1}'], '排队那份和已保存内容相同，不必再发');
 });
 
 test('冷启动保存合并：窗口内连发 5 次只发最后一份，内容不丢', async () => {

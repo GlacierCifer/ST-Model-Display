@@ -412,32 +412,75 @@ function mountPanelShell() {
             </div>`);
 }
 
-/** 构建面板内容并绑定事件；重复调用安全（失败会允许下次重试）。 */
-function buildPanel() {
+/**
+ * 让出一次主线程，把后面的工作放到下一个任务里。
+ * 面板的绑定/刷新加起来约 100ms（4x 节流下实测），一口气做完会顶出一个长任务；
+ * 拆成「一步一个任务」后每步只有几毫秒，用户此时点击/滚动能立刻响应。
+ * Chrome 支持 scheduler.yield 时优先用它（比 setTimeout(0) 更不容易被后台任务挤后）。
+ */
+function yieldToMain() {
+    return new Promise((resolve) => {
+        try {
+            if (typeof globalThis.scheduler?.yield === 'function') {
+                globalThis.scheduler.yield().then(resolve, resolve);
+                return;
+            }
+        } catch { /* 走 setTimeout 兜底 */ }
+        setTimeout(resolve, 0);
+    });
+}
+
+/** 建好内容之后要做的一串初始化：拆成单步，每步之间让出主线程。 */
+function panelBindSteps() {
+    return [
+        ['模型显示设置', () => ModelDisplayModule.bindSettingsEvents()],
+        ['输入框设置', () => PlaceholderModule.bindSettingsEvents()],
+        ['全局字体设置', () => GlobalFontModule.bindSettingsEvents()],
+        ['壁纸取色设置', () => ThemeColorModule.bindSettingsEvents()],
+        ['昼夜模式设置', () => DayNightModule.bindSettingsEvents()],
+        ['滚动条设置', () => ScrollbarModule.bindSettingsEvents()],
+        ['渲染器设置', () => RendererModule.bindSettingsEvents()],
+        ['测试中设置', () => BetaModule.bindSettingsEvents()],
+        ['打码设置', () => PrivacyMaskModule.bindSettingsEvents()],
+        ['主页分组设置', () => RecentFoldersModule.bindSettingsEvents()],
+    ];
+}
+
+/** 构建面板内容并绑定事件；重复调用安全（失败会允许下次重试）。异步：绑定分帧做。 */
+async function buildPanel() {
     if (panelBuilt) return;
     const content = document.querySelector('#misc_beautify_settings .inline-drawer-content');
     if (!content) return;
     panelBuilt = true;
     try {
-        content.innerHTML = renderPanelContent();
+        const t0 = performance.now();
+        const html = renderPanelContent();
+        const t1 = performance.now();
+        content.innerHTML = html;
+        const t2 = performance.now();
 
         if (!settingsEventsBound) {
             bindMainSettingsEvents();
             settingsEventsBound = true;
         }
 
-        runModule('模型显示设置', () => ModelDisplayModule.bindSettingsEvents());
-        runModule('输入框设置', () => PlaceholderModule.bindSettingsEvents());
-        runModule('全局字体设置', () => GlobalFontModule.bindSettingsEvents());
-        runModule('壁纸取色设置', () => ThemeColorModule.bindSettingsEvents());
-        runModule('昼夜模式设置', () => DayNightModule.bindSettingsEvents());
-        runModule('滚动条设置', () => ScrollbarModule.bindSettingsEvents());
-        runModule('渲染器设置', () => RendererModule.bindSettingsEvents());
-        runModule('测试中设置', () => BetaModule.bindSettingsEvents());
-        runModule('打码设置', () => PrivacyMaskModule.bindSettingsEvents());
-        runModule('主页分组设置', () => RecentFoldersModule.bindSettingsEvents());
+        // 先建好 HTML，再把每个模块的绑定拆到单独的任务里（见 yieldToMain 的注释）
+        for (const [name, fn] of panelBindSteps()) {
+            await yieldToMain();
+            runModule(name, fn);
+        }
+        const t3 = performance.now();
 
-        afterPanelBuild();
+        await afterPanelBuild();
+        const t4 = performance.now();
+        // 面板构建各段耗时：写进启动测速的 __stmdBoot（和 runModule 的模块耗时同一处）
+        try {
+            const boot = (globalThis.__stmdBoot ||= {});
+            boot.panel = {
+                content: Math.round(t1 - t0), parse: Math.round(t2 - t1),
+                bind: Math.round(t3 - t2), after: Math.round(t4 - t3), htmlLen: html.length,
+            };
+        } catch { /* ignore */ }
         debug('设置面板已构建。');
     } catch (error) {
         // 构建失败要允许下次重试，否则用户就永远没有设置入口了
@@ -446,18 +489,24 @@ function buildPanel() {
     }
 }
 
-/** 面板建好之后，把 init 阶段填不进去的「从设置读出来的界面状态」补一遍。 */
-function afterPanelBuild() {
-    runModule('模型版本号', () => ModelDisplayModule.checkForUpdates());
-    runModule('昼夜模式面板', () => {
-        DayNightModule.refreshUi();
-        DayNightModule.watchPanel();
-        // 面板上的两个下拉要选项：列表只在面板建好时拉一次（以前是启动时就拉，白等）
-        void DayNightModule.refreshLists();
-    });
-    runModule('滚动条面板', () => ScrollbarModule.refreshUi());
-    runModule('渲染器面板', () => RendererModule.refreshStatusUi());
-    runModule('卡顿日志面板', () => PerfLog.bind());
+/** 面板建好之后，把 init 阶段填不进去的「从设置读出来的界面状态」补一遍。异步：逐步让出主线程。 */
+async function afterPanelBuild() {
+    const steps = [
+        ['模型版本号', () => ModelDisplayModule.checkForUpdates()],
+        ['昼夜模式面板', () => {
+            DayNightModule.refreshUi();
+            DayNightModule.watchPanel();
+            // 面板上的两个下拉要选项：列表只在面板建好时拉一次（以前是启动时就拉，白等）
+            void DayNightModule.refreshLists();
+        }],
+        ['滚动条面板', () => ScrollbarModule.refreshUi()],
+        ['渲染器面板', () => RendererModule.refreshStatusUi()],
+        ['卡顿日志面板', () => PerfLog.bind()],
+    ];
+    for (const [name, fn] of steps) {
+        await yieldToMain();
+        runModule(name, fn);
+    }
 }
 
 /**

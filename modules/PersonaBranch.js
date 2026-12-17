@@ -947,12 +947,21 @@ export const PersonaBranchModule = {
         // 人设列表本身的重绘要用「快路径」同步补堆叠，否则会有一帧整表展开的闪烁。
         try {
             this._observer = new MutationObserver((mutations) => {
+                // 面板关着时整页任何 DOM 变化都与人设分支无关：不排队、不扫子树。
+                // 聊天流式输出时 DOM 每秒变很多次，以前每次都会排一次 inject + 扫 addedNodes。
+                if (!this.isPanelOpen()) return;
                 this.scheduleInject();
                 if (!this.listTouched(mutations)) return;
                 try { this.decorateList(); } catch (error) { debug('[人设分支] 列表堆叠失败:', error); }
             });
             this._observer.observe(document.body, { childList: true, subtree: true });
         } catch { /* 没有 MutationObserver 就只靠打开面板时注入 */ }
+    },
+
+    /** 人设面板（抽屉）是否真的打开着。decorateList 也用 offsetParent 判断可见性。 */
+    isPanelOpen() {
+        const panel = document.getElementById('PersonaManagement');
+        return Boolean(panel && panel.offsetParent !== null);
     },
 
     /** 这次 childList 变化有没有碰到人设列表（或被整块替换）。 */

@@ -1,3 +1,59 @@
+## 1.17.222 — 2026-12-17
+
+### 性能（设置保存：修好被 ST 自带 gzip 绕过的去重 + 在飞合并）
+
+- 调查（云上 4 天 telemetry + nginx access.log + 服务器实测）：
+  - `/api/settings/save` 是最大的慢请求：4 天 456 次 ≥1.5s，中位 2.0s、p90 4.2s、最大 29s；
+  - 线上 `config.yaml` 的 `performance.requestCompression.enabled=true`，酒馆自己会在 `saveSettings` 里
+    把 1.4MB 的紧凑 JSON gzip 成约 470KB 的 `Uint8Array` 再交给 fetch；
+  - 我们的「保存去重」只认 `typeof body === 'string'` → **ST 压缩一开，保存去重整个失效**；
+  - 服务器端实测（2 核小机）：读 26ms + parse 18ms + stringify(pretty) 28ms + 写 7ms、gzip 55ms，
+    **不是 2 秒的主因**；大头是 470KB 经由移动网络传到海外服务器的上传时间 + RTT。
+  - nginx 日志：1.5 天 246 次保存；90 次和上一次间隔 ≤2s，最长 10 秒内 38 次（都是全量快照）。
+- `modules/SettingsCache.js`：
+  - 去重支持 `Uint8Array`（逐字节比较）→ 酒馆自带 gzip 后的相同内容也能跳过；
+  - 一份保存在飞时不再 await 它（旧代码最多等 8 秒）再各发一份：最新快照压成 pending，
+    对酒馆先回 `{ok:true,deferred:true}`，等前一份落地后只发最新那份；8 秒还没落地就强制发，不无限等；
+  - 延迟发出的那份如果和已保存内容相同也跳过；`stats.coalesced` 计数。
+- 新增 3 条单测（gzip 后去重 / 在飞合并 / 排队同内容跳过），140 项通过。
+- 说明：按 nginx 实际到达时刻模拟，在飞合并能少发约 2–9%（按 2s–3s 在飞估）；
+  去重能省多少取决于重复快照比例（要用线上 stats 验证）。这只是把空转的重复上传省掉，
+  **单次 470KB 的移动网络上传时间不会因此变短**。
+
+## 1.17.221 — 2026-12-17
+
+### 性能（设置面板构建拆帧 + 全局观察器早退）
+
+- 设置面板：HTML 仍一次插入，但 10 个模块的事件绑定 / 初始状态刷新改成「一步一个任务」
+  （优先 `scheduler.yield()`，退化 `setTimeout(0)`），不再把约 100ms 的绑定工作挤在同一个长任务里。
+  `__stmdBoot.panel` 记下 content / parse / bind / after 四段耗时；4x CPU 节流下测过面板构建拆帧前后的各段。
+- 观察器早退（聊天流式输出时 DOM 每秒变很多次，以前每次都要跟着做无用检查）：
+  - 人设分支：`#PersonaManagement` 抽屉没打开时，body 的 MutationObserver 直接 return，
+    不排队 `inject`、不扫 `addedNodes`（打开抽屉时另有 click 处理会补注入）。
+  - 头像优化：只有新增节点里真的出现 `<img>` 才排 120ms 的 `scan(document)`（以前每次 childList 变化都排）。
+  - 折叠框：没有子元素的叶子节点（且不是 details / iframe 本身）跳过子树查询，
+    省掉流式输出里大量 `<span>` / `<br>` 之类小节点的 querySelectorAll。
+- 单测 137 项通过；typecheck / build 通过；沙盒实测面板仍能正常构建（10 张卡、60 个开关、切 tab 正常）。
+
+## 1.17.220 — 2026-12-17
+
+### 修复（后台恢复后回复只在内存里；刷新后点重新生成被当成新消息）
+
+- 根因（沙盒真 ST e2e 实证）：断网期间原流仍把数据读完，酒馆 `onFinishStreaming → saveChatConditional → saveChat`
+  的保存请求被 `ERR_INTERNET_DISCONNECTED` 拒绝；`saveChat` 自己 catch 掉错误（只 console.error + toastr），
+  `saveChatConditional` 照常解锁。我们却在 clone 流读完后立刻 `markRecovered + consumePending`，
+  切回前台 `recover()` 命中 `alreadyRecovered` 直接 return —— 回复只在内存，刷新只剩 user 消息；
+  再点「重新生成」，酒馆按 `last.is_user` 当成新发送（不删上一条）。
+- 现在「流读完」只记 `genRuntime.unsaved`；保存成败以 fetch 观察器看到的 `/api/chats/save`
+  （含群聊 `/api/chats/group/save`）真实响应为准：成功才 `markRecovered + consumePending`；
+  失败保留 pending 并退避重试（0.5s → 30s），`online` / `visibilitychange` / `recover()` 时立刻再试一次。
+- `recover()` 的「已一致 / 补全 / 追加」三个分支统一走 `persistChatAfterRecovery`：成功才算收尾，
+  保存失败时 toast 提示「保存失败，稍后自动重试」。之前只在合并分支补存、且 `alreadyRecovered` 提前 return
+  的写法覆盖不到「原流读完但收尾保存失败」这条主路径。
+- 新增 1 条单测（拖网保存失败保留 pending，网络恢复后自动补存成功才收尾），137 项通过。
+- 沙盒 e2e 验证：断网 10.5s → 联网后聊天文件落盘（最后一条 assistant 31 字）→ 刷新仍在 →
+  重新生成只替换最后一条（fake 请求数 +1、不新增 user 消息）；生成中断后重载页面也能补回并落盘。
+
 ## 1.17.219 — 2026-12-17
 
 ### 工程（后台生成恢复：状态集中到 GenState，行为不变 + 生成结束清 quiet 标记）

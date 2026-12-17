@@ -233,6 +233,11 @@ export const DetailsFoldModule = {
                     if (node.nodeType !== Node.ELEMENT_NODE) {
                         continue;
                     }
+                    // 叶子元素里不可能再藏着 <details>（除非它自己就是 details）：
+                    // 流式输出时大量 <span>/<br> 之类的小节点，省掉对它们的子树查询。
+                    if (/** @type {Element} */ (node).childElementCount === 0 && node.nodeName !== 'DETAILS') {
+                        continue;
+                    }
 
                     this.processAddedNode(node, doc);
                 }
@@ -801,6 +806,10 @@ export const DetailsFoldModule = {
             for (const record of records) {
                 for (const node of record.addedNodes) {
                     if (node.nodeType !== Node.ELEMENT_NODE) {
+                        continue;
+                    }
+                    // 叶子节点不可能是 iframe 的容器（除非它自己就是 iframe）：省一次子树查询
+                    if (/** @type {Element} */ (node).childElementCount === 0 && node.nodeName !== 'IFRAME') {
                         continue;
                     }
 

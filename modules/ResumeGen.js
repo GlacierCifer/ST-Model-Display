@@ -113,12 +113,104 @@ function putIntoInput(text) {
 
 let originalFetch = null;
 
+// ---- 「流读完」不等于「聊天落盘」----
+//
+// 酒馆的 saveChat() 遇到网络错误会自己 catch 掉（只剩 console.error + toastr），
+// saveChatConditional() 在 isChatSaving 等超时后也只是静默 return：await ctx.saveChat()
+// 根本拿不到「到底写没写成」。断网 / 切后台时原流可能照常读完（e2e 实测：流在 offline
+// 期间结束，收尾保存 fetch 直接 ERR_INTERNET_DISCONNECTED），回复于是只活在内存里 ——
+// 刷新只剩 user，再点「重新生成」就被酒馆当成新发送。
+//
+// 所以保存结果只认 fetch('/api/chats/save') 的真实响应：成功才 markRecovered + 清 pending；
+// 失败 / 没发出去就留在 genRuntime.unsaved 里退避重试（切回前台 / 网络恢复也立刻再试）。
+const CHAT_SAVE_RE = /\/api\/chats\/(?:save|group\/save)(?:[?#]|$)/;
+let persistTimer = 0;
+let persistTries = 0;
+let persistBusy = false;
+
+function schedulePersist(delay) {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => { persistTimer = 0; void flushPersist(); }, delay);
+}
+
+function dropUnsaved() {
+    genRuntime.unsaved = null;
+    persistTries = 0;
+    if (persistTimer) { clearTimeout(persistTimer); persistTimer = 0; }
+}
+
+/** 记下「这份 chat（含刚补回的回复）还没确认写进文件」。同一条 capture 不重置起点。 */
+function noteUnsaved(id, chatId) {
+    const cur = genRuntime.unsaved;
+    if (cur && cur.id === String(id) && cur.chatId === String(chatId)) return;
+    genRuntime.unsaved = { id: String(id || ''), chatId: String(chatId || ''), at: Date.now() };
+    persistTries = 0;
+    schedulePersist(1200);
+}
+
+function nextPersistDelay() {
+    persistTries += 1;
+    return Math.min(30000, 500 * 2 ** Math.min(persistTries, 6));
+}
+
+/** 一次保存请求的结局（来自 fetch 观察器）。 */
+function onChatSaveSettled(chatId, ok, startedAt) {
+    const unsaved = genRuntime.unsaved;
+    if (!unsaved || unsaved.chatId !== chatId) return;
+    if (ok) {
+        // 只认「记下未保存之后才发起的保存」：更早的旧快照成功不算数
+        if (startedAt < unsaved.at) return;
+        markRecovered(unsaved.id);
+        consumePending(unsaved.id);
+        dropUnsaved();
+        return;
+    }
+    if (!persistBusy) schedulePersist(nextPersistDelay());
+}
+
+/** 立刻尝试保存一次（要等酒馆自己的生成收尾结束，否则它的那次保存可能还占着 isChatSaving）。 */
+async function flushPersist() {
+    const unsaved = genRuntime.unsaved;
+    if (!unsaved || persistBusy) return;
+    let ctx;
+    try { ctx = SillyTavern.getContext(); } catch { return; }
+    if (String(ctx.chatId || '') !== unsaved.chatId) {
+        // 切到别的聊天了：内存里已经不是这份内容，绝不能拿它去写旧文件。
+        // 不标 recovered、不清 pending —— 切回去时 recover() 还能再补一次。
+        dropUnsaved();
+        return;
+    }
+    let generating = false;
+    try { generating = typeof document !== 'undefined' && Boolean(document.body?.dataset?.generating); } catch { /* ignore */ }
+    if (generating) { schedulePersist(500); return; }
+    persistBusy = true;
+    try {
+        await ctx.saveChat?.();   // 酒馆的 saveChatConditional；成败只看 fetch 观察器
+    } catch { /* ignore */ }
+    persistBusy = false;
+    if (genRuntime.unsaved === unsaved) schedulePersist(nextPersistDelay());
+}
+
 /**
- * 酒馆正常把这次响应读完 → pending 使命完成：标记已恢复过 + 清掉。
+ * 恢复流程把回复合并进内存后调用：先记「未落盘」，立刻存一次。
+ * 成功由观察器确认（并 markRecovered + consumePending），失败会自己退避重试。
+ * @returns {Promise<boolean>} 是否已确认保存成功
+ */
+async function persistChatAfterRecovery(ctx, id) {
+    noteUnsaved(id, String(ctx.chatId || ''));
+    await flushPersist();
+    return !genRuntime.unsaved;
+}
+
+/**
+ * 酒馆正常把这次响应读完 → 接着等酒馆自己的收尾保存真的落盘。
  *
- * 这是主 bug 的闸门：以前正常结束后 pending 永远留着，下一次用户发消息、
- * 新请求还没把新 id 写进 pending 的那段时间里，recover()/watchdog() 会拿这条旧捕获
- * 当成本次后台结果再补一遍（还会停掉正在生成的新回复）。
+ * - 以前这里一读完就 markRecovered + 清 pending：可酒馆的收尾保存可能根本写不成
+ *   （断网被 fetch 拒绝、或 isChatSaving 超时静默 return），recover() 却因为
+ *   alreadyRecovered 提前 return —— 回复只剩在内存里，刷新就没了。
+ * - 现在读完只 noteUnsaved；保存成功的响应由 fetch 观察器确认后才 markRecovered +
+ *   consumePending，失败就留着 pending，之后 visibilitychange / online / 定时器都会再补。
+ *
  * clone 的副本只用来等流结束，不影响酒馆自己读 response。
  * 读流断了（停止 / 切后台）不算正常收尾 —— 那正是后台恢复要处理的场景。
  */
@@ -129,8 +221,15 @@ function watchGenerationEnd(response, id) {
         void (async () => {
             try {
                 while (!(await reader.read()).done) { /* drain */ }
-                markRecovered(id);
-                consumePending(id);
+                let chatId = '';
+                try { chatId = String(SillyTavern.getContext().chatId || ''); } catch { /* ignore */ }
+                if (!chatId) {
+                    // 没开聊天的生成（理论上没有）：维持旧行为，否则永远等不到保存确认
+                    markRecovered(id);
+                    consumePending(id);
+                    return;
+                }
+                noteUnsaved(id, chatId);
             } catch { /* 断流：交给 recover / watchdog */ } finally {
                 try { reader.releaseLock(); } catch { /* ignore */ }
             }
@@ -149,7 +248,23 @@ export function installFetchWrapper() {
     originalFetch = original;
     window.fetch = async (input, init = {}) => {
             const url = typeof input === 'string' ? input : /** @type {Request} */ (input)?.url;
-            if (!url || !GEN_RE.test(url)) return original(input, init);
+            if (!url || !GEN_RE.test(url)) {
+                // 聊天保存：酒馆自己会吞掉失败，这里替它盯住真实结果
+                if (url && CHAT_SAVE_RE.test(url)) {
+                    const startedAt = Date.now();
+                    let chatId = '';
+                    try { chatId = String(SillyTavern.getContext().chatId || ''); } catch { /* ignore */ }
+                    try {
+                        const res = await original(input, init);
+                        onChatSaveSettled(chatId, Boolean(res.ok), startedAt);
+                        return res;
+                    } catch (error) {
+                        onChatSaveSettled(chatId, false, startedAt);
+                        throw error;
+                    }
+                }
+                return original(input, init);
+            }
             // 已经确认过没有后端：直接走原地址，不再每次都撞一个 404
             if (Backend.knownAbsent()) return original(input, init);
             // 诊断：让服务端知道「包装器真的看到了生成请求」以及当时的开关状态
@@ -255,10 +370,14 @@ export const ResumeGen = {
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
+                // 上次流读完后酒馆的收尾保存没成功（断网 / 被 isChatSaving 挡住）：回来先补存
+                void flushPersist();
                 void this.recover();
                 void this.watchdog();
             }
         });
+        // 网络恢复也是同一件事：之前在断网时没存成的回复，尽快写回文件
+        try { window.addEventListener?.('online', () => void flushPersist()); } catch { /* ignore */ }
         document.addEventListener('click', (event) => {
             const target = event.target instanceof Element ? event.target.closest('#mes_stop') : null;
             if (!target) return;
@@ -377,6 +496,8 @@ export const ResumeGen = {
         if (!enabled()) return;
         // 没确认有后端就不查：这些接口都不存在，只会白打 404
         if (!Backend.available('0.8.2')) return;
+        // 之前流读完但酒馆的收尾保存没成功（断网 / 被 isChatSaving 挡住）：先补存一次
+        if (genRuntime.unsaved) void flushPersist();
         // 并发锁：recover 有 5 个入口（init / 切回前台 / 换聊天 / 看门狗 / 自己的 3s 重试），
         // 同一瞬间进来两次会各自读到「还没恢复过」，于是同一条回复被 push 两遍、saveChat 两次。
         if (genRuntime.recovering) return;
@@ -462,10 +583,11 @@ export const ResumeGen = {
             const chat = ctx.chat || [];
             const last = chat[chat.length - 1];
             const shown = String(last?.mes || '');
-            // 内存里已经是同一段内容（比如页面重开后读到的就是服务端追加的那条）：无事可做
+            // 内存里已经是同一段内容（比如原流读完了）：不重复合并，但要确认它真的存档了。
+            // 以前这里直接 return；现在 ST 自己的收尾保存可能失败（断网被吞 / isChatSaving
+            // 超时），保存成功才由观察器 markRecovered + 清 pending，失败就留着下次再补。
             if (last && shown === data.text) {
-                consumePending(data.id);
-                markRecovered(data.id);
+                await persistChatAfterRecovery(ctx, data.id);
                 return;
             }
             if (isGenerating()) {
@@ -516,10 +638,10 @@ export const ResumeGen = {
                     const updated = ctx.eventTypes?.MESSAGE_UPDATED || 'message_updated';
                     void ctx.eventSource?.emit?.(updated, chat.length - 1);
                 } catch { /* ignore */ }
-                try { await ctx.saveChat?.(); } catch { /* ignore */ }
-                consumePending(data.id);
-                markRecovered(data.id);
-                toast(`后台生成已完成，已补全（${data.text.length} 字）`, []);
+                // 保存成功才由观察器确认收尾；失败会留在 unsaved 里自动重试，pending 也先留着
+                const saved = await persistChatAfterRecovery(ctx, data.id);
+                toast(saved ? `后台生成已完成，已补全（${data.text.length} 字）`
+                    : `后台生成已完成，已补全（${data.text.length} 字），保存失败，稍后自动重试`, []);
                 return;
             }
             if (last && last.is_user === true) {
@@ -538,10 +660,9 @@ export const ResumeGen = {
                     chat.push(message);
                     try { ctx.addOneMessage(message); } catch { /* 渲染失败也要保存 */ }
                     // 合并完由浏览器统一保存这一次（聊天文件的唯一写入者）
-                    await ctx.saveChat?.();
-                    consumePending(data.id);
-                    markRecovered(data.id);
-                    toast(`后台生成已完成，已追加一条（${data.text.length} 字）`, []);
+                    const saved = await persistChatAfterRecovery(ctx, data.id);
+                    toast(saved ? `后台生成已完成，已追加一条（${data.text.length} 字）`
+                        : `后台生成已完成，已追加一条（${data.text.length} 字），保存失败，稍后自动重试`, []);
                     return;
                 } catch { /* fallthrough */ }
             }

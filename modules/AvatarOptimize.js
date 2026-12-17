@@ -90,6 +90,18 @@ function applyToImage(img) {
     img.setAttribute('src', `${THUMB_BASE}?file=${encodeURIComponent(name)}&w=${WIDTH}`);
 }
 
+/** 这次 DOM 变动里有没有新增 <img>（头像只可能是图片）：没有就不必排一次全页扫描。 */
+function addedHasImage(records) {
+    const has = (node) => node.nodeType === 1
+        && (node.tagName === 'IMG' || Boolean(node.querySelector?.('img')));
+    for (const record of records) {
+        for (const node of record.addedNodes) {
+            if (has(node)) return true;
+        }
+    }
+    return false;
+}
+
 function scan(root = document) {
     const list = root.querySelectorAll
         ? root.querySelectorAll(`${CONTAINERS} img`)
@@ -139,7 +151,11 @@ export const AvatarOptimize = {
         installed = true;
         try { scan(document); } catch { /* ignore */ }
         try {
-            observer = new MutationObserver(() => scheduleScan());
+            observer = new MutationObserver((records) => {
+                // 聊天流式输出时 body 每秒变很多次，但几乎不含 <img>；以前每次都会排队
+                // 做两次全页查询（CONTAINERS 里的头像 + 全页 User Avatars 兜底）。
+                if (addedHasImage(records)) scheduleScan();
+            });
             observer.observe(document.body, { childList: true, subtree: true });
         } catch { /* 没有 MutationObserver 就只在启动时扫一次 */ }
     },
