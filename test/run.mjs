@@ -13,7 +13,7 @@ import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveW
 import { rootOf, nextIndex, nextTreeIndex, descendantsOf, withoutSubtree, sortPersonaIds, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
-import { ResumeGen } from '../modules/ResumeGen.js';
+import { ResumeGen, installFetchWrapper, unmountFetchWrapper } from '../modules/ResumeGen.js';
 import { reuseFetch } from '../modules/SettingsCache.js';
 import { AvatarOptimize } from '../modules/AvatarOptimize.js';
 import { SettingsPersist } from '../modules/SettingsPersist.js';
@@ -758,6 +758,291 @@ test('停止通知：不清 pending（清掉看门狗就查不到服务端状态
         fetch: async () => ({ ok: true, status: 200 }),
     }, () => ResumeGen.stopServer());
     assert.deepEqual(JSON.parse(storage.getItem('stmd.gen.pending')), { id: 'g-3', startedAt: 1 });
+});
+
+/** 让 Backend.available('0.8.2') 为真（recover / watchdog 的第一步）。 */
+const readyBackendState = () => JSON.stringify({
+    version: '0.8.70', caps: { generation: { available: true } },
+    checkedAt: Date.now(), absentUntil: 0, result: 'ok',
+});
+
+const jsonReply = (value, status = 200) => new Response(JSON.stringify(value), {
+    status, headers: { 'content-type': 'application/json' },
+});
+/** init() 只允许跑一次；它注册的 generation_started 回调留给后面的用例复用。 */
+let resumeGenHandlers = null;
+
+test('后台生成恢复：正常读完后消费 pending，不会把旧捕获留给下一次 messages', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-1', chat: [], name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const calls = [];
+    const originalFetch = async (url, init) => {
+        calls.push({ url: String(url), init });
+        return new Response('data: {"choices":[{"delta":{"content":"新回复"}}]}\n\n', {
+            status: 200, headers: { 'content-type': 'text/event-stream' },
+        });
+    };
+    const fetchStub = async () => new Response('{}', { status: 200 });
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: originalFetch },
+        fetch: fetchStub,
+    }, async () => {
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"messages":[]}',
+            });
+            const pending = JSON.parse(storage.getItem('stmd.gen.pending') || 'null');
+            assert.ok(pending?.id, '请求发出后应写入 pending');
+            assert.equal(pending.chatId, 'chat-1', 'pending 要记住所属聊天');
+            const sent = calls.find((call) => call.url.includes('/gen-proxy'));
+            assert.ok(sent, '生成请求应转给插件代理');
+            assert.equal(sent.init.headers['x-tt-chat'], 'chat-1');
+
+            await response.text(); // 模拟酒馆正常把这次响应读完
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            assert.equal(storage.getItem('stmd.gen.pending'), null, '正常读完必须清 pending');
+            assert.equal(storage.getItem('stmd.gen.recovered'), pending.id, '同一条捕获要标为已处理');
+
+            // text-completions 的流也是 SSE：必须标成 chat 让捕获器解析 choices[0].text。
+            const second = await window.fetch('/api/backends/text-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            assert.equal(calls[calls.length - 1].init.headers['x-tt-capture-type'], 'chat');
+            await second.text();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        } finally {
+            unmountFetchWrapper();
+        }
+    });
+});
+
+test('后台生成恢复：旧 pending（早于最后一条 user 消息）不能把上一条回复插进新问题后面', async () => {
+    // 事故复现：上一条生成正常结束、pending 残留旧 id；用户又发了新消息，
+    // 新请求的 id 还没写进 pending 时 recover() 被触发。
+    const storage = fakeStorage({
+        'stmd.backend.v2': readyBackendState(),
+        'stmd.gen.pending': JSON.stringify({ id: 'old-capture', chatId: 'chat-1', startedAt: Date.now() - 60000 }),
+    });
+    const chat = [
+        { is_user: true, mes: '旧问题', send_date: new Date(Date.now() - 70000).toISOString() },
+        { is_user: false, mes: '旧回复', name: '角色', send_date: new Date(Date.now() - 60000).toISOString() },
+        { is_user: true, mes: '刚发的新问题', send_date: new Date().toISOString() },
+    ];
+    const before = chat.length;
+    const calls = [];
+    const ctx = {
+        chatId: 'chat-1', chat, name2: '',
+        getRequestHeaders: () => ({}),
+        saveChat: async () => {},
+        stopGeneration: () => { throw new Error('不能为了旧捕获停掉新生成'); },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null },
+        fetch: async (url) => {
+            calls.push(String(url));
+            if (String(url).includes('/generation/get')) {
+                return jsonReply({ ok: true, id: 'old-capture', status: 'ok', text: '旧回复', finishedAt: Date.now() });
+            }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(chat.length, before, '旧捕获不能被追加成新的 assistant 消息');
+        assert.equal(chat[chat.length - 1].mes, '刚发的新问题');
+        assert.equal(calls.some((url) => url.includes('/generation/get')), false, '早于新消息的旧 pending 不能拿去查恢复');
+    });
+});
+
+test('后台生成恢复：别的聊天的 pending 不参与当前聊天的恢复', async () => {
+    const storage = fakeStorage({
+        'stmd.backend.v2': readyBackendState(),
+        'stmd.gen.pending': JSON.stringify({ id: 'other-chat-capture', chatId: 'chat-other', startedAt: Date.now() }),
+    });
+    const chat = [{ is_user: true, mes: '当前聊天的问题', send_date: new Date().toISOString() }];
+    const calls = [];
+    const ctx = {
+        chatId: 'chat-1', chat, name2: '',
+        getRequestHeaders: () => ({}), saveChat: async () => {},
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null },
+        fetch: async (url) => {
+            calls.push(String(url));
+            if (String(url).includes('/generation/get')) {
+                return jsonReply({ ok: true, id: 'other-chat-capture', status: 'ok', text: '别的聊天回复', finishedAt: Date.now() });
+            }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(chat.length, 1, '别的聊天的捕获不能写进当前聊天');
+        assert.equal(calls.some((url) => url.includes('/generation/get')), false);
+    });
+});
+
+test('后台生成恢复：新一轮生成开始就作废旧 pending（拼提示词阶段也不能拿旧捕获）', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const handlers = {};
+    resumeGenHandlers = handlers;
+    const ctx = {
+        chatId: '', chat: [], name2: '',
+        getRequestHeaders: () => ({}),
+        eventTypes: { GENERATION_STARTED: 'generation_started', CHAT_CHANGED: 'chat_id_changed' },
+        eventSource: { on: (name, fn) => { handlers[name] = fn; } },
+    };
+    const documentStub = {
+        addEventListener: () => {}, getElementById: () => null, querySelector: () => null,
+        body: { dataset: {} }, visibilityState: 'visible',
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: documentStub,
+        window: {},
+        setInterval: () => 0,
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        ResumeGen.init(); // 模块级 installed 只允许 init 一次；本文件里没有别处调它
+        await new Promise((resolve) => setTimeout(resolve, 10)); // 等 init 尾部那次 recover（chatId 为空会直接返回）
+        const key = 'stmd.gen.pending';
+        storage.setItem(key, JSON.stringify({ id: 'old', chatId: 'c', startedAt: 1 }));
+        handlers['generation_started']('normal', {}, false);
+        assert.equal(storage.getItem(key), null, '新生成开始应作废旧 pending');
+        storage.setItem(key, JSON.stringify({ id: 'old2', chatId: 'c', startedAt: 1 }));
+        handlers['generation_started']('quiet', {}, false);
+        assert.ok(storage.getItem(key), 'quiet 辅助生成不能清主生成的 pending');
+    });
+});
+
+test('后台生成恢复：quiet 辅助生成不接管、不写 pending', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const storageBefore = storage.getItem('stmd.gen.pending');
+    const calls = [];
+    const original = async (url) => { calls.push(String(url)); return new Response('{}', { status: 200 }); };
+    const ctx = {
+        chatId: 'chat-1', chat: [], name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {},
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: original },
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        resumeGenHandlers['generation_started']('quiet', {}, false);
+        installFetchWrapper();
+        try {
+            await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
+            assert.equal(calls.length, 1);
+            assert.equal(calls[0], '/api/backends/chat-completions/generate', 'quiet 生成直接走原地址');
+            assert.equal(storage.getItem('stmd.gen.pending'), storageBefore, 'quiet 不写 pending');
+
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
+            assert.match(calls[1], /\/gen-proxy\?/, '普通生成仍走代理');
+            assert.ok(storage.getItem('stmd.gen.pending'), '普通生成照常写 pending');
+        } finally {
+            unmountFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+        }
+    });
+});
+
+test('后台生成恢复：上游 502 不重发；代理自己的错误（带 x-tt-proxy-error）才回退原地址', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-1', chat: [], name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {},
+    };
+    let mode = 'upstream-502';
+    const calls = [];
+    const original = async (url) => {
+        calls.push(String(url));
+        const viaProxy = String(url).includes('/gen-proxy');
+        if (viaProxy && mode === 'upstream-502') return new Response('{"error":{"message":"bad gateway"}}', { status: 502 });
+        if (viaProxy && mode === 'proxy-error') return new Response('{}', { status: 504, headers: { 'x-tt-proxy-error': '1' } });
+        return new Response('{}', { status: 200 });
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: original },
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        installFetchWrapper();
+        try {
+            const first = await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
+            assert.equal(first.status, 502);
+            assert.equal(calls.length, 1, '上游 502 不能重发（重发=重复生成）');
+
+            mode = 'proxy-error';
+            const second = await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
+            assert.equal(second.status, 200);
+            assert.equal(calls.length, 3);
+            assert.match(calls[1], /\/gen-proxy\?/);
+            assert.equal(calls[2], '/api/backends/chat-completions/generate', '代理自己的错才回退原地址');
+        } finally {
+            unmountFetchWrapper();
+        }
+    });
+});
+
+test('后台生成恢复：占位消息 "..." 回来也能补上，swipes 同步更新', async () => {
+    const storage = fakeStorage({
+        'stmd.backend.v2': readyBackendState(),
+        'stmd.gen.pending': JSON.stringify({ id: 'cap-placeholder', chatId: 'chat-1', startedAt: Date.now() - 1000 }),
+    });
+    const chat = [{
+        is_user: false, is_system: false, name: '角色', mes: '...',
+        swipes: ['...'], swipe_id: 0, swipe_info: [{}], extra: {},
+    }];
+    let saved = 0;
+    const ctx = {
+        chatId: 'chat-1', chat, name2: '角色',
+        getRequestHeaders: () => ({}),
+        saveChat: async () => { saved += 1; },
+        stopGeneration: () => { throw new Error('不应打断'); },
+    };
+    const fakeEl = () => ({ style: {}, appendChild() {}, addEventListener() {}, remove() {} });
+    const documentStub = {
+        getElementById: () => null,
+        querySelector: () => null,
+        createElement: fakeEl,
+        body: { appendChild() {}, dataset: {} },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: documentStub,
+        setTimeout: () => 0,
+        fetch: async (url) => {
+            if (String(url).includes('/generation/get')) {
+                return jsonReply({
+                    ok: true, id: 'cap-placeholder', status: 'ok',
+                    text: '后台补全的一段正文', finishedAt: Date.now(),
+                });
+            }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(chat[0].mes, '后台补全的一段正文', '占位 "..." 也应自动补上');
+        assert.equal(chat[0].swipes[0], '后台补全的一段正文', 'swipes 要一起更新，不能还留着 "..."');
+        assert.equal(saved, 1, '补全后要保存聊天');
+    });
 });
 
 console.log('SettingsCache.js');

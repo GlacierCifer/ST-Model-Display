@@ -56,6 +56,15 @@ function writePending(value) {
     } catch { /* ignore */ }
 }
 
+/**
+ * 只消费「还是同一条」的 pending（传 null = 无条件清）。
+ * 慢半拍的旧请求收尾，不能把新一次生成刚写进来的 pending 一起清掉。
+ */
+function consumePending(id) {
+    const current = readPending();
+    if (current && (!id || current.id === id)) writePending(null);
+}
+
 /** 同一条捕获只处理一次：否则每次切回页面都会重放旧内容。 */
 function markRecovered(id) {
     try {
@@ -140,6 +149,33 @@ function putIntoInput(text) {
 }
 
 let originalFetch = null;
+/** 酒馆正在进行的生成类型（GENERATION_STARTED 的 type）；quiet 不是聊天回复，不走捕获。 */
+let currentGenerationType = '';
+
+/**
+ * 酒馆正常把这次响应读完 → pending 使命完成：标记已恢复过 + 清掉。
+ *
+ * 这是主 bug 的闸门：以前正常结束后 pending 永远留着，下一次用户发消息、
+ * 新请求还没把新 id 写进 pending 的那段时间里，recover()/watchdog() 会拿这条旧捕获
+ * 当成本次后台结果再补一遍（还会停掉正在生成的新回复）。
+ * clone 的副本只用来等流结束，不影响酒馆自己读 response。
+ * 读流断了（停止 / 切后台）不算正常收尾 —— 那正是后台恢复要处理的场景。
+ */
+function watchGenerationEnd(response, id) {
+    try {
+        if (!response?.body) return;
+        const reader = response.clone().body.getReader();
+        void (async () => {
+            try {
+                while (!(await reader.read()).done) { /* drain */ }
+                markRecovered(id);
+                consumePending(id);
+            } catch { /* 断流：交给 recover / watchdog */ } finally {
+                try { reader.releaseLock(); } catch { /* ignore */ }
+            }
+        })();
+    } catch { /* 没有 clone 能力：退回旧路径 */ }
+}
 
 /**
  * 把生成请求转到插件代理的 fetch 包装。
@@ -161,19 +197,24 @@ export function installFetchWrapper() {
 
             const path = new URL(url, location.href).pathname;
             const id = uuid();
-            const type = /chat-completions/.test(path) ? 'chat' : 'text';
+            // chat-completions 与 text-completions 的流都是 SSE（choices[0].delta.content / choices[0].text）。
+            // 以前 text-completions 标成 text，捕获器会把 "data: {...}" 原文当正文。
+            const type = 'chat';
             const target = `${PROXY}?target=${encodeURIComponent(path)}`;
-            writePending({ id, target: path, startedAt: Date.now() });
+            // 酒馆的 quiet 生成（摘要 / 扩展的内部调用）也走同一个 URL，但它不是聊天回复：
+            // 不走代理、不写 pending、不捕获，免得冲掉主生成的 pending 或被当成回复补回聊天。
+            if (currentGenerationType === 'quiet') return original(input, init);
             try {
                 const ctx = SillyTavern.getContext();
-            const character = ctx.characters?.[ctx.characterId];
-            const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
-            // 只带「存到哪个聊天文件」的索引；角色名等上下文 ST 的请求体里本来就有
-            // 必须 encodeURIComponent：HTTP 头只能是 ISO-8859-1，中文 chatId 直接塞进去
-            // 会让 fetch 抛 "String contains non ISO-8859-1 code point"，整个代理静默失效
-            if (!ctx.groupId && ctx.chatId) {
-                headers['x-tt-chat'] = encodeURIComponent(String(ctx.chatId));
-            }
+                const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
+                // 只带「存到哪个聊天文件」的索引；角色名等上下文 ST 的请求体里本来就有
+                // 必须 encodeURIComponent：HTTP 头只能是 ISO-8859-1，中文 chatId 直接塞进去
+                // 会让 fetch 抛 "String contains non ISO-8859-1 code point"，整个代理静默失效
+                if (!ctx.groupId && ctx.chatId) {
+                    headers['x-tt-chat'] = encodeURIComponent(String(ctx.chatId));
+                }
+                // pending 记下所属聊天：恢复时发现不是当前聊天，就绝不自动合并（防跨聊补内容）
+                writePending({ id, chatId: String(ctx.chatId || ''), target: path, startedAt: Date.now() });
                 const response = await original(target, { ...init, headers });
                 // 没装后端时插件路由是 404（酒馆的 HTML 404 页）：退回原地址。
                 // 注意不能把所有 404 都当「没后端」——上游也可能返回 JSON 的 404（比如模型名不对），那种要原样交给酒馆。
@@ -182,17 +223,20 @@ export function installFetchWrapper() {
                         const text = await response.clone().text();
                         if (/^\s*<!doctype html/i.test(text) || /<html[\s>]/i.test(text.slice(0, 200))) {
                             Backend.noteAbsent();
-                            writePending(null);
+                            consumePending(id);
                             return original(input, init);
                         }
                     } catch { /* 读不到就按上游 404 处理 */ }
                 }
-                // 只有代理自己挂了（502）才回退原地址；4xx/5xx（含 429）原样交给酒馆
-                if (response.status === 502 && !init?.signal?.aborted) {
-                    writePending(null);
+                // 只有代理自己造的错误（后端带 x-tt-proxy-error 头）才回退原地址。
+                // 上游模型/酒馆回的状态码（包括 502）原样交给酒馆：之前按 502 就重发，可能重复生成、重复扣费。
+                const proxyError = response.headers?.get?.('x-tt-proxy-error') === '1';
+                if (proxyError && !init?.signal?.aborted) {
+                    consumePending(id);
                     return original(input, init);
                 }
-                if (response.status >= 400) writePending(null);
+                if (response.status >= 400) consumePending(id);
+                else watchGenerationEnd(response, id);
                 return response;
             } catch (error) {
                 // 用户点停止 / 页面冻结导致的 AbortError：绝不能当代理失败去重发
@@ -201,7 +245,7 @@ export function installFetchWrapper() {
                 try {
                     if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?fallback=1&err=' + encodeURIComponent(String(error?.message || error)), { keepalive: true }).catch(() => {});
                 } catch { /* ignore */ }
-                writePending(null);
+                consumePending(id);
                 return original(input, init);
             }
     };
@@ -265,6 +309,21 @@ export const ResumeGen = {
         setInterval(() => {
             if (document.body.dataset.generating) void this.watchdog();
         }, 5000);
+        // 新的一次「聊天生成」开始 → 上一轮留在 pending 里的旧捕获立即作废。
+        // 从 GENERATION_STARTED 到新请求把新 id 写进 pending 还有一段时间（拼提示词 / 数 token），
+        // 这段时间里旧 pending 会被 recover()/watchdog() 当成「这次的后台结果」。
+        try {
+            const ctx = SillyTavern.getContext();
+            const started = ctx.eventTypes?.GENERATION_STARTED || 'generation_started';
+            ctx.eventSource?.on?.(started, (type, _options, dryRun) => {
+                if (dryRun) return;
+                currentGenerationType = type || '';
+                if (type === 'quiet') return; // 辅助生成不产生聊天消息，不碰主生成的 pending
+                this._stuck = 0;
+                this._retry = 0;
+                consumePending(null);
+            });
+        } catch { /* ignore */ }
         // 页面重开时 init 里那次 recover 往往还没打开聊天（拿不到 chatId），等聊天加载后再查一遍
         try {
             const ctx = SillyTavern.getContext();
@@ -312,6 +371,8 @@ export const ResumeGen = {
             if (!document.body.dataset.generating) return;
             const pending = readPending();
             if (!pending?.id) return;
+            // 别的聊天的 pending 不能拿来判断「当前这次」是否卡住
+            if (pending.chatId && pending.chatId !== String(SillyTavern.getContext().chatId || '')) return;
             if (Date.now() - Number(pending.startedAt || 0) < 10000) return;
             if (this._watchBusy) return;
             this._watchBusy = true;
@@ -368,8 +429,18 @@ export const ResumeGen = {
             let data = null;
 
             const pending = readPending();
-            if (pending?.id) {
-                const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pending.id)}`, { headers });
+            // 旧格式（没有 chatId）或别的聊天的 pending 不拿来用：宁可走「最新捕获」兜底或让用户手动补，
+            // 也不能把别的聊天的旧回复自动合并进当前聊天。
+            let pendingHere = pending?.id && pending.chatId === chatId ? pending : null;
+            if (pendingHere) {
+                // 防呆：最后一条已经是更新的 user 消息（发送时间晚于 pending.startedAt）
+                // → 这是上一次生成留下的旧 pending（新请求还没写新 id），不能当成这次的。
+                const tail = ctx.chat[ctx.chat.length - 1];
+                const sentAt = tail?.is_user ? Date.parse(String(tail.send_date || '')) : 0;
+                if (sentAt && !(Number(pendingHere.startedAt) >= sentAt)) pendingHere = null;
+            }
+            if (pendingHere?.id) {
+                const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pendingHere.id)}`, { headers });
                 if (response.ok) data = await response.json();
             }
             // pending 丢了也能恢复：取当前聊天最新一条捕获（服务端每聊天只留最新）
@@ -385,7 +456,7 @@ export const ResumeGen = {
                     if (response.ok) data = await response.json();
                 }
             }
-            if (!data?.ok || !data.text || data.text.length < 4) return;
+            if (!data?.ok) return;
 
             if (data.status === 'running') {
                 this._retry = (this._retry || 0) + 1;
@@ -393,6 +464,8 @@ export const ResumeGen = {
                 return;
             }
             this._retry = 0;
+            // running 还没吐字时也要继续轮询，所以长度判断放在 running 分支之后
+            if (!data.text || data.text.length < 4) return;
             // 同一条捕获只处理一次；太旧的不再处理——否则每次切回页面都会重放上一轮的旧内容
             if (alreadyRecovered(data.id)) return;
             if (data.finishedAt && Date.now() - data.finishedAt > RECOVER_WINDOW_MS) {
@@ -401,13 +474,13 @@ export const ResumeGen = {
             }
             if (['error', 'stopped'].includes(data.status)) {
                 markRecovered(data.id);
-                writePending(null);
+                consumePending(data.id);
                 return;
             }
             if (data.persisted) {
                 // 老版本后端会替我们把回复写进聊天文件；现在的后端只存捕获（单一写入者），
                 // 这个分支只是给还没升级的后端留的兼容路径。
-                writePending(null);
+                consumePending(data.id);
                 const chat = ctx.chat || [];
                 const last = chat[chat.length - 1];
                 console.debug('[stmd-resume] persisted', {
@@ -435,7 +508,7 @@ export const ResumeGen = {
             const shown = String(last?.mes || '');
             // 内存里已经是同一段内容（比如页面重开后读到的就是服务端追加的那条）：无事可做
             if (last && shown === data.text) {
-                writePending(null);
+                consumePending(data.id);
                 markRecovered(data.id);
                 return;
             }
@@ -444,18 +517,28 @@ export const ResumeGen = {
             }
             // 只在「这条捕获就是本浏览器发起的那一条」时自动合并；换设备 / pending 被覆盖时
             // 交给用户点按钮，免得把几小时前的旧回复插进已经聊远了的话题。
-            const ours = Boolean(pending?.id) && pending.id === data.id;
+            const ours = Boolean(pendingHere?.id) && pendingHere.id === data.id;
             if (!ours) {
                 toast(`后台生成完成（${data.text.length} 字），回来补上：`, [
                     ['复制', () => void copyText(data.text)],
                     ['放入输入框', () => putIntoInput(data.text)],
                 ]);
-                writePending(null);
+                consumePending(data.id);
                 markRecovered(data.id);
                 return;
             }
-            if (last && last.is_user !== true && (shown.length === 0 || data.text.startsWith(shown))) {
+            // 流式生成一开始会放一条正文是 "..." 的占位消息。以前这里不把 "..." 当成空，
+            // 「还没收到第一个字就切后台」回来就永远自动补不上，只弹一个 toast。
+            const placeholderOnly = shown === '...';
+            if (last && last.is_user !== true && (shown.length === 0 || placeholderOnly || data.text.startsWith(shown))) {
                 last.mes = data.text;
+                // 占位时 swipes 里还存着 "..." 或半截文本：一起更新，之后点滑动 / 重生成才不会退回占位内容。
+                try {
+                    if (Array.isArray(last.swipes)) {
+                        const at = Number.isInteger(last.swipe_id) ? last.swipe_id : 0;
+                        last.swipes[at] = data.text;
+                    }
+                } catch { /* swipes 结构不认识就只改正文 */ }
                 const lastEl = document.querySelector('#chat .mes.last_mes .mes_text');
                 if (lastEl) {
                     // 不能直接 textContent：那会把 Markdown / 代码围栏 / 前端卡的 HTML 全拍成纯文本，
@@ -478,7 +561,7 @@ export const ResumeGen = {
                     void ctx.eventSource?.emit?.(updated, chat.length - 1);
                 } catch { /* ignore */ }
                 try { await ctx.saveChat?.(); } catch { /* ignore */ }
-                writePending(null);
+                consumePending(data.id);
                 markRecovered(data.id);
                 toast(`后台生成已完成，已补全（${data.text.length} 字）`, []);
                 return;
@@ -500,7 +583,7 @@ export const ResumeGen = {
                     try { ctx.addOneMessage(message); } catch { /* 渲染失败也要保存 */ }
                     // 合并完由浏览器统一保存这一次（聊天文件的唯一写入者）
                     await ctx.saveChat?.();
-                    writePending(null);
+                    consumePending(data.id);
                     markRecovered(data.id);
                     toast(`后台生成已完成，已追加一条（${data.text.length} 字）`, []);
                     return;
@@ -510,7 +593,7 @@ export const ResumeGen = {
                 ['复制', () => void copyText(data.text)],
                 ['放入输入框', () => putIntoInput(data.text)],
             ]);
-            writePending(null);
+            consumePending(data.id);
             markRecovered(data.id);
         } catch { /* 取不到就下次再说 */ } finally {
             this._recovering = false;
