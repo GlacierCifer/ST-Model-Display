@@ -934,7 +934,9 @@ ${rows}
         const chip = document.getElementById(`stmd_beta_${feature.id}_state`);
         if (chip) {
             const info = STATE_TEXT[state.state] || STATE_TEXT.error;
-            chip.textContent = info.text;
+            // 有的 feature 的「不可用」不是后端的问题（例如 Service Worker 在 iOS App 的 WebView 里没有）。
+            // interpret() 可以给一个 label 覆盖默认的「后端不可用」字样，原因仍写在 detail 里。
+            chip.textContent = state.label || info.text;
             chip.dataset.tone = info.tone;
             chip.title = state.detail || '';
         }

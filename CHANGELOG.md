@@ -1,3 +1,12 @@
+## 1.17.231 — 2026-12-18
+
+### 修复（「设置跨会话复用」不可用时的误导文案）
+
+- 「不可用」不一定代表后端挂了：iOS App 的 WKWebView 默认不提供 Service Worker。现在 SettingsPersist 的 interpret 会返回
+  自定义 label：没有 Service Worker 时显示「此环境不支持」，不是安全上下文时显示「需 HTTPS」，并把原因写成 
+  「不是后端问题：…」；说明文字也补了 iOS App 的限制。
+- 新增机制：feature 的 interpret 可返回 label 覆盖默认的 STATE_TEXT 文案（modules/Beta.js setState）。
+
 ## 1.17.230 — 2026-12-18
 
 ### 文案（性能优化页：「启动加速」改名「本体性能补丁」）

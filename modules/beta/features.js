@@ -521,7 +521,8 @@ export const BETA_FEATURES = [
         note: '酒馆每次冷启动都整包拉一次设置（线上 gzip 后约 0.92 MB）。开启后由 Service Worker 先核对内容指纹，'
             + '没变就直接用上次缓存，变了才重新下载。需要后端 0.8.14 起、https 或 localhost。'
             + '<br><br>它和上面的源码补丁不同：不改酒馆任何文件、不需要重启，缓存只存在当前浏览器里；'
-            + '指纹不一致或后端不可达时会自动退回正常下载。',
+            + '指纹不一致或后端不可达时会自动退回正常下载。'
+            + '<br><br>⚠️ iOS App 的 WKWebView 默认不支持 Service Worker（会显示「此环境不支持」，那不是后端坏了）；用 Safari 或桌面浏览器打开同一地址才能用。',
         probePath: '/api/plugins/tavern-tools/settings/hash',
         isEnabled: () => SettingsPersist.enabled(),
         onToggle: (on) => SettingsPersist.setEnabled(on),
@@ -538,12 +539,16 @@ export const BETA_FEATURES = [
                 // 把实际原因写出来：浏览器不支持 SW，还是这个地址不被认为是安全上下文
                 const origin = globalThis.location?.origin || '未知地址';
                 const reasons = [];
+                const noSW = !globalThis.navigator?.serviceWorker;
                 if (!globalThis.isSecureContext) reasons.push('页面不是安全上下文（当前地址 ' + origin + '）');
-                if (!globalThis.navigator?.serviceWorker) reasons.push('浏览器没有 Service Worker（或已被禁用）');
+                if (noSW) reasons.push('浏览器没有 Service Worker（或已被禁用）');
                 return {
                     state: 'unavailable',
-                    detail: '无法启用：' + (reasons.join('；') || '浏览器条件不满足')
-                        + '。Service Worker 只允许 https、http://127.0.0.1 或 http://localhost',
+                    // 这不是后端挂了：iOS App 的 WKWebView 默认不提供 navigator.serviceWorker。
+                    // 用一个不同的 chip 文案，别再和「真的后端不可用」混在一起。
+                    label: noSW ? '此环境不支持' : '需 HTTPS',
+                    detail: '不是后端问题：' + (reasons.join('；') || '浏览器条件不满足')
+                        + '。Service Worker 需要 https 或 localhost；iOS App 的 WebView 不支持（请用 Safari 打开同一地址）',
                 };
             }
             return { state: 'ready', detail: SettingsPersist.enabled() ? '已开启：冷启动复用设置响应' : '已关闭：每次冷启动都重新下载' };
