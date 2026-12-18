@@ -29,6 +29,12 @@ export const ThemeColorModule = {
     _bgCheckTimer: null,   // 观察器回调的延迟检查（等 background-image 过渡开始）
     _lastUrl: '',
     _running: false,
+    _pollTimer: null,      // 可见时的低频兜底检查（事件漏了也能自愈）
+    _onVisible: null,
+    _failedUrl: '',        // 最近一次取色失败的壁纸地址（冷却期内不重复重试）
+    _failedAt: 0,
+    _elementListeners: [], // [元素, 事件名, handler]：unwatch 时一起摘
+    _bgLateTimer: null,     // 过渡结束后的二次检查（Safari 过渡中读到的还是旧图）
 
     init() {
         const settings = this.getSettings();
@@ -106,9 +112,20 @@ export const ThemeColorModule = {
     },
 
     checkWallpaper(reason) {
-        if (!this.getSettings().enabled || !this.getSettings().auto) return;
+        const settings = this.getSettings();
+        if (!settings.enabled || !settings.auto) return;
         const url = this.getWallpaperUrl();
-        if (url && url !== this._lastUrl) this.extract(reason);
+        if (!url) return;
+        // 以「上次成功取色时的壁纸」为准：失败时 imageUrl 不变，下一次检查还会再试
+        if (url === settings.imageUrl && settings.accent && settings.dominant) {
+            this._lastUrl = url;
+            return;
+        }
+        if (this._running) return;
+        // 取色失败（外链 CORS / 图片加载失败 / 取不到色）后 60 秒内不再拿同一张图反复重试
+        if (this._failedUrl === url && Date.now() - this._failedAt < 60000) return;
+        this._lastUrl = url;
+        void this.extract(reason);
     },
 
     watch() {
@@ -125,20 +142,34 @@ export const ThemeColorModule = {
                     // 等约一帧、过渡开始后再读，才能拿到 cross-fade 里的目标壁纸。
                     clearTimeout(this._bgCheckTimer);
                     this._bgCheckTimer = setTimeout(() => this.checkWallpaper('bg-changed'), 80);
+                    // iOS Safari 在过渡期间 getComputedStyle 可能一直返回旧图 → 80ms 那次会
+                    // 直接 return，然后就没有后续触发了。等过渡结束再查一次（配合下面的 transitionend）。
+                    clearTimeout(this._bgLateTimer);
+                    this._bgLateTimer = setTimeout(() => this.checkWallpaper('bg-late'), 800);
                 });
                 observer.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
                 this._observers.push(observer);
+                // 过渡自然结束的精确信号（主题的 --animation-duration-3x 变了也能兜住）
+                const onTransitionEnd = (event) => {
+                    if (event && event.propertyName && !String(event.propertyName).includes('background')) return;
+                    this.checkWallpaper('transitionend');
+                };
+                el.addEventListener('transitionend', onTransitionEnd);
+                this._elementListeners.push([el, 'transitionend', onTransitionEnd]);
             }
         }
 
-        // 换壁纸/切聊天的事件源（酒馆自己发的）。换聊天背景、切主题这类不一定动行内样式，
-        // 以前靠 4 秒轮询兜底，现在改用事件 + 一次延迟重查，零常驻定时器。
+        // 换壁纸/切聊天的事件源（酒馆自己发的）。
+        // 1.17.224：加了 settings_updated —— /bg 走的是 setBackground → saveSettingsDebounced →
+        // 保存成功后会 emit settings_updated。之前只盯 DOM 属性和 force_set_background，
+        // 线上出现过换了壁纸（settings 已存成金色.jpg）颜色还停在旧图那次，没再触发取色。
         const eventSource = script?.eventSource;
         const eventTypes = script?.event_types || {};
         if (eventSource) {
             const events = [
                 eventTypes.FORCE_SET_BACKGROUND || 'force_set_background',
                 eventTypes.CHAT_CHANGED || 'chat_id_changed',
+                eventTypes.SETTINGS_UPDATED || 'settings_updated',
             ].filter(Boolean);
             for (const eventName of new Set(events)) {
                 const handler = () => {
@@ -157,6 +188,19 @@ export const ThemeColorModule = {
                 });
             }
         }
+
+        // 切回前台再对一次（锁屏 / 切后台期间的事件可能丢）
+        this._onVisible = () => {
+            if (document.visibilityState !== 'hidden') this.checkWallpaper('visible');
+        };
+        document.addEventListener('visibilitychange', this._onVisible);
+
+        // 兜底：可见时每 15 秒轻量对一次（只读一次 #bg1 的 computed background-image，不发请求）。
+        // 1.17.222 之前为性能去掉了 4 秒轮询；但事件漏一次颜色就会永远停在旧图（1.17.223 实测），
+        // 15 秒一次的成本可以忽略。
+        this._pollTimer = setInterval(() => {
+            if (document.visibilityState !== 'hidden') this.checkWallpaper('poll');
+        }, 15000);
     },
 
     unwatch() {
@@ -164,12 +208,22 @@ export const ThemeColorModule = {
         this._observers = [];
         for (const unsubscribe of this._eventUnsubscribers) unsubscribe();
         this._eventUnsubscribers = [];
+        for (const [el, name, handler] of this._elementListeners) el.removeEventListener(name, handler);
+        this._elementListeners = [];
         if (this._retryTimer) clearTimeout(this._retryTimer);
         this._retryTimer = null;
         if (this._bgCheckTimer) {
             clearTimeout(this._bgCheckTimer);
             this._bgCheckTimer = null;
         }
+        if (this._bgLateTimer) {
+            clearTimeout(this._bgLateTimer);
+            this._bgLateTimer = null;
+        }
+        if (this._onVisible) document.removeEventListener('visibilitychange', this._onVisible);
+        this._onVisible = null;
+        if (this._pollTimer) clearInterval(this._pollTimer);
+        this._pollTimer = null;
     },
 
     async extract(reason = 'manual', { force = false } = {}) {
@@ -198,9 +252,13 @@ export const ThemeColorModule = {
             const result = this.analyze(pixels);
             if (!result) {
                 this.setStatus('这张壁纸取不到明显颜色（可能整体过暗/过亮）');
+                this._failedUrl = url;
+                this._failedAt = Date.now();
                 return null;
             }
             this._lastUrl = url;
+            this._failedUrl = '';
+            this._failedAt = 0;
             settings.accent = result.accent;
             settings.dominant = result.dominant;
             settings.imageUrl = url;   // 记住「这个色是从哪张壁纸取的」
@@ -213,6 +271,8 @@ export const ThemeColorModule = {
             debug('[模块-壁纸取色] 完成:', payload.accent, payload.dominant);
             return payload;
         } catch (error) {
+            this._failedUrl = url;
+            this._failedAt = Date.now();
             // 跨域壁纸读不到像素是正常情况，不打断使用
             const cors = String(error?.name || '').includes('Security') || String(error?.message || '').includes('tainted');
             this.setStatus(cors ? '这张壁纸是外链，浏览器不允许读像素（换本地壁纸即可）' : '取色失败：' + (error?.message || error));
@@ -226,7 +286,15 @@ export const ThemeColorModule = {
     loadImage(url) {
         return new Promise((resolve, reject) => {
             const img = new Image();
-            img.crossOrigin = 'anonymous';
+            // 同源壁纸不需要也不该设 crossOrigin：iOS Safari 上带 crossOrigin 的图片命中
+            // 浏览器缓存的 304 响应时，canvas 可能被标成 tainted，getImageData 直接抛
+            // SecurityError（表现就是换了壁纸后一直沿用旧色，见 1.17.223 线上）。
+            // 只有跨域壁纸才需要它来拿 CORS 许可。
+            try {
+                if (new URL(url, location.href).origin !== location.origin) img.crossOrigin = 'anonymous';
+            } catch {
+                img.crossOrigin = 'anonymous';
+            }
             img.onload = () => resolve(img);
             img.onerror = () => reject(new Error('壁纸图片加载失败'));
             img.src = url;

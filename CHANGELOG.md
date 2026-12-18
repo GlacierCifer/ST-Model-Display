@@ -1,3 +1,68 @@
+## 1.17.229 — 2026-12-18
+
+### 样式（滚动条按钮：去掉毛玻璃，底色跟随主题体色）
+
+- 试过 `backdrop-filter` 和毛玻璃纹理图：Safari 18.4+ 里祖先抽屉自带 backdrop-filter → 子元素 blur 失效
+  （WebKit Bug 290817 判 INVALID=正确行为），静态图片又不能真把底下的字糊掉，所以不折腾了：
+  按钮底 = 主题体色 15% 半透明（hover 24%），字色 inherit 主题、边框 24% / 55% 都不变。
+- 删掉 `assets/sb-frost.png`（不再使用的纹理图）。
+
+## 1.17.228 — 2026-12-18
+
+### 样式（滚动条按钮毛玻璃加重）
+
+- `.stmd-sb-btn` 的 `backdrop-filter` 从 `blur(8px)` 调到 **`blur(14px)`**（`-webkit-` 同步），
+  让按钮下面滚过的正文模糊到看不清；底色仍主题体色 7%、圆角 999px。
+
+## 1.17.227 — 2026-12-18
+
+### 样式（滚动条「应用 / 清除样式」按钮加轻毛玻璃）
+
+- `.stmd-sb-btn` 加 `backdrop-filter: blur(8px)`（+ `-webkit-` 前缀），底色仍跟随主题体色 7%；
+  按钮下滚过的正文被轻模糊掉、不再透字。不支持 backdrop-filter 的浏览器退回原来的半透明底。
+
+## 1.17.226 — 2026-12-18
+
+### 修复（滚动条「应用 / 清除样式」那一行不再吸底悬浮）
+
+- 原因：1.17.141 把设置改成单页卡片流后，`.stmd-card { overflow: hidden }` 让卡片自己变成了滚动容器，
+  卡片里 `.stmd-sb-actions { position: sticky; bottom: 0 }` 的吸底就失效了（以前放在 inline-drawer 里没有这层祖父）。
+- 改：`.stmd-card` 的 `overflow` 改成 `clip`（保留圆角裁剪，但不建立滚动容器；不认 clip 的旧浏览器退回 `hidden`）。
+- 沙盒（390×844）实测：外观 → 滚动条展开，scrollTop=0 时按钮行底边贴在滚动区底部（828 vs 834），
+  往下滚到原位后回到行内正常滚动。
+
+## 1.17.225 — 2026-12-18
+
+### 修复（壁纸取色：Safari 过渡期读到旧图 → 不自动更新）+ 样式（滚动条「应用 / 清除样式」按钮）
+
+- 补 1.17.224：`#bg1` 有 `transition: background-image`（`--animation-duration-3x` = 375ms）。
+  Chrome 过渡期间 `getComputedStyle` 返回 `cross-fade(旧, 新)`，取最后一个 url 能读到新图；
+  **iOS Safari 过渡期间返回的还是旧图** → 80ms 后那次 `checkWallpaper` 看到「没变」直接 return，
+  之后就没有任何触发了。以前有 4 秒轮询时过渡结束自然会被补上，1.17.222 之前去掉轮询后才暴露。
+  现在给 `#bg1` 等元素加 `transitionend` 监听 + 800ms 后二次检查（1.17.224 的 settings_updated /
+  visibilitychange / 15s 兜底 / 失败重试保留）。
+- 滚动条「应用 / 清除样式」：之前用的 `.menu_button` 被主题压成透明——
+  主题对抽屉 `.menu_button` 的 `background: transparent; border: none` 里 `:is()` 带了 `#extensionsMenu`，
+  优先级高过我们的 id 规则。现改为 `.stmd-sb-btn`，和人设分支的「建立分支 / 成为分支」同一套主题色药丸：
+  边框 = 主题体色 24%，底 = 体色 7%，hover 55% / 12%，圆角 999px，字色继承主题（不再固定颜色）。
+
+## 1.17.224 — 2026-12-18
+
+### 修复（换壁纸后「壁纸取色」不自动更新）
+
+- 线上现象（12-18 08:36 云上数据）：`background` 已切到 `金色.jpg`，但 `stmd_theme_color.imageUrl`
+  还停在 `山水.webp`（updatedAt 是换壁纸之前）→ 颜色一直是旧壁纸的灰。
+- 加固（modules/ThemeColor.js）：
+  - 触发源补全：除 `#bg1/#bg_custom/.bg` 的 style 观察与 `force_set_background` / `chat_id_changed` 外，
+    新增 `SETTINGS_UPDATED`（`/bg` → saveSettings 成功后必发）、`visibilitychange` 回前台、以及
+    可见时每 15 秒一次的轻量兜底检查（只读一次 computed background-image，不发请求）；
+  - 判断基准改成「上次成功取色的 settings.imageUrl」：失败时 imageUrl 不变，下一次检查还会再试；
+    取色失败后同一张图 60 秒冷却，避免反复解码；
+  - 同源壁纸不再设 `img.crossOrigin='anonymous'`：iOS Safari 上带 crossOrigin 的图片命中缓存 304 时
+    canvas 可能被判 tainted（getImageData 抛 SecurityError，表现就是永远沿用旧色）；跨域才设。
+- 沙盒验证：`/bg` 换两张壁纸、以及昼夜模式切换壁纸，`--stmd-wall-dominant` / `window.STModelDisplay.theme`
+  / settings 三处都跟着变；142 项单测、typecheck、build 通过。
+
 ## 1.17.223 — 2026-12-17
 
 ### 新增（外观 → 昼夜模式：页面底色）

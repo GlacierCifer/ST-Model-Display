@@ -491,8 +491,8 @@ export const settingsMethods = {
                 <div class="stmd-sb-actions">
                     <span class="stmd-dirty" id="stmd_sb_dirty" style="display:none"><i class="fa-solid fa-circle-exclamation"></i> 有未应用的改动</span>
                     <div class="stmd-sb-actions-btns">
-                        <button id="stmd_sb_apply" class="menu_button menu_button_icon"><i class="fa-solid fa-paintbrush"></i><span>应用</span></button>
-                        <button id="stmd_sb_clear" class="menu_button menu_button_icon"><i class="fa-solid fa-eraser"></i><span>清除样式</span></button>
+                        <button id="stmd_sb_apply" class="stmd-sb-btn"><i class="fa-solid fa-paintbrush"></i><span>应用</span></button>
+                        <button id="stmd_sb_clear" class="stmd-sb-btn"><i class="fa-solid fa-eraser"></i><span>清除样式</span></button>
                     </div>
                 </div>
             </div>

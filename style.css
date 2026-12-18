@@ -132,7 +132,12 @@
     border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 15%, transparent);
     border-radius: 12px;
     background: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 5%, transparent);
+    /* 不能用 overflow:hidden —— 它会让卡片自己变成一个滚动容器，卡片里面的
+       .stmd-sb-actions { position: sticky; bottom: 0 } 就吸不住了（1.17.141 改成单页卡片流后
+       滚动条「应用 / 清除样式」那行不再悬浮在底部）。overflow:clip 保留圆角裁剪，又不建立滚动容器；
+       不认 clip 的旧浏览器退回 hidden。 */
     overflow: hidden;
+    overflow: clip;
 }
 
 #misc_beautify_settings .stmd-card-head {
@@ -1314,17 +1319,28 @@
 }
 .stmd-sb-actions > * { pointer-events: auto; }
 .stmd-sb-actions-btns { display: flex; gap: 8px; flex: 1 1 auto; }
-/* 用 id 提权：主题对「抽屉里的 .menu_button」写了 background: transparent / border: none，
-   不压过它的话这两个按钮就只剩文字，滚动的正文会从字底下穿过去。 */
-html body #misc_beautify_settings .stmd-sb-actions .menu_button {
-    flex: 1 1 0; margin: 0; justify-content: center;
-    /* 主题对「抽屉里的按钮/文字」写了 color: … !important（日间 #304749、夜间浅色），
-       这里必须用 !important 才能把浅色药丸上的字固定成深色，否则夜间是白字。 */
-    color: #172422 !important;
-    background-color: color-mix(in srgb, #fff 82%, var(--stmd-accent, #7a8f88) 18%);
-    background-image: none;
-    border: 1px solid color-mix(in srgb, #000 14%, transparent);
-    box-shadow: 0 8px 20px -14px rgba(0, 0, 0, 0.55);
+/* 和人设分支的「建立分支 / 成为分支」同一套药丸观感：边框/底色都用主题体色混出来，
+   深浅主题都自然，不写死底色和文字色。
+   不用 .menu_button：主题对抽屉里的 .menu_button 写了 background: transparent / border: none
+   （它 :is() 里带 #extensionsMenu，优先级比普通 id 规则还高），会把药丸压掉只剩透底文字。 */
+html body #misc_beautify_settings .stmd-sb-actions .stmd-sb-btn {
+    flex: 1 1 0; margin: 0;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    width: auto; min-width: 0; max-width: 100%;
+    padding: 4px 10px;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 24%, transparent);
+    border-radius: 999px;
+    /* 底色跟随主题体色（半透明）：不再用 backdrop-filter / 纹理图那些花活 —— Safari 18.4+
+       祖先抽屉带 backdrop-filter 时子元素 blur 会失效，索性就用主题色半透明底。 */
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 15%, transparent);
+    box-shadow: none;
+    color: inherit;
+    font-size: 0.92em; line-height: 1.25; white-space: nowrap;
+    cursor: pointer;
+}
+html body #misc_beautify_settings .stmd-sb-actions .stmd-sb-btn:hover {
+    border-color: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 55%, transparent);
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor, #888) 24%, transparent);
 }
 .stmd-dirty {
     display: flex; align-items: center; gap: 0.35em; font-size: 0.78em; line-height: 1.4;
@@ -4464,3 +4480,4 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button {
     font-size: 12px;
 }
 html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not(:disabled) { background-color: #243247 !important; }
+
