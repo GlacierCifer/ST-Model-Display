@@ -854,6 +854,53 @@ test('后台生成恢复：正常读完后消费 pending，不会把旧捕获留
     });
 });
 
+test('后台生成恢复：聊天增量保存 /api/chats/append 成功也算落盘（CHAT_SAVE_RE 回归）', async () => {
+    // 0.8.78 把普通保存改走 /api/chats/append 时，CHAT_SAVE_RE 只认 /api/chats/save，
+    // 恢复合并后的保存虽然成功、观察器却看不到 → 一直显示「保存失败，稍后自动重试」。
+    // 这里走与上面相同的「流读完 → 保存确认」路径，只把确认请求换成 append。
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-append-1', chat: [], name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const originalFetch = async (url) => {
+        if (String(url).includes('/api/chats/append')) {
+            return new Response('{"ok":true}', { status: 200 });
+        }
+        return new Response('data: {"choices":[{"delta":{"content":"增量保存确认"}}]}\n\n', {
+            status: 200, headers: { 'content-type': 'text/event-stream' },
+        });
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: originalFetch },
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            const pending = JSON.parse(storage.getItem('stmd.gen.pending') || 'null');
+            assert.ok(pending?.id, '请求发出后应写入 pending');
+            await response.text(); // 模拟酒馆正常把这次响应读完
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            assert.ok(storage.getItem('stmd.gen.pending'), '流读完但还没确认落盘：pending 要留着');
+
+            // 酒馆的收尾保存走聊天增量保存（0.8.78 起）—— append 成功也算真的落盘。
+            const saved = await window.fetch('/api/chats/append', { method: 'POST', body: '{}' });
+            assert.equal(saved.ok, true);
+            assert.equal(storage.getItem('stmd.gen.pending'), null, 'append 成功也要清 pending');
+            assert.equal(storage.getItem('stmd.gen.recovered'), pending.id, 'append 成功也要标为已恢复');
+        } finally {
+            unmountFetchWrapper();
+            genRuntime.unsaved = null;
+        }
+    });
+});
+
 test('后台生成恢复：收尾保存失败（断网被 saveChat 吞掉）时留着 pending，网络恢复后自动补存', async () => {
     // 事故复现：流在断网期间读完了（数据是本地代理已经送过来的），酒馆的收尾保存
     // fetch 被 ERR_INTERNET_DISCONNECTED 拒绝，saveChat 自己 catch 掉 —— 回复只在内存里。
