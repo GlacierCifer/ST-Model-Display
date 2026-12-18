@@ -431,15 +431,15 @@ export const BETA_FEATURES = [
         needsBackend: 'tavern-tools',
     },
     {
-        // 启动加速：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
-        // 组里既有「改源码的补丁」，也有「不改源码、只改请求/缓存」的两项，说明写在各自的问号里。
+        // 酒馆本体性能补丁：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
+        // 每一项都是改酒馆自己源码的补丁；按「应用 / 还原」单独开关，关掉 = 从源码里去掉这段改动。
         id: 'perfPatches',
         backend: true,
         capability: 'perfPatches',
         group: 'perf',
         page: 'perf',
-        title: '启动加速',
-        note: '这些都是改酒馆前端/服务端文件来加快启动的（复用设置响应、预设与主题按需加载、扩展并行激活、首屏初始化并行）。标「需重启」的改的是服务端文件，应用后要重启酒馆；其余刷新页面即可。酒馆升级会覆盖，回来重新应用。',
+        title: '本体性能补丁',
+        note: '这些都是改酒馆自己前端/服务端文件的源码补丁，不只启动：还有设置响应复用、预设与主题按需加载、扩展并行激活、世界书预算逐条计 token 等。每项都有单独的「应用 / 还原」：还原会从源码里拿掉这段改动并按当前开关重新物化（同文件别的补丁保留），关掉就等于没打过。改了 src/** 的服务端补丁应用后要重启酒馆；其余刷新页面即可。酒馆升级会覆盖，回来重新应用。',
         probePath: '/api/plugins/tavern-tools/patches?group=perf',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
