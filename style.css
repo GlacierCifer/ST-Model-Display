@@ -831,7 +831,8 @@
     height: 5px;
     border-radius: 50%;
     background: var(--stmd-render-rim);
-    box-shadow: 0 0 7px rgba(255, 143, 138, 0.8);
+    /* 光晕跟灯点同源取色：跟随 --stmd-accent / 壁纸重点色，不再写死粉红。 */
+    box-shadow: 0 0 7px color-mix(in srgb, var(--stmd-render-rim) 80%, transparent);
     opacity: 0;
     transition: opacity 0.3s ease 0.05s;
 }
