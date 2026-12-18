@@ -121,9 +121,10 @@ let originalFetch = null;
 // 期间结束，收尾保存 fetch 直接 ERR_INTERNET_DISCONNECTED），回复于是只活在内存里 ——
 // 刷新只剩 user，再点「重新生成」就被酒馆当成新发送。
 //
-// 所以保存结果只认 fetch('/api/chats/save') 的真实响应：成功才 markRecovered + 清 pending；
-// 失败 / 没发出去就留在 genRuntime.unsaved 里退避重试（切回前台 / 网络恢复也立刻再试）。
-const CHAT_SAVE_RE = /\/api\/chats\/(?:save|group\/save)(?:[?#]|$)/;
+// 所以保存结果只认 fetch('/api/chats/save')（以及聊天增量保存新增的 /api/chats/append）的真实响应：
+// 成功才 markRecovered + 清 pending；失败 / 没发出去就留在 genRuntime.unsaved 里退避重试（切回前台 / 网络恢复也立刻再试）。
+// 少写 append 的后果：增量保存成功也观察不到 → 只有「保存失败，稍后自动重试」的 toast，恢复流程得像被卡住一样等下一轮整包保存才收尾。
+const CHAT_SAVE_RE = /\/api\/chats\/(?:save|group\/save|append)(?:[?#]|$)/;
 let persistTimer = 0;
 let persistTries = 0;
 let persistBusy = false;

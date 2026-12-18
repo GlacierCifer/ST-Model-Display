@@ -1,3 +1,11 @@
+## 1.17.232 — 2026-12-18
+
+### 修复（0.8.78 聊天增量保存让「后台生成恢复」的保存确认失灵）
+
+- ResumeGen.js 的 CHAT_SAVE_RE 只认 /api/chats/save 与 /api/chats/group/save；聊天增量保存把普通保存改走
+  /api/chats/append 后，恢复流程的保存成功响应观察不到 → toast 显示「保存失败，稍后自动重试」。
+- 现在正则也认 /api/chats/append（同样要 res.ok 才算成功）。实测/逻辑：恢复合并后第一次 saveChat 走 append 即可被观察到并 confirm。
+
 ## 1.17.231 — 2026-12-18
 
 ### 修复（「设置跨会话复用」不可用时的误导文案）
