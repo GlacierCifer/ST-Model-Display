@@ -1,11 +1,11 @@
 {
     "display_name": "小美化集",
-    "version": "1.17.237",
+    "version": "1.17.238",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.17.237",
-    "css": "style.css?v=1.17.237",
+    "js": "bundle.js?v=1.17.238",
+    "css": "style.css?v=1.17.238",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {

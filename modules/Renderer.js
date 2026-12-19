@@ -63,6 +63,7 @@ const rt = {
     observerBound: false,
     domObserver: null,           // 插件/非流式输出绕过标准事件直接写 DOM 时的兜底扫描
     domScanTimer: 0,
+    chatReinitTimer: 0,          // 切聊天/新会话后合并成一次重新初始化
     messageHandlerBound: false,
     memoryEventsBound: false,
     hiddenTimer: null,
@@ -1040,7 +1041,8 @@ function bindEvents() {
         const types = ctx.eventTypes || ctx.event_types || {};
         const names = [
             'CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_UPDATED',
-            'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSAGE_EDITED', 'CHAT_CHANGED', 'MORE_MESSAGES_LOADED',
+            'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSAGE_EDITED',
+            'CHAT_CHANGED', 'CHAT_LOADED', 'CHAT_CREATED', 'MORE_MESSAGES_LOADED',
         ];
         if (src) {
             rt.eventSource = src;
@@ -1056,15 +1058,16 @@ function bindEvents() {
             names.forEach(key => {
                 const name = types[key] || key.toLowerCase();
                 // 事件名与「是否全量扫描」的对应：只有这几类才需要扫整个聊天
-                const full = key === 'CHAT_CHANGED' || key === 'MORE_MESSAGES_LOADED';
+                const full = key === 'MORE_MESSAGES_LOADED';
                 on(name, (arg) => {
                     if (!rt.enabled) return;
-                    if (key === 'CHAT_CHANGED') {
-                        // 只做复位，不借 setGenerating(false) 当复位用：它会跑 streamScan(true)，
-                        // 在新聊的最后一条上凭空建一个流式视图（隐藏原生正文、又没有源码入口）。
-                        destroyAllStreamViews();
-                        resetStreamRuntime();
-                        pruneRecords();
+                    // 切聊天 / 新会话 / 加载完成：直接走一次完整的 destroy + init，
+                    // 和用户手点「关闭再打开」完全同路径——旧观察器、旧记录、旧事件绑定全部重建，
+                    // 避免只做局部复位时新会话的第一条 HTML 卡漏扫。
+                    // 酒馆同一次切换会连着发 CHAT_CHANGED / CHAT_LOADED / CHAT_CREATED，用定时器合并成一次。
+                    if (key === 'CHAT_CHANGED' || key === 'CHAT_LOADED' || key === 'CHAT_CREATED') {
+                        RendererModule.restartAfterChatSwitch();
+                        return;
                     }
                     if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED' || key === 'MESSAGE_EDITED') {
                         // 内容被改写：这条消息上的流式卡作废，交回归内渲染重新算
@@ -1243,6 +1246,7 @@ export const RendererModule = {
         rt.eventBindings = [];
         rt.observerBound = false;
         if (rt.domScanTimer) { clearTimeout(rt.domScanTimer); rt.domScanTimer = 0; }
+        if (rt.chatReinitTimer) { clearTimeout(rt.chatReinitTimer); rt.chatReinitTimer = 0; }
         if (rt.domObserver) { rt.domObserver.disconnect(); rt.domObserver = null; }
         if (rt.messageHandlerBound) {
             try { window.removeEventListener('message', handleCardMessage); } catch { /* ignore */ }
@@ -1265,6 +1269,19 @@ export const RendererModule = {
             }
             wrap.remove();
         });
+    },
+
+    /** 切聊天后稳定地重建整套运行时（相当于用户手点一次「关闭再打开」）。 */
+    restartAfterChatSwitch() {
+        if (rt.chatReinitTimer) { clearTimeout(rt.chatReinitTimer); rt.chatReinitTimer = 0; }
+        // 同一次切换里 CHAT_CHANGED / CHAT_LOADED / CHAT_CREATED 可能隔着几个异步任务先后到，
+        // 合并 60ms 再重建，避免同一会话连着重初始化两三次（会闪两次）。
+        rt.chatReinitTimer = setTimeout(() => {
+            rt.chatReinitTimer = 0;
+            if (!readSettings().enabled) return;
+            this.destroy();
+            this.init();
+        }, 60);
     },
 
     /** 诊断用：看记录/挂载/包裹数量（排查泄漏） */
@@ -1528,8 +1545,6 @@ async function askConfirm(text) {
     window.__stmdLastPrompt = text;
     return window.confirm(text);
 }
-
-
 
 
 
