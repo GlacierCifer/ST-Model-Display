@@ -1,3 +1,20 @@
+## 1.17.239 — 2026-12-19
+
+### 优化（Apple 渲染器切会话：不再每次整个 destroy+init，改学酒馆助手的全量重算 + 按消息重算）
+
+- 1.17.238 用「每个 CHAT_CHANGED / CHAT_LOADED / CHAT_CREATED 都 destroy+init」来保证新会话恢复，
+  能修好但太重：每次切会话重新绑所有事件、观察器、平台/高亮，还会重复跑接管检查。
+- 现在照酒馆助手的做法分三种入口：
+  - `CHAT_LOADED`（酒馆把当前聊天加载并画完的可靠信号，也是酒馆助手 `rerenderAll` 用的）：只重建**渲染状态**
+    （流式复位、卸下已挂 iframe、清记录和挂载队列、还原旧包裹、重接 IO/DOM 观察器 → 从当前 DOM 全量扫描），
+    不拆事件监听、不重绑平台与 hljs；
+  - `CHAT_CHANGED` 轻复位 + 扫一次，`CHAT_CREATED` 扫一次，不再全量重建；
+  - 普通消息事件仍只扫那条消息；DOM 观察器兜底也改成收集发生变动的 `mesid`，只 `requestScan(messageId)`，
+    找不到 mesid 才全量扫。另外会检查 `#chat` 节点是否被换掉并重接 observer。
+- `MESSAGE_DELETED` 改成全量扫描（删除楼层后，渲染深度的起点会变，和酒馆助手一样需要重新核对）。
+- 本地 WebKit 实测：选聊天、DOM 无事件插入消息、同 mesid 替换消息、开新会话都正常渲染；
+  全程 `init` / `destroy` 调用数保持 0（没有再把开关整套重开）。`npm run typecheck` / `npm run build` / `npm test`（145 项）通过。
+
 ## 1.17.238 — 2026-12-19
 
 ### 修复（每次开新会话都要把 Apple 渲染器关一下再开才渲染）

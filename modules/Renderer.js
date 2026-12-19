@@ -62,8 +62,10 @@ const rt = {
     eventBindings: [],           // [[事件名, handler]]：destroy 时逐个 removeListener
     observerBound: false,
     domObserver: null,           // 插件/非流式输出绕过标准事件直接写 DOM 时的兜底扫描
+    domObserverTarget: null,     // 当前 observer 盯的是哪个 #chat（主题/插件可能换掉节点）
     domScanTimer: 0,
-    chatReinitTimer: 0,          // 切聊天/新会话后合并成一次重新初始化
+    domScanIds: new Set(),       // 兜底扫描只重算发生变动的消息；找不到 mesid 才全量
+    domScanNeedsAll: false,
     messageHandlerBound: false,
     memoryEventsBound: false,
     hiddenTimer: null,
@@ -547,6 +549,49 @@ function requestScan({ all = false, messageId = null } = {}) {
             });
         }
     });
+}
+
+function clearPendingScan() {
+    const rafId = rt.scanPending.rafId;
+    if (rafId) { try { cancelAnimationFrame(rafId); } catch { /* ignore */ } }
+    rt.scanPending = { all: false, ids: new Set(), rafId: 0 };
+}
+
+/** 把当前 DOM 里的卡片还原成原生代码块（关闭 / 切聊天时用）。 */
+function unwrapRenderedWrappers() {
+    document.querySelectorAll('.stmd-render').forEach(wrap => {
+        const pre = wrap.querySelector('pre');
+        if (pre) {
+            pre.style.display = '';
+            const parent = wrap.parentElement;
+            if (parent) parent.insertBefore(pre, wrap);
+        }
+        wrap.remove();
+    });
+}
+
+/**
+ * chatLoaded：酒馆已经按当前会话把 #chat 重建好了。
+ * 像酒馆助手的 rerenderAll 一样「不信旧状态」：只重建渲染状态，从当前 DOM 全量重扫；
+ * 不拆事件监听、不重绑平台与高亮（那些和会话无关，全量重建反而贵且容易漏）。
+ */
+function resetAfterChatLoad() {
+    if (!rt.enabled) return;
+    clearPendingScan();
+    destroyAllStreamViews();
+    resetStreamRuntime();
+    if (rt.domScanTimer) { clearTimeout(rt.domScanTimer); rt.domScanTimer = 0; }
+    rt.domScanIds.clear();
+    rt.domScanNeedsAll = false;
+    for (const record of rt.mounted.slice()) unmount(record);
+    rt.mounted = [];
+    rt.mountQueue = [];
+    rt.allRecords.clear();
+    if (rt.io) { rt.io.disconnect(); rt.io = null; }
+    unwrapRenderedWrappers();
+    bindObserver(readSettings());
+    bindDomObserver();
+    requestScan({ all: true });
 }
 
 function scan(settings) {
@@ -1058,15 +1103,26 @@ function bindEvents() {
             names.forEach(key => {
                 const name = types[key] || key.toLowerCase();
                 // 事件名与「是否全量扫描」的对应：只有这几类才需要扫整个聊天
-                const full = key === 'MORE_MESSAGES_LOADED';
+                const full = key === 'MORE_MESSAGES_LOADED' || key === 'MESSAGE_DELETED';
                 on(name, (arg) => {
                     if (!rt.enabled) return;
-                    // 切聊天 / 新会话 / 加载完成：直接走一次完整的 destroy + init，
-                    // 和用户手点「关闭再打开」完全同路径——旧观察器、旧记录、旧事件绑定全部重建，
-                    // 避免只做局部复位时新会话的第一条 HTML 卡漏扫。
-                    // 酒馆同一次切换会连着发 CHAT_CHANGED / CHAT_LOADED / CHAT_CREATED，用定时器合并成一次。
-                    if (key === 'CHAT_CHANGED' || key === 'CHAT_LOADED' || key === 'CHAT_CREATED') {
-                        RendererModule.restartAfterChatSwitch();
+                    // CHAT_LOADED 是酒馆「当前聊天已经加载并画完」的信号（酒馆助手也只在它上面做
+                    // rerenderAll）：这时只重建渲染状态并从当前 DOM 全量重算，不拆事件监听。
+                    if (key === 'CHAT_LOADED') {
+                        resetAfterChatLoad();
+                        return;
+                    }
+                    if (key === 'CHAT_CHANGED') {
+                        // 只做流式复位，不借 setGenerating(false)：那会立刻 streamScan(true)，
+                        // 在新聊最后一条上凭空建一个流式视图（隐藏原生正文、没有源码入口）。
+                        destroyAllStreamViews();
+                        resetStreamRuntime();
+                        pruneRecords();
+                        requestScan({ all: true });
+                        return;
+                    }
+                    if (key === 'CHAT_CREATED') {
+                        requestScan({ all: true });
                         return;
                     }
                     if (key === 'MESSAGE_UPDATED' || key === 'MESSAGE_SWIPED' || key === 'MESSAGE_DELETED' || key === 'MESSAGE_EDITED') {
@@ -1123,34 +1179,68 @@ function bindEvents() {
 /**
  * 最后一道兜底：有些插件自己吐消息 / 非流式替换正文时，不走酒馆标准的
  * CHARACTER_MESSAGE_RENDERED 等事件，只把 HTML 写进 .mes_text。
- * 监听 #chat 的子节点变化，稍等一拍再按“全量扫描”走正常的 renderPre。
- * 生成中不扫（流式有自己的 streamScan）；我们自己的包裹也会触发一次观察，
- * 下一轮扫描看到 record 已存在不会产生新 DOM，不会形成循环。
+ * 与酒馆助手一样按消息 id 重算：监听 #chat 的子节点变化，只扫描发生了变动的楼层；
+ * 找不到 mesid 时才全量扫。生成中不扫（流式有自己的 streamScan）。
+ * 我们自己的包裹也会触发一次观察，下一轮扫描看到 record 已存在不会产生新 DOM，不会循环。
  */
 function bindDomObserver() {
-    if (rt.domObserver || typeof MutationObserver === 'undefined') return;
+    if (typeof MutationObserver === 'undefined') return;
     const chat = document.getElementById('chat');
     if (!chat) return;
+    if (rt.domObserver && rt.domObserverTarget === chat) return;
+    if (rt.domObserver) rt.domObserver.disconnect();
     rt.domObserver = new MutationObserver((records) => {
         if (!rt.enabled || rt.isGenerating) return;
         let relevant = false;
+        const ids = new Set();
+        const addMesId = (mes) => {
+            const raw = mes.getAttribute?.('mesid');
+            const id = raw == null ? NaN : Number(raw);
+            if (Number.isFinite(id)) ids.add(id);
+            else rt.domScanNeedsAll = true;
+        };
         for (const rec of records) {
             const target = rec.target instanceof Element ? rec.target : rec.target.parentElement;
-            if (target?.closest?.('.mes_text')) { relevant = true; break; }
+            const host = target?.closest?.('.mes_text') || target?.closest?.('.mes');
+            if (host) {
+                relevant = true;
+                const mes = host.closest('.mes');
+                if (mes) addMesId(mes);
+            }
             if (rec.type !== 'childList') continue;
             for (const node of rec.addedNodes) {
                 if (!(node instanceof Element)) continue;
-                if (node.matches('.mes') || node.querySelector('.mes_text')) { relevant = true; break; }
+                if (node.matches('.mes')) {
+                    relevant = true;
+                    addMesId(node);
+                } else if (node.closest?.('.mes')) {
+                    relevant = true;
+                    addMesId(node.closest('.mes'));
+                } else if (node.querySelector('.mes_text')) {
+                    relevant = true;
+                    const mesList = [...node.querySelectorAll('.mes')];
+                    if (mesList.length) mesList.forEach(addMesId);
+                    else rt.domScanNeedsAll = true;
+                }
             }
-            if (relevant) break;
         }
-        if (!relevant || rt.domScanTimer) return;
-        rt.domScanTimer = setTimeout(() => {
-            rt.domScanTimer = 0;
-            if (rt.enabled && !rt.isGenerating) requestScan({ all: true });
-        }, 220);
+        if (!relevant) return;
+        for (const id of ids) rt.domScanIds.add(id);
+        if (!rt.domScanTimer) {
+            rt.domScanTimer = setTimeout(() => {
+                rt.domScanTimer = 0;
+                if (!rt.enabled || rt.isGenerating) return;
+                const pendingIds = [...rt.domScanIds];
+                const all = rt.domScanNeedsAll;
+                rt.domScanIds.clear();
+                rt.domScanNeedsAll = false;
+                if (all || pendingIds.length === 0) requestScan({ all: true });
+                else pendingIds.forEach((id) => requestScan({ messageId: id }));
+            }, 220);
+        }
     });
     rt.domObserver.observe(chat, { childList: true, subtree: true, characterData: true });
+    rt.domObserverTarget = chat;
 }
 
 export const RendererModule = {
@@ -1246,8 +1336,10 @@ export const RendererModule = {
         rt.eventBindings = [];
         rt.observerBound = false;
         if (rt.domScanTimer) { clearTimeout(rt.domScanTimer); rt.domScanTimer = 0; }
-        if (rt.chatReinitTimer) { clearTimeout(rt.chatReinitTimer); rt.chatReinitTimer = 0; }
+        rt.domScanIds.clear();
+        rt.domScanNeedsAll = false;
         if (rt.domObserver) { rt.domObserver.disconnect(); rt.domObserver = null; }
+        rt.domObserverTarget = null;
         if (rt.messageHandlerBound) {
             try { window.removeEventListener('message', handleCardMessage); } catch { /* ignore */ }
             rt.messageHandlerBound = false;
@@ -1260,28 +1352,7 @@ export const RendererModule = {
         if (rt.io) { rt.io.disconnect(); rt.io = null; }
         unpatchHljs();
         removePlatformProfile();
-        document.querySelectorAll('.stmd-render').forEach(wrap => {
-            const pre = wrap.querySelector('pre');
-            if (pre) {
-                pre.style.display = '';
-                const parent = wrap.parentElement;
-                if (parent) { parent.insertBefore(pre, wrap); }
-            }
-            wrap.remove();
-        });
-    },
-
-    /** 切聊天后稳定地重建整套运行时（相当于用户手点一次「关闭再打开」）。 */
-    restartAfterChatSwitch() {
-        if (rt.chatReinitTimer) { clearTimeout(rt.chatReinitTimer); rt.chatReinitTimer = 0; }
-        // 同一次切换里 CHAT_CHANGED / CHAT_LOADED / CHAT_CREATED 可能隔着几个异步任务先后到，
-        // 合并 60ms 再重建，避免同一会话连着重初始化两三次（会闪两次）。
-        rt.chatReinitTimer = setTimeout(() => {
-            rt.chatReinitTimer = 0;
-            if (!readSettings().enabled) return;
-            this.destroy();
-            this.init();
-        }, 60);
+        unwrapRenderedWrappers();
     },
 
     /** 诊断用：看记录/挂载/包裹数量（排查泄漏） */
@@ -1545,8 +1616,3 @@ async function askConfirm(text) {
     window.__stmdLastPrompt = text;
     return window.confirm(text);
 }
-
-
-
-
-
