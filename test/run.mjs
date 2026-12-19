@@ -57,22 +57,30 @@ test('前端卡判定：<head>、单独 <html>、单独 </body> 不算', () => {
     assert.equal(isFrontendText('教程里提到 <html> 和 <head>'), false);
 });
 
-test('宽松前端卡判定：常见 HTML 片段 / script / 纯链接也算，普通代码不算', () => {
+test('宽松前端卡判定：照酒馆助手范围（html> / <head> / <body）', () => {
     assert.equal(isFrontendText('<div>只有片段</div>'), false);
-    assert.equal(isFrontendText('<div>只有片段</div>', true), true);
-    assert.equal(isFrontendText('<style>body{color:red}</style>', true), true);
-    assert.equal(isFrontendText('<script>alert(1)</script>', true), true);
+    assert.equal(isFrontendText('<div>只有片段</div>', true), false);
+    assert.equal(isFrontendText('<details><summary>小下拉框</summary>内容</details>', true), false);
+    assert.equal(isFrontendText('<select><option>选项</option></select>', true), false);
+    assert.equal(isFrontendText('<style>body{color:red}</style>', true), false);
+    assert.equal(isFrontendText('<script>alert(1)</script>', true), false);
+    // 酒馆助手按子串 'html>' 判断，所以大写 DOCTYPE html> 也会命中。
     assert.equal(isFrontendText('<!DOCTYPE html><p>x</p>', true), true);
-    assert.equal(isFrontendText('https://example.com/card.html', true), true);
-    assert.equal(isFrontendText('<!-- xb-src: https://example.com -->', true), true);
+    assert.equal(isFrontendText('https://example.com/card.html', true), false);
+    assert.equal(isFrontendText('<!-- xb-src: https://example.com -->', true), false);
+    // 酒馆助手 isFrontend 的三个 includes：大小写敏感。
+    assert.equal(isFrontendText('<div>没有 body</div><html><div>x</div>', true), true);
+    assert.equal(isFrontendText('<div>只有 head</div><head>', true), true);
+    assert.equal(isFrontendText('<div>只有 body 开头</div><body class="x">', true), true);
+    assert.equal(isFrontendText('<HEAD>大写不认</HEAD>', true), false);
     assert.equal(isFrontendText('console.log("hello")', true), false);
-    assert.equal(isFrontendText('for (let i = 0; i < 3; i++) {}', true), false);
-    // 严格模式（默认）不变：普通的 div 片段/纯链接仍不算。
-    assert.equal(isFrontendText('https://example.com/card.html'), false);
+    // 严格模式（默认）不变。
+    assert.equal(isFrontendText('<div>snippet</div><head>', true), true);
+    assert.equal(isFrontendText('<div>snippet</div><head>'), false);
 });
 
-test('宽松切段：<div> 片段也能当卡', () => {
-    const fragment = '<div>不是完整文档但能当卡</div>';
+test('宽松切段：<head> 片段能当卡（酒馆助手同样认）', () => {
+    const fragment = '<div>不是完整文档但带 head</div><head>';
     assert.deepEqual(splitMessage(box(pre(fragment)), 1).map((s) => s.type), ['text']);
     assert.deepEqual(
         splitMessage(box(pre(fragment)), 1, (text) => isFrontendText(text, true)).map((s) => s.type),

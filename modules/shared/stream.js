@@ -5,19 +5,17 @@
  *  单独的 </body>、以及 <html>/<head> 字样不算——教程里出现一个标签就被当卡执行，口子太宽。 */
 export const FRONTEND_RE = /<body[\s>]|<html[\s>][\s\S]*<\/html\s*>/i;
 
-// 宽松识别（Apple 渲染器的开关，默认关）：兼容其他渲染器会当成前端卡的常见写法。
-// 严格模式只认 <body> / 完整 <html>…</html>，避免把教程里出现的 HTML 字样当卡。
-const WIDE_FRONTEND_CONTAINS_RE = /<!doctype\s+html\b|<html[\s>]|<script[\s>]|<!--\s*xb-src\s*:/i;
-const WIDE_HTML_START_RE = /^\s*(?:<!--[\s\S]*?-->\s*)*<\/?[a-z][a-z0-9:-]*(?:\s|>|\/)/i;
-const WIDE_URL_ONLY_RE = /^\s*https?:\/\/\S+\s*$/i;
+// 宽松识别（Apple 渲染器的开关，默认关）：照搬酒馆助手 src/util/is_frontend.ts 的 isFrontend：
+//   ['html>', '<head>', '<body'].some(tag => content.includes(tag))
+// 之前我们用过「常见 HTML 标签开头 / script / 纯网址 / language-html」更宽的范围，
+// 会把 <details> 之类的小下拉框片段也当卡；酒馆助手实际没有这么宽，所以收回到它的范围。
+// 严格模式仍只认 <body> / 完整 <html>…</html>。
 
 export function isFrontendText(text, wide = false) {
     const value = String(text || '');
     if (FRONTEND_RE.test(value)) return true;
     if (!wide) return false;
-    return WIDE_FRONTEND_CONTAINS_RE.test(value)
-        || WIDE_HTML_START_RE.test(value)
-        || WIDE_URL_ONLY_RE.test(value);
+    return value.includes('html>') || value.includes('<head>') || value.includes('<body');
 }
 
 /** 内容哈希：整段 djb2（一张卡通常 2–10KB，成本可忽略）；只取首尾会漏掉中间的改动 */

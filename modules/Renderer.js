@@ -287,20 +287,9 @@ function injectMeasure(iframe) {
     }
 }
 
-function preHasHtmlLanguage(pre) {
-    try {
-        const code = pre.querySelector?.('code');
-        const cls = `${pre.getAttribute?.('class') || ''} ${code?.getAttribute?.('class') || ''}`;
-        return /\blanguage-(?:html|htm|svg|xml)\b/i.test(cls);
-    } catch {
-        return false;
-    }
-}
-
 function isFrontendPre(pre, wide = false) {
     if (!pre || pre.tagName !== 'PRE') return false;
-    const text = pre.textContent || '';
-    return isFrontendText(text, wide) || (wide === true && preHasHtmlLanguage(pre));
+    return isFrontendText(pre.textContent || '', wide);
 }
 
 function mesIdOf(pre) {
@@ -1451,11 +1440,11 @@ export const RendererModule = {
 
                 <label class="checkbox_label">
                     <input type="checkbox" id="stmd_render_wide" ${s.wideDetect ? 'checked' : ''}>
-                    <span>宽松识别（兼容其他渲染器）</span>
+                    <span>宽松识别（按酒馆助手范围）</span>
                 </label>
                 <div class="stmd-hint">默认只认含 &lt;body&gt; 或完整 &lt;html&gt;…&lt;/html&gt; 的代码块。
-                    打开后，以常见 HTML 标签 / &lt;script&gt; / &lt;style&gt; / &lt;svg&gt; 开头、含 &lt;script&gt;、纯网址、
-                    带 &lt;!-- xb-src --&gt; 或代码语言标成 html 的块也当前端卡。可能把教程里含脚本标签的示例也当卡，关掉即恢复严格判断。</div>
+                    打开后采用酒馆助手同样的识别范围：代码块含 <code>html&gt;</code>、<code>&lt;head&gt;</code>、<code>&lt;body</code>
+                    就当前端卡（不再按 &lt;div&gt;/&lt;details&gt; 开头、&lt;script&gt;、纯网址或 language-html 乱扩）。</div>
 
                 <div class="stmd-render-actions">
                     <button type="button" class="menu_button" id="stmd_render_rescan">重新扫描</button>
@@ -1539,7 +1528,6 @@ async function askConfirm(text) {
     window.__stmdLastPrompt = text;
     return window.confirm(text);
 }
-
 
 
 

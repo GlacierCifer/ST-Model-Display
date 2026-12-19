@@ -1,3 +1,17 @@
+## 1.17.237 — 2026-12-19
+
+### 修复（宽松识别范围过宽，把下拉框等小片段也塞进 iframe → 改为酒馆助手同款判定）
+
+- 1.17.236 的宽松识别放得太宽：常见 HTML 标签开头（`<details>`、`<select>`、`<style>` 等）、
+  含 `<script>`、纯网址、`language-html` 都会当卡，结果正常的小下拉框被塞进 iframe，显示成很小的滑动窗口。
+- 核对酒馆助手源码 `src/util/is_frontend.ts` 的 `isFrontend()`：
+  `['html>', '<head>', '<body'].some(tag => content.includes(tag))`。
+  1.17.237 的宽松识别只额外认这三个子串（大小写敏感，与酒馆助手一致）：含 `html>`、`<head>`、`<body` 的代码块才当卡；
+  不再按 `<div>`/`<details>`/`<style>` 开头、`<script>`、纯网址或代码语言 class 扩大范围。严格模式不变。
+  参考：https://github.com/N0VI028/JS-Slash-Runner/blob/7f657ac654a077bbbc5e171a3e0e70589e244f0e/src/util/is_frontend.ts
+- 测试：新增/调整宽松判定（`html>`、`<head>`、`<body` 认；`<div>`、`<details>`、`<style>`、`<script>`、纯网址、大写 `<HEAD>` 不认），
+  `npm run typecheck` / `npm run build` / `npm test`（145 项）通过。
+
 ## 1.17.236 — 2026-12-19
 
 ### 新增（Apple 专研渲染器：宽松识别开关，兼容其他渲染器会显示的代码块）
