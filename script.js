@@ -5,6 +5,7 @@ import { ModelDisplayModule } from './modules/ModelDisplay.js';
 import { PlaceholderModule, SloganInjectionModule } from './modules/Placeholder.js';
 import { DetailsFoldModule } from './modules/DetailsFold.js';
 import { LongChat } from './modules/LongChat.js';
+import { ChatImages } from './modules/ChatImages.js';
 import { GlobalFontModule } from './modules/GlobalFont.js';
 import { RecentFoldersModule } from './modules/RecentFolders.js';
 import { UpdaterModule } from './modules/Updater.js';
@@ -187,6 +188,7 @@ function runIncidentInits() {
     runModule('正则拖拽', () => RegexDrag.init());
     runModule('正则分组', () => RegexGroups.init());
     runModule('长聊天离屏渲染', () => LongChat.init());
+    runModule('聊天图片离屏卸载', () => ChatImages.init());
     // 头像优化要后端缩图接口：启动时不接管，等 FeatureHost 查到后端再挂（见上）
     runModule('全局字体', () => GlobalFontModule.init());
     runModule('标语注入', () => SloganInjectionModule.init());

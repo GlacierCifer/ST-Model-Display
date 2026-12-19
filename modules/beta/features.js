@@ -718,4 +718,17 @@ export const BETA_FEATURES = [
         isEnabled: () => Boolean(globalThis.__stmdLongChat?.isEnabled()),
         onToggle: (enabled) => globalThis.__stmdLongChat?.setEnabled(enabled),
     },
+    {
+        id: 'chatImageUnload',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '聊天：窗口外的图片不加载',
+        benefit: '只留屏幕内的聊天图片，滚出屏幕就卸掉；减少 iPhone Safari 用来解码大图的内存',
+        note: '只处理当前聊天的消息图片（正文、思考区、媒体附件），不碰头像、背景和图标。'
+            + '滚回来会重新加载；开启的瞬间会卸掉窗口外已加载的图。只改当前页面的加载状态，'
+            + '不改聊天记录、图片文件或顺序。关闭立即恢复所有图片。',
+        isEnabled: () => Boolean(globalThis.__stmdChatImages?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdChatImages?.setEnabled(enabled),
+    },
 ];
