@@ -1,3 +1,30 @@
+## 1.17.235 — 2026-12-19
+
+### 修复（Apple 渲染器冷启动/重启后不接管代码块；小白X默认值识别）
+
+- 主因（其他渲染器都关着也会发生）：酒馆/插件拼提示词时的预演会发 `GENERATION_STARTED`，第三个参数
+  `dryRun=true`，随后**没有** `GENERATION_ENDED`。之前一律当真实生成，把 `rt.isGenerating` 钉在 true；
+  冷启动打开聊天后，最后一条消息的 HTML 卡会被 `renderPre()` 的「生成中最后一条交给流式处理」分支跳过，
+  所以非流式插件吐出的正文一直显示原始代码块。手点「检测并接管」会先 destroy（复位生成态）再 init，所以当场好。
+- 修复：`GENERATION_STARTED` 忽略 `dryRun === true`；收到 `CHARACTER_MESSAGE_RENDERED` /
+  `USER_MESSAGE_RENDERED` 时若还卡在「生成中」但从未收到任何流式 token，就复位生成态再扫描；
+  另加 `#chat` 的 MutationObserver 兜底：插件直接写 `.mes_text` 而不发酒馆标准事件时，220ms 后补扫一次。
+- 本地沙箱复现：重载页面后打开带两张 `body/html` 前端卡的聊天，曾捕获到 `dryRun:true` 的
+  `GENERATION_STARTED`（`generating=true`）；修复后 `generating=false`、`.stmd-render`=2、iframe=2；
+  再直接向 `#chat` 追加一张不经事件的卡，1 秒内也被自动包成 `.stmd-render`（3 张）。
+
+- 原因：小白X 的 `renderEnabled` 默认是「开」（源码判断 `!== false`，设置里没有这个键时也算开）；
+  旧版接管逻辑只认 `=== true`，所以当小白X的旧设置里没保存这个键时，被误判为关闭——既不关它、也不记 `tookOver`，
+  下次重启小白X先渲染，我们的 Apple 渲染器就接不到卡；手点「检测并接管」时重新初始化一次才抢到。
+- 修复：`listActiveRenderers()` 对小白X按它的真实默认判断（总开关 `enabled !== false` 且 `renderEnabled !== false`），
+  并补 DOM 证据 `iframe.xiaobaix-iframe` / `.xiaobaix-iframe-wrapper`；接管时优先点小白X自己的
+  `#xiaobaix_render_enabled` 开关，让它的 `cleanupRenderer()` 立刻清掉已渲染的网页。
+- Apple 渲染器启动时的自动补接管不再只认以前记下的 `tookOver`：只要本渲染器已开启且检测到别的渲染器在工作，就补关并合并
+  `tookOver`；初始化当下没看到、或对方晚加载，会在 1 秒 / 3 秒后再补查。
+- 本地沙箱模拟（小白X设置只有 `{enabled:true}`、没有 renderEnabled；我们的渲染器 enabled=true、tookOver=[]）：
+  重载后 `tookOver` 自动出现 `{id:'lwb',prev:true}`，`LittleWhiteBox.renderEnabled=false`；再次重载保持；
+  重新把它设为 true 并重载，会自动再接管。typecheck / build / 143 项测试通过。
+
 ## 1.17.234 — 2026-12-19
 
 ### 新增（显示优化：聊天窗口外的图片不加载，实验开关）

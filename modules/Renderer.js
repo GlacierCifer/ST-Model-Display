@@ -60,6 +60,8 @@ const rt = {
     eventSource: null,
     eventBindings: [],           // [[事件名, handler]]：destroy 时逐个 removeListener
     observerBound: false,
+    domObserver: null,           // 插件/非流式输出绕过标准事件直接写 DOM 时的兜底扫描
+    domScanTimer: 0,
     messageHandlerBound: false,
     memoryEventsBound: false,
     hiddenTimer: null,
@@ -1063,6 +1065,13 @@ function bindEvents() {
                         // 内容被改写：这条消息上的流式卡作废，交回归内渲染重新算
                         if (Number.isFinite(Number(arg))) destroyStreamView(Number(arg));
                     }
+                    // 非流式插件可能发了 generation_started 却没发 generation_ended；
+                    // 酒馆在完整消息渲染后会发 CHARACTER_MESSAGE_RENDERED（流式路径不会发这个事件）。
+                    // 此时还没有任何流式 token → 可以确定不是流式，把卡住的生成态复位再扫描。
+                    if ((key === 'CHARACTER_MESSAGE_RENDERED' || key === 'USER_MESSAGE_RENDERED')
+                        && rt.isGenerating && !rt.streamRawText) {
+                        setGenerating(false);
+                    }
                     handleRenderEvent(full ? null : arg);
                 });
             });
@@ -1075,8 +1084,11 @@ function bindEvents() {
                 armGeneratingWatchdog();
                 scheduleStreamScan();
             });
-            // 生成开始/结束
-            on(types.GENERATION_STARTED || 'generation_started', () => {
+            // 生成开始/结束。dryRun 是酒馆/插件拼提示词时的预演（如提示词预览、统计）：
+            // 它不是真生成，也不会配一对 GENERATION_ENDED；当成生成开始会把 rt.isGenerating 钉住，
+            // 冷启动第一次加载聊天后所有代码块都继续显示原文。第三个参数 dryRun=true 必须忽略。
+            on(types.GENERATION_STARTED || 'generation_started', (type, options, dryRun) => {
+                if (dryRun === true) return;
                 if (rt.enabled) setGenerating(true);
             });
             const done = () => {
@@ -1098,6 +1110,39 @@ function bindEvents() {
     }
     bindTouchState();
     bindCardInteraction();
+}
+
+/**
+ * 最后一道兜底：有些插件自己吐消息 / 非流式替换正文时，不走酒馆标准的
+ * CHARACTER_MESSAGE_RENDERED 等事件，只把 HTML 写进 .mes_text。
+ * 监听 #chat 的子节点变化，稍等一拍再按“全量扫描”走正常的 renderPre。
+ * 生成中不扫（流式有自己的 streamScan）；我们自己的包裹也会触发一次观察，
+ * 下一轮扫描看到 record 已存在不会产生新 DOM，不会形成循环。
+ */
+function bindDomObserver() {
+    if (rt.domObserver || typeof MutationObserver === 'undefined') return;
+    const chat = document.getElementById('chat');
+    if (!chat) return;
+    rt.domObserver = new MutationObserver((records) => {
+        if (!rt.enabled || rt.isGenerating) return;
+        let relevant = false;
+        for (const rec of records) {
+            const target = rec.target instanceof Element ? rec.target : rec.target.parentElement;
+            if (target?.closest?.('.mes_text')) { relevant = true; break; }
+            if (rec.type !== 'childList') continue;
+            for (const node of rec.addedNodes) {
+                if (!(node instanceof Element)) continue;
+                if (node.matches('.mes') || node.querySelector('.mes_text')) { relevant = true; break; }
+            }
+            if (relevant) break;
+        }
+        if (!relevant || rt.domScanTimer) return;
+        rt.domScanTimer = setTimeout(() => {
+            rt.domScanTimer = 0;
+            if (rt.enabled && !rt.isGenerating) requestScan({ all: true });
+        }, 220);
+    });
+    rt.domObserver.observe(chat, { childList: true, subtree: true, characterData: true });
 }
 
 export const RendererModule = {
@@ -1126,6 +1171,41 @@ export const RendererModule = {
         return extension_settings[settingsKey()];
     },
 
+    _recovering: false,
+
+    /**
+     * 启动后的自动补接管：
+     * - 小白X 的 renderEnabled 默认是 true（旧设置里没有这个键也算开），以前按 === true 判断会漏掉它；
+     * - 小白X / 酒馆助手可能比我们晚加载，init 当下看不到它的设置或 DOM；
+     * - 之前没留下 tookOver 记录的旧状态，也要在「我们的渲染器已开启」时自动补一次。
+     */
+    async recoverTakeover() {
+        if (this._recovering || !readSettings().enabled) return;
+        const active = listActiveRenderers();
+        if (!active.length) return;
+        this._recovering = true;
+        try {
+            const res = await takeoverRenderers(active);
+            const records = res?.records || [];
+            if (!records.length) return;
+            const old = readSettings().tookOver || [];
+            const merged = old.map((r) => ({ ...r }));
+            for (const rec of records) {
+                const hit = merged.find((r) => r.id === rec.id);
+                if (hit) hit.prev = hit.prev === true || rec.prev === true;
+                else merged.push(rec);
+            }
+            this.saveSettings({ tookOver: merged });
+            this.notify(`已自动接管「${records.map((r) => r.name).join('、')}」的前端卡渲染。`);
+            if (res.needsReload) this.notify('小白X 的部分渲染设置可能需要刷新页面后才完全生效。');
+            requestAnimationFrame(() => scan(readSettings()));
+        } catch (error) {
+            debug('[苹果专研渲染] 自动接管失败', error);
+        } finally {
+            this._recovering = false;
+        }
+    },
+
     init() {
         const settings = readSettings();
         if (!settings.enabled) return;
@@ -1135,19 +1215,12 @@ export const RendererModule = {
         bindMemoryEvents();
         bindObserver(settings);
         bindEvents();
-        // 我们接管过的渲染器如果又被打开了（升级/用户手滑/其它插件），这里补一次接管再渲染
-        const took = settings.tookOver || [];
-        if (took.length) {
-            const back = listActiveRenderers().filter(a => took.some(t => t.id === a.id));
-            if (back.length) {
-                takeoverRenderers(back)
-                    .then(() => {
-                        this.notify(`已重新接管「${back.map(b => b.name).join('、')}」的前端卡渲染。`);
-                        requestAnimationFrame(() => scan(readSettings()));
-                    })
-                    .catch(() => { });
-            }
-        }
+        bindDomObserver();
+        if (!rt.domObserver) setTimeout(() => { if (rt.enabled) bindDomObserver(); }, 800);
+        // 立即补一次；再等其它扩展加载完设置/DOM 后补两次（都不依赖是否还留有 tookOver 记录）。
+        void this.recoverTakeover();
+        setTimeout(() => void this.recoverTakeover(), 1000);
+        setTimeout(() => void this.recoverTakeover(), 3000);
         // 等酒馆把消息渲染出来再扫一次
         requestAnimationFrame(() => scan(settings));
         setTimeout(() => scan(readSettings()), 1200);
@@ -1164,6 +1237,8 @@ export const RendererModule = {
         }
         rt.eventBindings = [];
         rt.observerBound = false;
+        if (rt.domScanTimer) { clearTimeout(rt.domScanTimer); rt.domScanTimer = 0; }
+        if (rt.domObserver) { rt.domObserver.disconnect(); rt.domObserver = null; }
         if (rt.messageHandlerBound) {
             try { window.removeEventListener('message', handleCardMessage); } catch { /* ignore */ }
             rt.messageHandlerBound = false;
@@ -1436,12 +1511,6 @@ async function askConfirm(text) {
     window.__stmdLastPrompt = text;
     return window.confirm(text);
 }
-
-
-
-
-
-
 
 
 

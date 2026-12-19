@@ -36,16 +36,28 @@ export const RENDERER_TARGETS = [
         name: '酒馆助手',
         settingsPath: ['tavern_helper', 'render', 'enabled'],
         toggleSelector: '#TH-render-enabled',
+        domSelector: '.TH-render iframe',
     },
     {
         id: 'lwb',
         name: '小白X',
         settingsPath: ['LittleWhiteBox', 'renderEnabled'],
-        toggleSelector: null,
+        // 小白X 的「代码块渲染」开关：点它自己的 change 会清掉已渲染的网页（直接改设置不会马上清）。
+        toggleSelector: '#xiaobaix_render_enabled',
+        domSelector: 'iframe.xiaobaix-iframe, .xiaobaix-iframe-wrapper',
+        // 小白X 的判断是 renderEnabled !== false：这个键没保存时默认就是「开」。
+        // 旧设置里没有这个键时，不能按 === true 当成关闭，否则重启后不会把它算进待接管名单。
+        isActive: () => {
+            const box = extension_settings?.LittleWhiteBox;
+            if (!box || typeof box !== 'object') return false;
+            if (box.enabled === false) return false; // 小白X 总开关关着时不算在工作
+            return box.renderEnabled !== false;
+        },
     },
 ];
 
 function readEnabled(target) {
+    if (typeof target.isActive === 'function') return target.isActive();
     const v = getPath(extension_settings, target.settingsPath);
     return v === true;
 }
@@ -54,10 +66,10 @@ function readEnabled(target) {
  * DOM 佐证：页面上真的有渲染出来的 iframe。有些版本设置字段名变了，
  * 但界面确实在渲染，这时靠这条兜底识别。
  */
-function domEvidence() {
+function domEvidence(target) {
     try {
-        const ifr = [...document.querySelectorAll('.TH-render iframe')];
-        return ifr.length > 0;
+        return typeof target.domSelector === 'string'
+            && Boolean(document.querySelector(target.domSelector));
     } catch (e) {
         return false;
     }
@@ -68,7 +80,7 @@ export function listActiveRenderers() {
     const out = [];
     for (const t of RENDERER_TARGETS) {
         const bySetting = readEnabled(t);
-        const byDom = t.id === 'jsr' ? domEvidence() : false;
+        const byDom = domEvidence(t);
         if (bySetting || byDom) {
             out.push({ ...t, prev: true, detectedBy: bySetting ? 'setting' : 'dom' });
         }
