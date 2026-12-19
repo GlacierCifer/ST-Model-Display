@@ -5,7 +5,20 @@
  *  单独的 </body>、以及 <html>/<head> 字样不算——教程里出现一个标签就被当卡执行，口子太宽。 */
 export const FRONTEND_RE = /<body[\s>]|<html[\s>][\s\S]*<\/html\s*>/i;
 
-export const isFrontendText = (text) => FRONTEND_RE.test(String(text || ''));
+// 宽松识别（Apple 渲染器的开关，默认关）：兼容其他渲染器会当成前端卡的常见写法。
+// 严格模式只认 <body> / 完整 <html>…</html>，避免把教程里出现的 HTML 字样当卡。
+const WIDE_FRONTEND_CONTAINS_RE = /<!doctype\s+html\b|<html[\s>]|<script[\s>]|<!--\s*xb-src\s*:/i;
+const WIDE_HTML_START_RE = /^\s*(?:<!--[\s\S]*?-->\s*)*<\/?[a-z][a-z0-9:-]*(?:\s|>|\/)/i;
+const WIDE_URL_ONLY_RE = /^\s*https?:\/\/\S+\s*$/i;
+
+export function isFrontendText(text, wide = false) {
+    const value = String(text || '');
+    if (FRONTEND_RE.test(value)) return true;
+    if (!wide) return false;
+    return WIDE_FRONTEND_CONTAINS_RE.test(value)
+        || WIDE_HTML_START_RE.test(value)
+        || WIDE_URL_ONLY_RE.test(value);
+}
 
 /** 内容哈希：整段 djb2（一张卡通常 2–10KB，成本可忽略）；只取首尾会漏掉中间的改动 */
 export function hashOf(text) {
@@ -25,7 +38,7 @@ export function countFences(raw) {
  * 把容器的子节点切成「文字段 / 前端卡」；最后一个未闭合的块继续当文字显示。
  * 返回的是节点引用（不克隆、不序列化）：写 DOM 由调用方按签名决定重建哪一段。
  */
-export function splitMessage(container, closedBlockCount, isFrontend = isFrontendText) {
+export function splitMessage(container, closedBlockCount, isFrontend = (text, _el) => isFrontendText(text)) {
     const segs = [];
     let buf = [];
     const flush = () => {
@@ -40,7 +53,7 @@ export function splitMessage(container, closedBlockCount, isFrontend = isFronten
         const isPre = !!el && el.tagName === 'PRE';
         const thisIndex = isPre ? preIndex++ : -1;
         // 只有「已闭合」的前端块才当卡；还没闭合的那块继续当文字（显示代码）
-        const isCard = isPre && isFrontend(el.textContent || '') && thisIndex < closedBlockCount;
+        const isCard = isPre && isFrontend(el.textContent || '', el) && thisIndex < closedBlockCount;
         if (isCard) {
             flush();
             const codeNode = typeof el.querySelector === 'function' ? el.querySelector('code') : null;

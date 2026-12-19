@@ -34,6 +34,7 @@ const DEFAULTS = Object.freeze({
     maxLive: 0,        // 同时存活的 iframe 上限；0 = 按平台自动（iOS 4 / 其他 8）
     placeholderHeight: 220, // 未挂载时的占位高度
     skipHljs: true,
+    wideDetect: false, // 宽松识别：把其他渲染器认得、但不是 <body>/完整 <html> 的代码块也当前端卡
     tookOver: [],      // 接管记录：我们关掉过的其它渲染器（用于还原）
 });
 
@@ -180,6 +181,7 @@ function readSettings() {
         maxLive,
         placeholderHeight: Number.isFinite(Number(s.placeholderHeight)) ? Math.max(40, Number(s.placeholderHeight)) : DEFAULTS.placeholderHeight,
         skipHljs: s.skipHljs !== false,
+        wideDetect: s.wideDetect === true,
         tookOver: Array.isArray(s.tookOver) ? s.tookOver : [],
     };
 }
@@ -285,9 +287,20 @@ function injectMeasure(iframe) {
     }
 }
 
-function isFrontendPre(pre) {
+function preHasHtmlLanguage(pre) {
+    try {
+        const code = pre.querySelector?.('code');
+        const cls = `${pre.getAttribute?.('class') || ''} ${code?.getAttribute?.('class') || ''}`;
+        return /\blanguage-(?:html|htm|svg|xml)\b/i.test(cls);
+    } catch {
+        return false;
+    }
+}
+
+function isFrontendPre(pre, wide = false) {
     if (!pre || pre.tagName !== 'PRE') return false;
-    return isFrontendText(pre.textContent);
+    const text = pre.textContent || '';
+    return isFrontendText(text, wide) || (wide === true && preHasHtmlLanguage(pre));
 }
 
 function mesIdOf(pre) {
@@ -446,7 +459,7 @@ function doMount(record, settings) {
 }
 
 function renderPre(pre, settings, chatLength) {
-    if (!isFrontendPre(pre)) return;
+    if (!isFrontendPre(pre, settings.wideDetect === true)) return;
     if (pre.closest('.TH-render')) return;       // 酒馆助手已接管，跳过
     if (!shouldRender(pre, settings, chatLength)) return;
     // 流式生成时最后一条交给 streamScan 处理（渲染到 .mes_text 的兄弟节点里）
@@ -744,7 +757,7 @@ function patchHljs() {
             if (el && el.tagName === 'CODE') el = el.closest('pre') || el;
             if (el && el.tagName === 'PRE') {
                 if (el.closest('.stmd-render')) return;
-                if (isFrontendText(el.textContent || '')) return;
+                if (isFrontendText(el.textContent || '', readSettings().wideDetect)) return;
             }
         } catch (e) { /* ignore */ }
         return rt.hljsOriginal.call(this, element, ...rest);
@@ -939,7 +952,10 @@ function streamScan(allowOpenLastCard = false) {
     if (!allowOpenLastCard && existing && scanSig === rt.lastStreamScanSig) return;
     rt.lastStreamScanSig = scanSig;
 
-    const segs = splitMessage(mesText, closedBlockCount);
+    const isFrontend = cfg.wideDetect
+        ? (text, el) => isFrontendPre(el, true)
+        : (text) => isFrontendText(text);
+    const segs = splitMessage(mesText, closedBlockCount, isFrontend);
     if (!segs.some(s => s.type === 'card')) return;       // 还没卡：不接管，让酒馆原生渲染
     const view = existing || createStreamView(mes, mesid);
     if (!view) return;
@@ -1433,6 +1449,14 @@ export const RendererModule = {
                     <span>前端卡跳过代码高亮</span>
                 </label>
 
+                <label class="checkbox_label">
+                    <input type="checkbox" id="stmd_render_wide" ${s.wideDetect ? 'checked' : ''}>
+                    <span>宽松识别（兼容其他渲染器）</span>
+                </label>
+                <div class="stmd-hint">默认只认含 &lt;body&gt; 或完整 &lt;html&gt;…&lt;/html&gt; 的代码块。
+                    打开后，以常见 HTML 标签 / &lt;script&gt; / &lt;style&gt; / &lt;svg&gt; 开头、含 &lt;script&gt;、纯网址、
+                    带 &lt;!-- xb-src --&gt; 或代码语言标成 html 的块也当前端卡。可能把教程里含脚本标签的示例也当卡，关掉即恢复严格判断。</div>
+
                 <div class="stmd-render-actions">
                     <button type="button" class="menu_button" id="stmd_render_rescan">重新扫描</button>
                     <button type="button" class="menu_button" id="stmd_render_takeover">检测并接管</button>
@@ -1475,6 +1499,10 @@ export const RendererModule = {
                 this.saveSettings({ skipHljs: on });
                 if (on) patchHljs(); else unpatchHljs();
             })
+            .on('change.stmdRender', '#stmd_render_wide', e => {
+                this.saveSettings({ wideDetect: e.currentTarget.checked });
+                if (readSettings().enabled) { this.destroy(); this.init(); }
+            })
             .on('click.stmdRender', '#stmd_render_rescan', () => {
                 this.rescan();
                 this.refreshStatusUi();
@@ -1511,9 +1539,6 @@ async function askConfirm(text) {
     window.__stmdLastPrompt = text;
     return window.confirm(text);
 }
-
-
-
 
 
 
