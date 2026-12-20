@@ -1628,6 +1628,16 @@ test('后端功能分类：后端功能标记为 backend:true，显示优化是�
     }
 });
 
+test('显示优化按面板分为 4 组折叠：世界书 8、预设 3、正则 2、聊天 2', () => {
+    const html = BetaModule.pageHtml('display');
+    const groups = [...html.matchAll(/<details class="stmd-display-group" data-display-group="([^"]+)">/g)].map((m) => m[1]);
+    assert.deepEqual(groups, ['世界书', '预设', '正则', '聊天']);
+    const counts = [...html.matchAll(/<summary class="stmd-display-group-head">.*?<small>(\d+) 项<\/small>/g)].map((m) => Number(m[1]));
+    assert.deepEqual(counts, [8, 3, 2, 2]);
+    assert.doesNotMatch(html, /<details class="stmd-display-group"[^>]*\bopen\b/);
+    assert.equal((html.match(/data-beta=/g) || []).length, 15);
+});
+
 console.log('Backend.js');
 
 test('后端记忆：没探测到 = 不可用，不猜', async () => {

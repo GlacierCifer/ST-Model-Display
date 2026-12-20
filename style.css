@@ -2631,6 +2631,53 @@ body[data-theme="dark"] .stmd-beta-warn {
     content: '▾ ';
 }
 
+/* 「运行环境 → 酒馆本体升级」平时不看：整段收进一个折叠，纯前端首次设置时默认展开。 */
+details.stmd-beta-maint { margin: 5px 0 1px; }
+details.stmd-beta-maint > summary {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 0;
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.86em;
+    font-weight: 600;
+    user-select: none;
+}
+details.stmd-beta-maint > summary::-webkit-details-marker { display: none; }
+details.stmd-beta-maint > summary::before { content: '▸'; opacity: 0.6; font-weight: 400; }
+details.stmd-beta-maint[open] > summary::before { content: '▾'; }
+.stmd-beta-maint-body { padding-bottom: 2px; }
+
+/* 显示优化：按被优化的面板（世界书 / 预设 / 正则 / 聊天）分组折叠。 */
+details.stmd-display-group {
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+details.stmd-display-group > summary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 0;
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.92em;
+    font-weight: 600;
+    user-select: none;
+}
+details.stmd-display-group > summary::-webkit-details-marker { display: none; }
+details.stmd-display-group > summary::before { content: '▸'; opacity: 0.6; font-weight: 400; }
+details.stmd-display-group[open] > summary::before { content: '▾'; }
+details.stmd-display-group[open] > summary {
+    border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+}
+.stmd-display-group-head small {
+    margin-left: auto;
+    font-size: 0.85em;
+    font-weight: 400;
+    opacity: 0.55;
+}
+.stmd-display-group-body { padding-bottom: 2px; }
+
 /* 「灰字」只用于不可用状态：可用时数据/效果保持正常颜色，别读起来像禁用 */
 .stmd-beta-row[data-state="ready"] .stmd-beta-line,
 .stmd-beta-row[data-state="ready"] .stmd-beta-effect {

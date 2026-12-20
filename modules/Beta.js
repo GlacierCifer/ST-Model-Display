@@ -185,6 +185,9 @@ export const BetaModule = {
                                     </div>
                                 </div>
                             </div>
+                            <details class="stmd-beta-maint" id="stmd_beta_maint"${Backend.mode() === 'installed' ? '' : ' open'}>
+                                <summary class="stmd-beta-maint-summary">运行环境与升级</summary>
+                                <div class="stmd-beta-maint-body">
                             <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">运行环境：检测中…</div>
                             <div class="stmd-beta-warn" style="margin: 4px 0 8px;">
                                 <b>兼容性提醒</b>：和「鸡尾酒（Cocktail）」「柏宝库」等同样做后端优化 / 请求改写的插件可能冲突
@@ -214,6 +217,8 @@ ${pinnedRows}
                                     ${guideHtml()}
                                 </details>
                             </div>
+                                </div>
+                            </details>
                             ${tabsHtml()}
                             ${this.pageHtml('memory')}
                             ${this.pageHtml('perf')}
@@ -245,14 +250,24 @@ ${perfRows}
                             </div>`;
         }
         if (page === 'display') {
-            const displayRows = BETA_FEATURES
-                .filter((feature) => feature.page === 'display' && !feature.inFold)
-                .map((feature) => featureRowHtml(feature))
-                .join('');
+            const displayGroups = new Map();
+            for (const feature of BETA_FEATURES) {
+                if (feature.page !== 'display' || feature.inFold) continue;
+                const panel = feature.title.split('：')[0].trim() || '其它';
+                if (!displayGroups.has(panel)) displayGroups.set(panel, []);
+                displayGroups.get(panel).push(feature);
+            }
+            const displayGroupsHtml = [...displayGroups].map(([panel, features]) => `
+                            <details class="stmd-display-group" data-display-group="${escapeHtml(panel)}">
+                                <summary class="stmd-display-group-head"><span>${escapeHtml(panel)}</span><small>${features.length} 项</small></summary>
+                                <div class="stmd-display-group-body">
+${features.map((feature) => featureRowHtml(feature)).join('')}
+                                </div>
+                            </details>`).join('');
             return `
                             <div class="stmd-tab-panel" data-page="display" hidden>
-                                <div class="stmd-beta-line stmd-display-intro">纯前端显示优化，不依赖后端；纯前端模式下也能用。关掉开关会恢复酒馆原样。</div>
-${displayRows}
+                                <div class="stmd-beta-line stmd-display-intro">纯前端显示优化，不依赖后端；纯前端模式下也能用。按面板分组，点开一组看里面的开关；关掉会恢复酒馆原样。</div>
+${displayGroupsHtml}
                             </div>`;
         }
         const rows = BETA_FEATURES
