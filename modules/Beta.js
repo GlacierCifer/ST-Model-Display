@@ -1204,6 +1204,11 @@ ${rows}
         // 「直接开关型」功能（保存压缩、设置复用）的真实状态在模块自己的设置里
         const enabled = typeof feature.isEnabled === 'function' ? Boolean(feature.isEnabled()) : Boolean(settings?.enabled);
         const ready = state.state === 'ready';
+        // 收进补丁列表里的纯前端功能，也像补丁一样用「已启用 / 已关闭」而不是「可用」。
+        if (ready && chip && typeof feature.enabledStateLabel === 'function') {
+            chip.textContent = feature.enabledStateLabel(enabled);
+            chip.dataset.tone = enabled ? 'ok' : 'off';
+        }
 
         if (toggle) {
             // 纯前端模式：所有后端功能一律显示「未勾选 + 不可用」——它们就是关着的，
