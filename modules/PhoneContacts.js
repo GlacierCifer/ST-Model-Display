@@ -19,7 +19,7 @@ import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
 import { isCooldownSatisfied } from './shared/tool-cadence.js';
 import { ChatRecordsModule } from './ChatRecords.js';
-import { installToolHintHook, attachInlineToolHint } from './shared/tool-hint.js';
+import { installToolHintDecoration, attachInlineToolHint, decorateToolHints } from './shared/tool-hint.js';
 
 const SETTINGS_KEY = 'stmd_phone_contacts';
 const TOOL_NAME = 'read_player_device_contents';
@@ -70,7 +70,7 @@ export const PhoneContactsModule = {
 
     init() {
         window.__stmdPhoneContacts = this;   // 调试/自测出口
-        installToolHintHook();
+        installToolHintDecoration();
         const settings = this.getSettings();
         this.applyState();
         debug(`[翻设备] 初始化：${settings.enabled ? '开' : '关'}`);
@@ -101,7 +101,7 @@ export const PhoneContactsModule = {
 
     mount() {
         if (this._mounted) return;
-        installToolHintHook();
+        installToolHintDecoration();
         const ctx = globalThis.SillyTavern?.getContext?.();
         if (!ctx?.registerFunctionTool) {
             debug('[翻设备] 当前酒馆没有 registerFunctionTool，跳过');
@@ -141,6 +141,7 @@ export const PhoneContactsModule = {
             this._chatHandler = () => {
                 this.restorePendingRound();
                 this.applyHint();
+                decorateToolHints();
             };
             script.eventSource?.on?.(script.event_types.CHAT_CHANGED, this._chatHandler);
         }
@@ -348,10 +349,7 @@ export const PhoneContactsModule = {
                 }
             }
         }
-        const finalIndex = chat.indexOf(finalMessage);
-        if (finalIndex >= 0 && typeof script.updateMessageBlock === 'function') {
-            try { script.updateMessageBlock(finalIndex, finalMessage); } catch (error) { debug('[翻设备] 重画最终回复失败', error); }
-        }
+        decorateToolHints();
         try { script.saveChatDebounced?.(); } catch { /* ignore */ }
         return true;
     },

@@ -4780,13 +4780,12 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
 #misc_beautify_settings .stmd-tool-toggle input[type="checkbox"] { margin: 0; }
 #misc_beautify_settings .stmd-tool-section > .sub-setting-description { margin-bottom: 5px; }
 
-/* 工具提示并进最终回复：显示在正文顶部的一行小字，不单独占楼 */
-#chat .mes .mes_text .stmd-tool-inline-hint {
-    margin: 0 0 8px;
-    padding: 0 0 8px;
-    border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-    font-size: 0.82em;
+/* 工具提示：单独一行放在用户楼和最终回复中间，不是系统楼层，也不进回复正文 */
+#chat .stmd-tool-between-hint {
+    margin: 4px 0 2px;
+    padding: 0 12px;
+    font-size: 0.85em;
     line-height: 1.4;
-    opacity: 0.68;
+    opacity: 0.66;
     text-align: center;
 }

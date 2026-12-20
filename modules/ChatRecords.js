@@ -13,7 +13,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
 import { isCooldownSatisfied } from './shared/tool-cadence.js';
-import { installToolHintHook, attachInlineToolHint } from './shared/tool-hint.js';
+import { installToolHintDecoration, attachInlineToolHint, decorateToolHints } from './shared/tool-hint.js';
 
 const SETTINGS_KEY = 'stmd_chat_records';
 const TOOL_NAME = 'read_user_chat_history';
@@ -62,7 +62,7 @@ export const ChatRecordsModule = {
     },
 
     init() {
-        installToolHintHook();
+        installToolHintDecoration();
         this.applyState();
         debug(`[翻聊天记录] 初始化：${this.isEnabled() ? '开' : '关'}`);
     },
@@ -87,7 +87,7 @@ export const ChatRecordsModule = {
 
     mount() {
         if (this._mounted) return;
-        installToolHintHook();
+        installToolHintDecoration();
         const ctx = globalThis.SillyTavern?.getContext?.();
         if (!ctx?.registerFunctionTool) {
             debug('[翻聊天记录] 当前酒馆没有 registerFunctionTool，跳过');
@@ -126,6 +126,7 @@ export const ChatRecordsModule = {
             this._chatHandler = () => {
                 this.restorePendingRound();
                 this.applyHint();
+                decorateToolHints();
             };
             script.eventSource?.on?.(script.event_types.CHAT_CHANGED, this._chatHandler);
         }
@@ -411,10 +412,7 @@ export const ChatRecordsModule = {
                 }
             }
         }
-        const finalIndex = chat.indexOf(finalMessage);
-        if (finalIndex >= 0 && typeof script.updateMessageBlock === 'function') {
-            try { script.updateMessageBlock(finalIndex, finalMessage); } catch (error) { debug('[翻聊天记录] 重画最终回复失败', error); }
-        }
+        decorateToolHints();
         try { script.saveChatDebounced?.(); } catch { /* ignore */ }
         return true;
     },

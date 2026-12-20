@@ -1,16 +1,16 @@
 {
     "display_name": "小美化集",
-    "version": "1.19.4",
+    "version": "1.19.5",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.4",
-    "css": "style.css?v=1.19.4",
+    "js": "bundle.js?v=1.19.5",
+    "css": "style.css?v=1.19.5",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.4：「正在翻看……」提示并回最终回复顶部，不再单独占一楼；中间思维链和 Tool calls 记录照旧清掉。"
+        "message": "版本 1.19.5：「正在翻看……」提示改回显示在最终回复上方、两楼中间的一行小字；不占系统楼层，也不进回复正文，刷新仍在。"
     }
 }
