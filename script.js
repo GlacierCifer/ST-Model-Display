@@ -844,22 +844,12 @@ function bindMainSettingsEvents() {
         if (!group) return;
         const on = !!RendererModule.getSettings().enabled;
         const wasLive = group.classList.contains('stmd-group-live');
-        // 隐藏计时器直接挂在节点上（只在这个闭包里用）
-        /** @type {HTMLElement & { _stmdHideTimer?: any }} */
         const stateEl = document.getElementById('stmd_render_group_state');
-        if (stateEl && on) {
-            clearTimeout(stateEl._stmdHideTimer);
-            stateEl.textContent = '运行中';
-        }
+        // 关闭后状态位改成「未启用」并保持显示：外形仍是同一条玻璃条，只是把光熄灭。
+        if (stateEl) stateEl.textContent = on ? '运行中' : '未启用';
         if (animate && on !== wasLive) void group.offsetWidth;
         group.classList.toggle('stmd-group-live', on);
         group.classList.toggle('stmd-group-idle', !on);
-        if (stateEl && !on) {
-            clearTimeout(stateEl._stmdHideTimer);
-            stateEl._stmdHideTimer = setTimeout(() => {
-                if (!group.classList.contains('stmd-group-live')) stateEl.textContent = '';
-            }, 520);
-        }
     };
 
     const TAB_KEY = 'stmd.settings.tab';

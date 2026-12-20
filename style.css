@@ -675,8 +675,8 @@
    玻璃底色用 currentColor 的极淡薄雾（深色主题=淡白，浅色/黑字主题=淡黑），
    环境光用插件自己的壁纸重点色（--stmd-accent），没有就退回主题强调色。
    文字、箭头、角标全部继承主题文本色，所以换任何主题都不会看不清。
-   只在 .stmd-group-live（真实 enabled，不是开关意图）时生效；
-   从灰条到「运行中」是过渡动画（确认接管后才加 class）。 */
+   开启时 .stmd-group-live 点亮重点色光晕并显示「运行中」；
+   关闭时 .stmd-group-idle 仍保留同一套玻璃形状与中性阴影，只熄灭重点色和光，右侧显示「未启用」。 */
 .stmd-group[data-group="render"] {
     --stmd-render-accent: var(--stmd-accent, var(--SmartThemeQuoteColor, #6d5efc));
     --stmd-render-rim: color-mix(in srgb, var(--stmd-render-accent) 70%, currentColor);
@@ -684,12 +684,17 @@
 
 .stmd-group[data-group="render"] > .stmd-group-head {
     position: relative;
-    border-radius: 6px;
+    border-radius: 12px;
+    -webkit-backdrop-filter: blur(14px) saturate(1.18);
+    backdrop-filter: blur(14px) saturate(1.18);
+    background: linear-gradient(180deg,
+        color-mix(in srgb, currentColor 8%, transparent) 0%,
+        color-mix(in srgb, currentColor 3%, transparent) 100%);
     box-shadow:
-        inset 0 0 0 1px transparent,
-        inset 0 1px 0 transparent,
-        0 12px 26px -18px transparent,
-        0 8px 20px -16px transparent;
+        inset 0 0 0 1px color-mix(in srgb, currentColor 17%, transparent),
+        inset 0 1px 0 color-mix(in srgb, currentColor 30%, transparent),
+        0 12px 26px -18px color-mix(in srgb, currentColor 26%, transparent),
+        0 8px 24px -12px transparent;
     transition:
         box-shadow 0.55s ease,
         opacity 0.4s ease,
@@ -715,10 +720,7 @@
             transparent 60%),
         radial-gradient(90% 180% at 98% 120%,
             color-mix(in srgb, var(--stmd-render-accent) 14%, transparent),
-            transparent 62%),
-        linear-gradient(180deg,
-            color-mix(in srgb, currentColor 8%, transparent) 0%,
-            color-mix(in srgb, currentColor 3%, transparent) 100%);
+            transparent 62%);
     transition: opacity 0.55s ease;
     pointer-events: none;
 }
@@ -849,6 +851,31 @@
 }
 
 .stmd-group[data-group="render"].stmd-group-live .stmd-group-state::before { opacity: 1; }
+
+/* 关闭后的标题条：玻璃形状 / 中性内描边保留，重点色、底部光带和点光一起熄灭；
+   右侧显示「未启用」，箭头与运行时一样让位给状态标签（整条标题仍可点）。 */
+.stmd-group[data-group="render"].stmd-group-idle > .stmd-group-head { opacity: 1; }
+.stmd-group[data-group="render"].stmd-group-idle > .stmd-group-head .stmd-group-chevron {
+    width: 0;
+    margin: 0;
+    opacity: 0;
+    transform: translateX(4px) scale(0.75);
+}
+.stmd-group[data-group="render"].stmd-group-idle .stmd-group-state {
+    max-width: 9em;
+    padding: 1px 7px 2px;
+    margin-right: 0;
+    color: inherit;
+    background: color-mix(in srgb, currentColor 4%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+    opacity: 0.72;
+    transform: none;
+}
+.stmd-group[data-group="render"].stmd-group-idle .stmd-group-state::before {
+    opacity: 0.4;
+    background: currentColor;
+    box-shadow: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
     .stmd-group[data-group="render"] > .stmd-group-head,
@@ -4481,4 +4508,3 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button {
     font-size: 12px;
 }
 html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not(:disabled) { background-color: #243247 !important; }
-
