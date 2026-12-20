@@ -13,7 +13,7 @@
  */
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
-import { debug } from './util.js';
+import { escapeHtml, debug } from './util.js';
 
 const SETTINGS_KEY = 'stmd_phone_contacts';
 const TOOL_NAME = 'read_player_phone_contacts';
@@ -34,12 +34,13 @@ export const PhoneContactsModule = {
 
     getSettings() {
         if (!extension_settings[this.name]) {
-            extension_settings[this.name] = { ...this.defaultSettings };
+            extension_settings[this.name] = { ...this.defaultSettings, hiddenAvatars: [] };
         }
         const settings = extension_settings[this.name];
         for (const key of Object.keys(this.defaultSettings)) {
             if (settings[key] === undefined) settings[key] = this.defaultSettings[key];
         }
+        if (!Array.isArray(settings.hiddenAvatars)) settings.hiddenAvatars = [];
         return settings;
     },
 
@@ -76,7 +77,7 @@ export const PhoneContactsModule = {
         ctx.registerFunctionTool({
             name: TOOL_NAME,
             displayName: '查看玩家手机通讯录',
-            description: '查看玩家手机里的联系人名字，用来模拟“查看玩家手机/通讯录”的场景。当角色想看玩家的手机、想知道玩家手机里都有谁、或想了解玩家的联系人/社交圈时调用。只返回联系人名字（来自玩家的角色卡库），不包含角色设定、头像或聊天内容；没有这种意图时不要调用。',
+            description: '查看玩家手机里的联系人名字，用来模拟“查看玩家手机/通讯录”的场景。当角色想看玩家的手机、想知道玩家手机里都有谁、或想了解玩家的联系人/社交圈时调用。只返回联系人名字（来自玩家的角色卡库），不包含角色设定、头像或聊天内容；玩家设为不给看的角色不会出现；没有这种意图时不要调用。',
             parameters: {
                 $schema: 'http://json-schema.org/draft-04/schema#',
                 type: 'object',
@@ -85,8 +86,10 @@ export const PhoneContactsModule = {
             action: async () => {
                 const c = globalThis.SillyTavern?.getContext?.();
                 const characters = Array.isArray(c?.characters) ? c.characters : [];
+                const hidden = new Set(this.getSettings().hiddenAvatars.map(String));
                 const contacts = characters
                     .filter(character => character && typeof character.name === 'string' && character.name.trim().length > 0)
+                    .filter(character => !hidden.has(String(character.avatar ?? '')))
                     .map(character => character.name);
                 return JSON.stringify({ count: contacts.length, contacts });
             },
@@ -166,6 +169,103 @@ export const PhoneContactsModule = {
                 触发由模型自己判断：有查看手机的意图时才会调用，不是关键词硬触发；模型不调用时，那句话就只是一句台词。
                 需要 Chat Completion 模型支持工具调用，并在「AI Response Configuration」打开 <b>Enable function calling</b>。
                 续写、扮演和后台静默提示不能触发工具。
+            </div>
+            <div class="stmd-phone-picker">
+                <div class="stmd-phone-picker-head">
+                    <span class="stmd-phone-picker-title">不给看的角色</span>
+                    <span class="stmd-phone-picker-count" id="stmd_phone_hide_count"></span>
+                    <button type="button" class="stmd-phone-picker-refresh" id="stmd_phone_hide_refresh" title="重新读取角色卡列表" aria-label="重新读取角色卡列表"><i class="fa-solid fa-rotate"></i></button>
+                </div>
+                <input type="search" id="stmd_phone_hide_search" class="text_pole stmd-phone-hide-search" placeholder="搜索角色名…" autocomplete="off">
+                <div class="stmd-phone-hide-list" id="stmd_phone_hide_list"></div>
+                <div class="sub-setting-description">
+                    打勾的角色不会出现在“手机通讯录”里，名字不会发给模型，也不会显示在工具结果里。名单按角色卡保存，改名不影响；新导入或删除角色后，点右上角刷新。
+                </div>
             </div>`;
+    },
+
+    /** 面板建好后：填角色列表、绑搜索 / 勾选 / 刷新。 */
+    bindSettingsEvents() {
+        const list = document.getElementById('stmd_phone_hide_list');
+        if (!list) return;
+
+        if (!list.dataset.stmdPhoneBound) {
+            list.dataset.stmdPhoneBound = '1';
+            list.addEventListener('change', (event) => {
+                const target = /** @type {HTMLElement | null} */ (event.target);
+                const checkbox = target?.closest?.('input[data-stmd-phone-avatar]');
+                if (!checkbox) return;
+                const avatar = checkbox.dataset.stmdPhoneAvatar || '';
+                const hidden = new Set(this.getSettings().hiddenAvatars);
+                if (checkbox.checked) hidden.add(avatar);
+                else hidden.delete(avatar);
+                this.getSettings().hiddenAvatars = [...hidden];
+                this.save();
+                this.updateHideSummary();
+            });
+        }
+
+        const search = document.getElementById('stmd_phone_hide_search');
+        if (search && !search.dataset.stmdPhoneBound) {
+            search.dataset.stmdPhoneBound = '1';
+            search.addEventListener('input', () => this.filterHideList(search.value));
+        }
+
+        const refresh = document.getElementById('stmd_phone_hide_refresh');
+        if (refresh && !refresh.dataset.stmdPhoneBound) {
+            refresh.dataset.stmdPhoneBound = '1';
+            refresh.addEventListener('click', () => {
+                this.refreshHideList();
+                const icon = refresh.querySelector('i');
+                if (icon) {
+                    icon.classList.add('fa-spin');
+                    setTimeout(() => icon.classList.remove('fa-spin'), 500);
+                }
+            });
+        }
+
+        this.refreshHideList();
+    },
+
+    /** 重新读取当前角色库，重建“不给看的角色”列表。 */
+    refreshHideList() {
+        const list = document.getElementById('stmd_phone_hide_list');
+        if (!list) return;
+        const ctx = globalThis.SillyTavern?.getContext?.();
+        const characters = (Array.isArray(ctx?.characters) ? ctx.characters : [])
+            .filter(character => character && character.avatar && typeof character.name === 'string' && character.name.trim().length > 0);
+        const hidden = new Set(this.getSettings().hiddenAvatars);
+
+        if (!characters.length) {
+            list.innerHTML = '<div class="stmd-phone-hide-empty">还没读到角色卡，稍后再点右上角刷新。</div>';
+            this.updateHideSummary();
+            return;
+        }
+
+        list.innerHTML = characters.map((character) => {
+            const avatar = String(character.avatar);
+            const name = String(character.name);
+            return `<label class="stmd-phone-hide-row" data-stmd-phone-search="${escapeHtml(name.toLowerCase())}"><input type="checkbox" data-stmd-phone-avatar="${escapeHtml(avatar)}"${hidden.has(avatar) ? ' checked' : ''}><span>${escapeHtml(name)}</span></label>`;
+        }).join('');
+
+        this.updateHideSummary();
+        this.filterHideList(document.getElementById('stmd_phone_hide_search')?.value || '');
+    },
+
+    filterHideList(query = '') {
+        const list = document.getElementById('stmd_phone_hide_list');
+        if (!list) return;
+        const q = String(query).trim().toLowerCase();
+        list.querySelectorAll('.stmd-phone-hide-row').forEach((row) => {
+            row.style.display = !q || (row.dataset.stmdPhoneSearch || '').includes(q) ? '' : 'none';
+        });
+    },
+
+    updateHideSummary() {
+        const counter = document.getElementById('stmd_phone_hide_count');
+        if (!counter) return;
+        const boxes = [...document.querySelectorAll('#stmd_phone_hide_list input[data-stmd-phone-avatar]')];
+        const hiddenCount = boxes.filter(box => box.checked).length;
+        counter.textContent = boxes.length ? `已隐藏 ${hiddenCount} / 共 ${boxes.length} 个` : '';
     },
 };

@@ -459,6 +459,7 @@ function panelBindSteps() {
         ['测试中设置', () => BetaModule.bindSettingsEvents()],
         ['打码设置', () => PrivacyMaskModule.bindSettingsEvents()],
         ['主页分组设置', () => RecentFoldersModule.bindSettingsEvents()],
+        ['查手机设置', () => PhoneContactsModule.bindSettingsEvents()],
     ];
 }
 
@@ -974,6 +975,11 @@ function bindMainSettingsEvents() {
         this.setAttribute('aria-expanded', String(open));
         if (open) $(body).stop(true, true).slideDown(180);
         else $(body).stop(true, true).slideUp(120);
+    });
+
+    // 展开「查手机」卡片时重读一次角色库：面板建好后新导入 / 删除的角色不用刷新整页。
+    $(document).on('click.miscBeautify', '[data-stmd-card="phoneContacts"] .stmd-card-head', () => {
+        PhoneContactsModule.refreshHideList();
     });
 
     // 分组只保留渲染器和「测试中」两个，各自独立开合，不再一次只开一个。

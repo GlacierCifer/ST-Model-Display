@@ -4750,3 +4750,18 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button {
     font-size: 12px;
 }
 html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not(:disabled) { background-color: #243247 !important; }
+
+/* ── 查手机 · 不给看的角色列表 ───────────────────────────── */
+#misc_beautify_settings .stmd-phone-picker { margin-top: 10px; }
+#misc_beautify_settings .stmd-phone-picker-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+#misc_beautify_settings .stmd-phone-picker-title { font-size: 0.9em; font-weight: 600; }
+#misc_beautify_settings .stmd-phone-picker-count { margin-left: auto; font-size: 0.8em; opacity: 0.65; }
+#misc_beautify_settings .stmd-phone-picker-refresh { border: none; background: transparent; color: inherit; cursor: pointer; opacity: 0.75; padding: 2px 4px; }
+#misc_beautify_settings .stmd-phone-picker-refresh:hover { opacity: 1; }
+#misc_beautify_settings .stmd-phone-hide-search { width: 100%; box-sizing: border-box; margin: 0 0 6px; font-size: 0.85em; }
+#misc_beautify_settings .stmd-phone-hide-list { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--SmartThemeBorderColor, #555); border-radius: 8px; padding: 4px 6px; background: rgba(127, 127, 127, 0.06); }
+#misc_beautify_settings .stmd-phone-hide-row { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 5px; border-radius: 6px; cursor: pointer; font-size: 0.88em; line-height: 1.35; }
+#misc_beautify_settings .stmd-phone-hide-row:hover { background: rgba(127, 127, 127, 0.12); }
+#misc_beautify_settings .stmd-phone-hide-row input[type="checkbox"] { margin: 0; flex: 0 0 auto; }
+#misc_beautify_settings .stmd-phone-hide-row span { overflow-wrap: anywhere; }
+#misc_beautify_settings .stmd-phone-hide-empty { padding: 8px 4px; font-size: 0.82em; opacity: 0.65; text-align: center; }
