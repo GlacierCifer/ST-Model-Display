@@ -2391,6 +2391,32 @@ test('更新后对账：原来没物化补丁就不自动应用；选 2 则停�
     }
 });
 
+test('更新后文案：0 个补丁文件只说更新完成，有补丁才报数量；src 需重启', async () => {
+    const savedFetch = BetaModule.fetchJson;
+    const savedProbe = BetaModule.probe;
+    const savedRender = BetaModule.renderLine;
+    const lines = [];
+    try {
+        BetaModule.probe = async () => {};
+        BetaModule.renderLine = (_feature, text) => { lines.push(text); };
+        const cases = [
+            [[], '更新完成，刷新页面即可生效。'],
+            [['public/script.js'], '更新完成，更新了 1 个补丁文件，刷新页面即可生效。'],
+            [['public/script.js', 'src/endpoints/chats.js'],
+                '更新完成，更新了 2 个补丁文件；包含服务端补丁，需要重启酒馆后刷新页面才生效。'],
+        ];
+        for (const [changed, expected] of cases) {
+            BetaModule.fetchJson = async () => ({ status: 200, body: { ok: true, changed, skippedExternal: [] } });
+            await BetaModule.reconcilePatchesAfterUpdate({ id: 'selfUpdate' }, '');
+            assert.equal(lines.pop(), expected);
+        }
+    } finally {
+        BetaModule.fetchJson = savedFetch;
+        BetaModule.probe = savedProbe;
+        BetaModule.renderLine = savedRender;
+    }
+});
+
 test('面板卸载：先只读预检并显示保留文件；默认保留备份，彻底删除需再次确认', async () => {
     const calls = [];
     const savedFetch = BetaModule.fetchJson;

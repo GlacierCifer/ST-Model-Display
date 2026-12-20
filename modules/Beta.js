@@ -1286,9 +1286,14 @@ ${rows}
             if (result.status === 200 && result.body?.ok) {
                 const changed = Array.isArray(result.body.changed) ? result.body.changed : [];
                 const skipped = Array.isArray(result.body.skippedExternal) ? result.body.skippedExternal : [];
-                let message = `更新完成；补丁对账通过：更新 ${changed.length} 个文件`;
-                if (skipped.length) message += `，跳过 ${skipped.length} 个冲突文件（原样保留）`;
-                message += changed.length ? '。刷新页面生效；改到 src/** 需要重启。' : '。';
+                const serverChanged = changed.some((target) => /^src[\\/]/.test(String(target)));
+                let message = '更新完成';
+                if (changed.length) message += `，更新了 ${changed.length} 个补丁文件`;
+                message += serverChanged
+                    ? '；包含服务端补丁，需要重启酒馆后刷新页面才生效'
+                    : '，刷新页面即可生效';
+                if (skipped.length) message += `；跳过 ${skipped.length} 个冲突文件（原样保留）`;
+                message += '。';
                 if (extraNote) message += ` ${extraNote}`;
                 await this.probe(feature);
                 this.renderLine(feature, message);
