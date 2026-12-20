@@ -70,6 +70,9 @@ function personaFileOf(src) {
 
 function applyToImage(img) {
     if (!(img instanceof HTMLImageElement)) return;
+    // 点开的大图（原生 .zoomed_avatar）不缩、不接管：它由酒馆自己用 getUserAvatar 的原图路径 +
+    // izoomify 放大；这里再换成缩图会和放大器的 src 互换打架，表现为 user 头像大图剧烈闪动。
+    if (img.closest?.('.zoomed_avatar')) return;
     const src = img.getAttribute('src') || '';
     const isAvatar = AVATAR_SRC_RE.test(src);
     const isPersonaThumb = PERSONA_THUMB_RE.test(src);

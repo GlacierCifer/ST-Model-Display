@@ -1,3 +1,10 @@
+## 1.19.30 — 2026-12-21
+
+### 人设头像的放大图不再被缩图接管（修 user 头像大图闪动的另一半）
+
+- 酒馆点开 user 头像后会把原图（`User Avatars/...`）放进 `.zoomed_avatar`；我们的全局兜底扫描又把它换成 `avatar-thumb`，与酒馆的 izoomify 放大（在 src / data-izoomify-url 间切换）打架。
+- `applyToImage` 现在直接跳过 `.zoomed_avatar` 内的图片，放大图保持酒馆原生的原图路径（角色卡头像本来就是这条路，所以正常）；列表小图仍走 768 缩图。
+
 ## 1.19.29 — 2026-12-21
 
 ### 修人设头像优化的容器选择器：之前覆盖不到 #user_avatar_block / #persona_management 的图
