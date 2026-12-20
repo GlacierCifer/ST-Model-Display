@@ -4782,6 +4782,9 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
 
 /* 工具提示：单独一行放在用户楼和最终回复中间，不是系统楼层，也不进回复正文 */
 #chat .stmd-tool-between-hint {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
     margin: 4px 0 2px;
     padding: 0 12px;
     font-size: 0.85em;
