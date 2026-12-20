@@ -581,6 +581,11 @@ export const BETA_FEATURES = [
         group: 'logo',
         page: 'memory',
         alwaysMount: true,
+        syncToggleFromBackend: true,
+        toggleFromBody: (body) => {
+            const list = body?.patches || [];
+            return list.length > 0 && list.every((item) => item.status === 'applied');
+        },
         title: '酒馆 Logo 替换',
         note: '一张图替换酒馆的 Logo：登录页、欢迎页、启动画面会统一指到 /img/stmd-logo.png。'
             + '先在上传区域选图（会转 PNG、最长边 1024），再打开上面的开关（物化 3 个文本补丁）。'

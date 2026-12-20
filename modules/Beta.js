@@ -1091,7 +1091,11 @@ ${rows}
         // 有些开关的状态由后端说了算（补丁总开关）：刷新页面/换设备后以服务端为准，别信 localStorage
         if (feature.syncToggleFromBackend && classified.body) {
             const toggle = document.getElementById(`stmd_beta_${feature.id}_toggle`);
-            if (toggle) toggle.checked = classified.body.mode === 'materialized';
+            if (toggle) {
+                toggle.checked = typeof feature.toggleFromBody === 'function'
+                    ? Boolean(feature.toggleFromBody(classified.body))
+                    : classified.body.mode === 'materialized';
+            }
         }
     },
 
