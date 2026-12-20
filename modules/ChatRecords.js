@@ -534,18 +534,21 @@ export const ChatRecordsModule = {
         const settings = this.getSettings();
         const phoneSettings = extension_settings[PHONE_SETTINGS_KEY] || {};
         return `
-            <div class="sub-setting-description" style="margin-top:12px;">
-                <label class="checkbox_label" for="stmd_chat_records_subtoggle">
-                    <input type="checkbox" id="stmd_chat_records_subtoggle"${phoneSettings.chatRecordsEnabled !== false ? ' checked' : ''}>
-                    <span><b>查看聊天记录</b>：启用</span>
-                </label>
-                <div>角色可以在有机会时查看你和其他角色的最近聊天记录。</div>
-            </div>
-            <label class="stmd-field-label" for="stmd_chat_records_max">单次最多看几条（0 = 不限制）</label>
-            <input type="number" id="stmd_chat_records_max" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.maxMessages) || 0))}">
-            <label class="stmd-field-label" for="stmd_chat_records_cooldown">两次查看至少隔多少楼（0 = 不限制）</label>
-            <input type="number" id="stmd_chat_records_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.cooldownFloors) || 0))}">
-            <div class="sub-setting-description">填 0 时由角色按剧情决定。</div>`;
+            <div class="stmd-tool-section">
+                <div class="stmd-tool-section-head">
+                    <span class="stmd-tool-section-title">查看聊天记录</span>
+                    <label class="stmd-tool-toggle" for="stmd_chat_records_subtoggle">
+                        <input type="checkbox" id="stmd_chat_records_subtoggle"${phoneSettings.chatRecordsEnabled !== false ? ' checked' : ''}>
+                        <span>启用</span>
+                    </label>
+                </div>
+                <div class="sub-setting-description">角色可以在有机会时查看你和其他角色的最近聊天记录。</div>
+                <label class="stmd-field-label" for="stmd_chat_records_max">单次最多看几条（0 = 不限制）</label>
+                <input type="number" id="stmd_chat_records_max" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.maxMessages) || 0))}">
+                <label class="stmd-field-label" for="stmd_chat_records_cooldown">两次查看至少隔多少楼（0 = 不限制）</label>
+                <input type="number" id="stmd_chat_records_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.cooldownFloors) || 0))}">
+                <div class="sub-setting-description">填 0 时由角色按剧情决定。</div>
+            </div>`;
     },
 
     bindSettingsEvents() {

@@ -4765,3 +4765,17 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
 #misc_beautify_settings .stmd-phone-hide-row input[type="checkbox"] { margin: 0; flex: 0 0 auto; }
 #misc_beautify_settings .stmd-phone-hide-row span { overflow-wrap: anywhere; }
 #misc_beautify_settings .stmd-phone-hide-empty { padding: 8px 4px; font-size: 0.82em; opacity: 0.65; text-align: center; }
+
+/* ── 翻设备：内部两个功能的分区 ─────────────────────────── */
+#misc_beautify_settings .stmd-tool-section {
+    margin-top: 10px;
+    padding: 9px 10px 10px;
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    border-radius: 10px;
+    background: rgba(127, 127, 127, 0.06);
+}
+#misc_beautify_settings .stmd-tool-section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+#misc_beautify_settings .stmd-tool-section-title { font-weight: 700; font-size: 0.95em; }
+#misc_beautify_settings .stmd-tool-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.86em; opacity: 0.85; }
+#misc_beautify_settings .stmd-tool-toggle input[type="checkbox"] { margin: 0; }
+#misc_beautify_settings .stmd-tool-section > .sub-setting-description { margin-bottom: 5px; }

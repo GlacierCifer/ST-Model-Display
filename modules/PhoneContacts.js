@@ -505,25 +505,28 @@ export const PhoneContactsModule = {
             <div class="sub-setting-description">
                 <b>提示：</b>模型每实际调用一次工具，会多消耗一次模型请求（共 2 次）。需要模型支持工具调用。
             </div>
-            <div class="sub-setting-description">
-                <label class="checkbox_label" for="stmd_phone_device_toggle">
-                    <input type="checkbox" id="stmd_phone_device_toggle"${settings.deviceEnabled !== false ? ' checked' : ''}>
-                    <span><b>查看设备内容</b>：启用</span>
-                </label>
-                <div>角色可以查看你设备里有哪些人（只返回角色名字）；由角色按剧情判断。</div>
-            </div>
-            <label class="stmd-field-label" for="stmd_phone_cooldown">两次查看至少隔多少楼（0 = 不限制）</label>
-            <input type="number" id="stmd_phone_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.cooldownFloors) || 0))}">
-            <div class="stmd-phone-picker">
-                <div class="stmd-phone-picker-head">
-                    <span class="stmd-phone-picker-title">不给看的角色</span>
-                    <span class="stmd-phone-picker-count" id="stmd_phone_hide_count"></span>
-                    <button type="button" class="stmd-phone-picker-refresh" id="stmd_phone_hide_refresh" title="重新读取角色卡列表" aria-label="重新读取角色卡列表"><i class="fa-solid fa-rotate"></i></button>
+            <div class="stmd-tool-section">
+                <div class="stmd-tool-section-head">
+                    <span class="stmd-tool-section-title">查看设备内容</span>
+                    <label class="stmd-tool-toggle" for="stmd_phone_device_toggle">
+                        <input type="checkbox" id="stmd_phone_device_toggle"${settings.deviceEnabled !== false ? ' checked' : ''}>
+                        <span>启用</span>
+                    </label>
                 </div>
-                <input type="search" id="stmd_phone_hide_search" class="text_pole stmd-phone-hide-search" placeholder="搜索角色名…" autocomplete="off">
-                <div class="stmd-phone-hide-list" id="stmd_phone_hide_list"></div>
-                <div class="sub-setting-description">
-                    勾选的角色不会出现在设备名单里。
+                <div class="sub-setting-description">角色可以查看你设备里有哪些人（只返回角色名字）；由角色按剧情判断。</div>
+                <label class="stmd-field-label" for="stmd_phone_cooldown">两次查看至少隔多少楼（0 = 不限制）</label>
+                <input type="number" id="stmd_phone_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.cooldownFloors) || 0))}">
+                <div class="stmd-phone-picker">
+                    <div class="stmd-phone-picker-head">
+                        <span class="stmd-phone-picker-title">不给看的角色</span>
+                        <span class="stmd-phone-picker-count" id="stmd_phone_hide_count"></span>
+                        <button type="button" class="stmd-phone-picker-refresh" id="stmd_phone_hide_refresh" title="重新读取角色卡列表" aria-label="重新读取角色卡列表"><i class="fa-solid fa-rotate"></i></button>
+                    </div>
+                    <input type="search" id="stmd_phone_hide_search" class="text_pole stmd-phone-hide-search" placeholder="搜索角色名…" autocomplete="off">
+                    <div class="stmd-phone-hide-list" id="stmd_phone_hide_list"></div>
+                    <div class="sub-setting-description">
+                        勾选的角色不会出现在设备名单里。
+                    </div>
                 </div>
             </div>
             ${ChatRecordsModule.renderSettingsHtml()}`;

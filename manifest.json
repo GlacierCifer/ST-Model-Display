@@ -1,16 +1,16 @@
 {
     "display_name": "小美化集",
-    "version": "1.19.2",
+    "version": "1.19.3",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.2",
-    "css": "style.css?v=1.19.2",
+    "js": "bundle.js?v=1.19.3",
+    "css": "style.css?v=1.19.3",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.2：「翻设备」内部两个功能各有独立开关；卡片说明精简，只保留用途、0=不限制 和 调用一次通常=2 次模型请求 的提醒。"
+        "message": "版本 1.19.3：「翻设备」内部的两个功能各有一个带边框的小分区，标题、开关一眼可辨。"
     }
 }
