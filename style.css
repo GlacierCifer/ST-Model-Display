@@ -1672,6 +1672,12 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 .stmd-beta-update-modal {
     position: fixed;
     inset: 0;
+    /* 酒馆移动端把 body 设成 fixed，html 又带 transform/perspective；
+       只写 inset:0 时这层 fixed 会以那个 0 高的 html 为包含块（实测只剩 36px），
+       弹框的纵向居中就变成负 top，顶到屏幕上方。给它明确的可视区高度即可。 */
+    bottom: auto;
+    height: 100vh;
+    height: 100dvh;
     z-index: 20000;
     display: flex;
     align-items: center;
