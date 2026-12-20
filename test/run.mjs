@@ -713,6 +713,31 @@ test('更新检查：前端或后端任一有新版本，详情分别列出两�
     assert.match(both.detail, /后端 0\.8\.87 → 0\.8\.88.*前端 1\.17\.251 → 1\.17\.252/);
 });
 
+test('更新横条条件：前端或后端任一 needsUpdate 才算有更新', () => {
+    const saved = BetaModule.stateOf;
+    const withBody = (body) => {
+        BetaModule.stateOf = () => ({ state: 'ready', body });
+        return BetaModule.backendUpdateInfo();
+    };
+    try {
+        const backendOnly = withBody({ needsUpdate: true, local: '0.8.87', remoteVersion: '0.8.88', frontends: [] });
+        assert.equal(backendOnly.available, true);
+        const frontOnly = withBody({
+            needsUpdate: false,
+            frontends: [{ localVersion: '1.17.251', remoteVersion: '1.17.252', needsUpdate: true }],
+        });
+        assert.equal(frontOnly.available, true);
+        assert.equal(frontOnly.frontends[0].needsUpdate, true);
+        const none = withBody({
+            needsUpdate: false,
+            frontends: [{ localVersion: '1.17.252', remoteVersion: '1.17.252', needsUpdate: false }],
+        });
+        assert.equal(none.available, false);
+    } finally {
+        BetaModule.stateOf = saved;
+    }
+});
+
 console.log('Boot.js');
 
 test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启动加速补丁在性能页，其余在内存页', () => {
