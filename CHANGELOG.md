@@ -1,3 +1,10 @@
+## 1.19.27 — 2026-12-21
+
+### Logo 从后端回正时同步本地开关，徽章正确显示「已启用」
+
+- 1.19.23 的 `toggleFromBody` 只把勾选框勾上，没有把本地 `logoPatches.enabled` 改回 true；徽章仍按旧值算成「可用」。
+- 现在 `syncToggleFromBackend` + `toggleFromBody` 会把本地 enabled 一起回正并重新 setState 一次；后端已物化时 Logo 显示「已启用」。状态与复选框不再可能显示不同。
+
 ## 1.19.26 — 2026-12-21
 
 ### 已启用的功能徽章统一显示「已启用」

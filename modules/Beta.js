@@ -1091,10 +1091,19 @@ ${rows}
         // 有些开关的状态由后端说了算（补丁总开关）：刷新页面/换设备后以服务端为准，别信 localStorage
         if (feature.syncToggleFromBackend && classified.body) {
             const toggle = document.getElementById(`stmd_beta_${feature.id}_toggle`);
-            if (toggle) {
-                toggle.checked = typeof feature.toggleFromBody === 'function'
-                    ? Boolean(feature.toggleFromBody(classified.body))
-                    : classified.body.mode === 'materialized';
+            const fromServer = typeof feature.toggleFromBody === 'function'
+                ? Boolean(feature.toggleFromBody(classified.body))
+                : classified.body.mode === 'materialized';
+            if (toggle) toggle.checked = fromServer;
+            // Logo 这种「后端开了、本地设置还没同步」的情况：把本地开关偏好也回正，
+            // 再 setState 一次，否则徽章仍按旧 enabled=false 算成「可用」。
+            if (typeof feature.toggleFromBody === 'function') {
+                const store = this.getSettings()[feature.id];
+                if (store && store.enabled !== fromServer) {
+                    store.enabled = fromServer;
+                    this.saveSettings();
+                    this.setState(feature, classified);
+                }
             }
         }
     },
