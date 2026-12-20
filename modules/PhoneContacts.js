@@ -1,11 +1,11 @@
 /**
- * 查手机 · 玩家角色通讯录
+ * 翻设备 · 玩家设备内容
  *
- * 一个纯前端的实验功能：把玩家角色卡库里的名字包装成「手机通讯录」。
- *   - 开启后注册只读工具 read_player_phone_contacts；
- *   - 在 system 提示里加一段引导：剧情里想看玩家手机、想知道手机里都有谁、
- *     想了解玩家联系人/社交圈时，调用这个工具；
- *   - 工具只返回角色名（count + contacts），不含设定、头像或聊天内容；
+ * 一个纯前端的实验功能：把玩家角色卡库里的名字包装成「随身设备里的内容」。
+ *   - 开启后注册只读工具 read_player_device_contents；
+ *   - 在 system 提示里加一段引导：剧情里想看玩家的手机/终端/通讯器里有什么时，
+ *     调用这个工具；
+ *   - 工具只返回各条目的名字（count + items），不含设定、头像或聊天内容；
  *   - 关掉开关：注销工具、移除提示、解绑事件，等于这段代码没打过。
  *
  * 需要 Chat Completion 模型支持 function calling，并且酒馆开了 Enable function calling。
@@ -16,10 +16,10 @@ import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
 
 const SETTINGS_KEY = 'stmd_phone_contacts';
-const TOOL_NAME = 'read_player_phone_contacts';
+const TOOL_NAME = 'read_player_device_contents';
 const PROMPT_KEY = 'stmd_phone_contacts';
 
-const HINT = '【手机通讯录】你可以查看玩家的手机通讯录：当剧情里你想看玩家的手机、想知道玩家手机里都有谁、或想了解玩家的联系人/社交圈时，调用工具 read_player_phone_contacts。它只返回联系人名字。把返回的名字当作你在手机里看到的内容，用角色口吻自然地继续剧情；不要提到工具、系统提示或“角色卡”。没有这种意图时不要调用。';
+const HINT = '【随身设备】你可以查看玩家随身设备里的内容：当剧情里你想看玩家的手机、终端、通讯器或类似的随身设备里有什么时，调用工具 read_player_device_contents。它返回设备里各条目的名字——可能是联系人、应用、助手、模拟器、工具或资料。把返回的名字当作你在设备里看到的内容，用角色口吻自然地继续剧情；按当前世界观称呼这些东西，不要一律说成联系人，也不要提到工具、系统提示或“角色卡”。没有这种意图时不要调用。';
 
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
@@ -48,7 +48,7 @@ export const PhoneContactsModule = {
         try {
             script.saveSettingsDebounced?.();
         } catch (error) {
-            debug('[查手机] 保存设置失败', error);
+            debug('[翻设备] 保存设置失败', error);
         }
     },
 
@@ -56,7 +56,7 @@ export const PhoneContactsModule = {
         window.__stmdPhoneContacts = this;   // 调试/自测出口
         const settings = this.getSettings();
         if (settings.enabled) this.mount();
-        debug(`[查手机] 初始化：${settings.enabled ? '开' : '关'}`);
+        debug(`[翻设备] 初始化：${settings.enabled ? '开' : '关'}`);
     },
 
     setEnabled(enabled) {
@@ -64,20 +64,20 @@ export const PhoneContactsModule = {
         this.save();
         if (enabled) this.mount();
         else this.unmount();
-        debug(`[查手机] 切换：${enabled ? '开' : '关'}`);
+        debug(`[翻设备] 切换：${enabled ? '开' : '关'}`);
     },
 
     mount() {
         const ctx = globalThis.SillyTavern?.getContext?.();
         if (!ctx?.registerFunctionTool) {
-            debug('[查手机] 当前酒馆没有 registerFunctionTool，跳过');
+            debug('[翻设备] 当前酒馆没有 registerFunctionTool，跳过');
             return;
         }
 
         ctx.registerFunctionTool({
             name: TOOL_NAME,
-            displayName: '查看玩家手机通讯录',
-            description: '查看玩家手机里的联系人名字，用来模拟“查看玩家手机/通讯录”的场景。当角色想看玩家的手机、想知道玩家手机里都有谁、或想了解玩家的联系人/社交圈时调用。只返回联系人名字（来自玩家的角色卡库），不包含角色设定、头像或聊天内容；玩家设为不给看的角色不会出现；没有这种意图时不要调用。',
+            displayName: '查看玩家随身设备',
+            description: '查看玩家随身设备里有什么。返回设备中条目的名字列表，可能是联系人、应用、助手、模拟器、工具、资料等。当角色想看玩家的手机、终端、通讯器或随身设备里有什么时调用。只返回名字，不含具体设定、头像或聊天内容；玩家设为不给看的条目不会出现；没有这种意图时不要调用。',
             parameters: {
                 $schema: 'http://json-schema.org/draft-04/schema#',
                 type: 'object',
@@ -87,13 +87,13 @@ export const PhoneContactsModule = {
                 const c = globalThis.SillyTavern?.getContext?.();
                 const characters = Array.isArray(c?.characters) ? c.characters : [];
                 const hidden = new Set(this.getSettings().hiddenAvatars.map(String));
-                const contacts = characters
+                const items = characters
                     .filter(character => character && typeof character.name === 'string' && character.name.trim().length > 0)
                     .filter(character => !hidden.has(String(character.avatar ?? '')))
                     .map(character => character.name);
-                return JSON.stringify({ count: contacts.length, contacts });
+                return JSON.stringify({ count: items.length, items });
             },
-            formatMessage: () => '正在翻看玩家的手机通讯录…',
+            formatMessage: () => '正在翻看玩家的随身设备…',
         });
 
         this.applyHint();
@@ -108,7 +108,7 @@ export const PhoneContactsModule = {
         try {
             ctx?.unregisterFunctionTool?.(TOOL_NAME);
         } catch (error) {
-            debug('[查手机] 注销工具失败', error);
+            debug('[翻设备] 注销工具失败', error);
         }
         try {
             script.setExtensionPrompt(
@@ -120,13 +120,13 @@ export const PhoneContactsModule = {
                 script.extension_prompt_roles.SYSTEM,
             );
         } catch (error) {
-            debug('[查手机] 清除引导提示失败', error);
+            debug('[翻设备] 清除引导提示失败', error);
         }
         if (this._chatHandler) {
             try {
                 script.eventSource?.off?.(script.event_types.CHAT_CHANGED, this._chatHandler);
             } catch (error) {
-                debug('[查手机] 解绑聊天切换事件失败', error);
+                debug('[翻设备] 解绑聊天切换事件失败', error);
             }
             this._chatHandler = null;
         }
@@ -155,18 +155,18 @@ export const PhoneContactsModule = {
                 },
             );
         } catch (error) {
-            debug('[查手机] 设置引导提示失败', error);
+            debug('[翻设备] 设置引导提示失败', error);
         }
     },
 
     renderSettingsHtml() {
         return `
             <div class="sub-setting-description">
-                开启后，当角色在剧情里想看你的手机、想知道你手机里都有谁、或想了解你的联系人/社交圈时，会调用只读工具
-                <code>read_player_phone_contacts</code>，把你角色卡库里的角色名当作“手机通讯录联系人”交给他。只返回名字，不含设定、头像或聊天内容。
+                开启后，当角色在剧情里想看你的手机、终端、通讯器或随身设备里有什么时，会调用只读工具
+                <code>read_player_device_contents</code>，把你角色卡库里的名字当作“设备里看到的内容”交给他——可能是联系人、应用、助手、模拟器、工具或资料。只返回名字，不含设定、头像或聊天内容。
             </div>
             <div class="sub-setting-description">
-                触发由模型自己判断：有查看手机的意图时才会调用，不是关键词硬触发；模型不调用时，那句话就只是一句台词。
+                触发由模型自己判断：有查看设备内容的意图时才会调用，不是关键词硬触发；模型不调用时，那句话就只是一句台词。
                 需要 Chat Completion 模型支持工具调用，并在「AI Response Configuration」打开 <b>Enable function calling</b>。
                 续写、扮演和后台静默提示不能触发工具。
             </div>
@@ -179,7 +179,7 @@ export const PhoneContactsModule = {
                 <input type="search" id="stmd_phone_hide_search" class="text_pole stmd-phone-hide-search" placeholder="搜索角色名…" autocomplete="off">
                 <div class="stmd-phone-hide-list" id="stmd_phone_hide_list"></div>
                 <div class="sub-setting-description">
-                    打勾的角色不会出现在“手机通讯录”里，名字不会发给模型，也不会显示在工具结果里。名单按角色卡保存，改名不影响；新导入或删除角色后，点右上角刷新。
+                    打勾的角色不会出现在“设备内容”里，名字不会发给模型，也不会显示在工具结果里。名单按角色卡保存，改名不影响；新导入或删除角色后，点右上角刷新。
                 </div>
             </div>`;
     },

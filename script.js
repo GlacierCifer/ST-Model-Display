@@ -191,7 +191,7 @@ function runIncidentInits() {
     runModule('正则分组', () => RegexGroups.init());
     runModule('长聊天离屏渲染', () => LongChat.init());
     runModule('聊天图片离屏卸载', () => ChatImages.init());
-    runModule('查手机·玩家角色通讯录', () => PhoneContactsModule.init());
+    runModule('翻设备·玩家设备内容', () => PhoneContactsModule.init());
     // 头像优化要后端缩图接口：启动时不接管，等 FeatureHost 查到后端再挂（见上）
     runModule('全局字体', () => GlobalFontModule.init());
     runModule('标语注入', () => SloganInjectionModule.init());
@@ -308,8 +308,8 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'phoneContacts',
-                        title: '查手机·玩家角色通讯录',
-                        search: '查手机 手机 通讯录 联系人 社交 角色卡 工具 phone contacts character tool',
+                        title: '翻设备·玩家设备内容',
+                        search: '翻设备 设备 手机 终端 通讯器 通讯录 联系人 应用 助手 模拟器 工具 社交 角色卡 device terminal content tool',
                         tabs: 'chat',
                         checked: PhoneContactsModule.getSettings().enabled,
                         toggleId: 'misc_phone_contacts_toggle',
@@ -459,7 +459,7 @@ function panelBindSteps() {
         ['测试中设置', () => BetaModule.bindSettingsEvents()],
         ['打码设置', () => PrivacyMaskModule.bindSettingsEvents()],
         ['主页分组设置', () => RecentFoldersModule.bindSettingsEvents()],
-        ['查手机设置', () => PhoneContactsModule.bindSettingsEvents()],
+        ['翻设备设置', () => PhoneContactsModule.bindSettingsEvents()],
     ];
 }
 
@@ -823,7 +823,7 @@ function bindMainSettingsEvents() {
             case 'detailsFold':
                 return on('misc_details_fold_toggle') ? '开 · 消息底部收起' : '关';
             case 'phoneContacts':
-                return on('misc_phone_contacts_toggle') ? '开 · 查看玩家手机通讯录' : '关';
+                return on('misc_phone_contacts_toggle') ? '开 · 查看玩家设备内容' : '关';
             case 'personaBranch':
                 return on('misc_persona_branch_toggle') ? '开 · 原生人设面板内' : '关';
             case 'scrollbar': {
@@ -977,7 +977,7 @@ function bindMainSettingsEvents() {
         else $(body).stop(true, true).slideUp(120);
     });
 
-    // 展开「查手机」卡片时重读一次角色库：面板建好后新导入 / 删除的角色不用刷新整页。
+    // 展开「翻设备」卡片时重读一次角色库：面板建好后新导入 / 删除的角色不用刷新整页。
     $(document).on('click.miscBeautify', '[data-stmd-card="phoneContacts"] .stmd-card-head', () => {
         PhoneContactsModule.refreshHideList();
     });
