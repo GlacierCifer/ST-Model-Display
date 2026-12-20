@@ -24,7 +24,8 @@ const PERSONA_THUMB_RE = /\/thumbnail\?type=persona\b/;
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
 
-const CONTAINERS = '#user_avatar_block, #persona_management, #persona_management_list, #user_avatar';
+// 每个容器都要单独带 img（CSS 选择器列表不会把最后一个 img 应用到前面的项）。
+const AVATAR_IMGS = '#user_avatar_block img, #persona_management img, #persona_management_list img, #user_avatar img';
 
 let installed = false;
 let observer = null;
@@ -96,7 +97,10 @@ function applyToImage(img) {
         img.dataset.stmdTried = '1';
         img.setAttribute('src', img.dataset.stmdOrigin || original);
     }, { once: true });
-    img.setAttribute('src', `${THUMB_BASE}?file=${encodeURIComponent(name)}&w=${WIDTH}`);
+    // 酒馆点击头像放大时用 src.substring(src.lastIndexOf('=') + 1) 当文件名（1.20.1 script.js 的
+    // .mes .avatar click）；file 必须是最后一个查询参数，否则它会把 w 的值（768）当成人设名，
+    // 判不出 user 头像对应的人设，放大图会异常闪动。这个顺序同时也让 /avatar-thumb 正常工作。
+    img.setAttribute('src', `${THUMB_BASE}?w=${WIDTH}&file=${encodeURIComponent(name)}`);
 }
 
 /** 这次 DOM 变动里有没有新增 <img>（头像只可能是图片）：没有就不必排一次全页扫描。 */
@@ -113,7 +117,7 @@ function addedHasImage(records) {
 
 function scan(root = document) {
     const list = root.querySelectorAll
-        ? root.querySelectorAll(`${CONTAINERS} img`)
+        ? root.querySelectorAll(AVATAR_IMGS)
         : [];
     for (const img of list) applyToImage(img);
     if (root.querySelectorAll) {
@@ -200,7 +204,7 @@ export const AvatarOptimize = {
             } else {
                 // 关掉时把 stmdAvatar 置成了 '1'，再开时 applyToImage 会直接早退 →
                 // 清掉标记才能真的重新套缩图（不然用户会觉得「开关亮了但没变化」）
-                for (const img of document.querySelectorAll(`${CONTAINERS} img`)) {
+                for (const img of document.querySelectorAll(AVATAR_IMGS)) {
                     if (img.dataset.stmdThumb !== '1') delete img.dataset.stmdAvatar;
                 }
             }
