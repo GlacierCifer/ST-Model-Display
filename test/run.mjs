@@ -25,6 +25,8 @@ import { Backend } from '../modules/Backend.js';
 import { FeatureHost } from '../modules/FeatureHost.js';
 import { isLocalOrPrivateHost } from '../modules/shared/net.js';
 import { PhoneContactsModule } from '../modules/PhoneContacts.js';
+import { ChatRecordsModule } from '../modules/ChatRecords.js';
+import { isCooldownSatisfied } from '../modules/shared/tool-cadence.js';
 
 let passed = 0;
 const queue = [];
@@ -2617,6 +2619,133 @@ test('翻设备：工具记录改写成常驻小提示后，不再带 tool_invoc
     assert.equal('reasoning' in message.extra, false);
     assert.equal(message.extra.isSmallSys, true);
     assert.equal(message.extra.stmdPhoneHint, true);
+});
+
+console.log('ChatRecords.js');
+
+test('调用频率：至少隔 X 楼；0 = 不限制；两类标记都认', () => {
+    const chat = [{ mes: '' }, { mes: '' }, { mes: '' }, { mes: '' }, { mes: '' }];
+    chat[1].extra = { stmdPhoneHint: true };
+    assert.equal(isCooldownSatisfied(chat, { toolName: 'x', hintFlag: 'stmdPhoneHint', cooldownFloors: 4 }), true, '5-1=4 楼，刚好放行');
+    assert.equal(isCooldownSatisfied(chat, { toolName: 'x', hintFlag: 'stmdPhoneHint', cooldownFloors: 5 }), false, '差 4 楼时还不能看');
+    assert.equal(isCooldownSatisfied(chat, { toolName: 'x', hintFlag: 'stmdPhoneHint', cooldownFloors: 0 }), true, '0 = 不限制');
+
+    const invocationChat = [{ mes: '' }, { mes: '', extra: { tool_invocations: [{ name: 'read_user_chat_history' }] } }];
+    assert.equal(isCooldownSatisfied(invocationChat, {
+        toolName: 'read_user_chat_history', hintFlag: 'stmdChatRecordHint', cooldownFloors: 2,
+    }), false, '工具结果还在（同一轮）时也要认出来');
+    invocationChat.push({ mes: '' });
+    assert.equal(isCooldownSatisfied(invocationChat, {
+        toolName: 'read_user_chat_history', hintFlag: 'stmdChatRecordHint', cooldownFloors: 2,
+    }), true);
+    assert.equal(isCooldownSatisfied([{ mes: '' }], {
+        toolName: 'read_user_chat_history', hintFlag: 'stmdChatRecordHint', cooldownFloors: 999,
+    }), true, '从没调用过不受限制');
+});
+
+test('翻聊天记录：可折叠的一轮能取出目标角色名', () => {
+    const chat = [
+        { is_user: true, mes: '你看看她的手机' },
+        { mes: '', extra: { reasoning: '翻记录思维链' } },
+        {
+            is_system: true,
+            mes: '<details>Tool calls</details>',
+            extra: {
+                tool_invocations: [{
+                    name: 'read_user_chat_history',
+                    parameters: JSON.stringify({ character: '阿明', count: 2 }),
+                }],
+            },
+        },
+    ];
+    const round = ChatRecordsModule.findChatRecordToolRound(chat);
+    assert.ok(round);
+    assert.equal(round.character, '阿明');
+    assert.equal(round.prevIdx, 1);
+    assert.equal(round.toolIdx, 2);
+});
+
+test('翻聊天记录：别的工具 / 有正文的中间楼层 → 不折叠', () => {
+    const chat = [
+        { is_user: true, mes: 'hi' },
+        { mes: '', extra: {} },
+        { is_system: true, extra: { tool_invocations: [{ name: 'read_player_device_contents' }] } },
+    ];
+    assert.equal(ChatRecordsModule.findChatRecordToolRound(chat), null);
+
+    chat[2].extra.tool_invocations[0].name = 'read_user_chat_history';
+    chat[1].mes = '我先翻翻看';
+    assert.equal(ChatRecordsModule.findChatRecordToolRound(chat), null);
+});
+
+test('翻聊天记录：提示消息改写后保留常驻标记并去掉工具记录', () => {
+    const message = {
+        is_system: true,
+        mes: '<details>Tool calls</details>',
+        extra: { isSmallSys: true, tool_invocations: [{ name: 'read_user_chat_history' }], reasoning: 'x' },
+    };
+    const hintText = '竺言蹊正在翻看你和阿明的聊天记录……';
+    assert.equal(ChatRecordsModule.markMessageAsChatRecordHint(message, hintText), true);
+    assert.equal(message.mes, hintText);
+    assert.equal('tool_invocations' in message.extra, false);
+    assert.equal('reasoning' in message.extra, false);
+    assert.equal(message.extra.stmdChatRecordHint, true);
+    assert.equal(message.extra.isSmallSys, true);
+});
+
+test('翻聊天记录：取最近聊天的最新 count 条，剔除系统消息并受单次上限约束', async () => {
+    const origFetch = globalThis.fetch;
+    const origST = globalThis.SillyTavern;
+    const origGetSettings = ChatRecordsModule.getSettings;
+    try {
+        ChatRecordsModule.getSettings = () => ({ enabled: true, maxMessages: 2, cooldownFloors: 0 });
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                characters: [{ name: '阿明', avatar: 'aming.png' }],
+                name1: '我', name2: '小美', chat: [], chatId: 'chat-1',
+            }),
+        };
+        const calls = [];
+        globalThis.fetch = async (url, init = {}) => {
+            const body = JSON.parse(init.body || '{}');
+            calls.push({ url, body });
+            if (url === '/api/characters/chats') {
+                return new Response(JSON.stringify([
+                    { file_name: 'older.jsonl', last_mes: 100, chat_items: 9 },
+                    { file_name: 'latest.jsonl', last_mes: 200, chat_items: 4 },
+                ]), { status: 200 });
+            }
+            if (url === '/api/chats/get') {
+                return new Response(JSON.stringify([
+                    { chat_metadata: {}, user_name: '我', character_name: '阿明' },
+                    { is_user: true, name: '我', mes: '第一条' },
+                    { is_system: true, mes: '系统提示，不算聊天' },
+                    { is_user: false, name: '阿明', mes: '第二条' },
+                    { is_user: true, name: '我', mes: '第三条' },
+                    { is_user: false, name: '阿明', mes: '第四条' },
+                ]), { status: 200 });
+            }
+            throw new Error('unexpected fetch ' + url);
+        };
+
+        const out = JSON.parse(await ChatRecordsModule.readRecords({ character: '阿明', count: 5 }));
+        assert.equal(calls[0].url, '/api/characters/chats');
+        assert.equal(calls[1].url, '/api/chats/get');
+        assert.equal(calls[1].body.file_name, 'latest', '要选最近更新的那段聊天');
+        assert.equal(out.character, '阿明');
+        assert.equal(out.total, 4, '聊天头、系统消息都不算');
+        assert.equal(out.returned, 2, '用户设的单次上限 2 要盖住模型请求的 5');
+        assert.equal(out.capped, true);
+        assert.equal(out.order, 'oldest_to_newest');
+        assert.deepEqual(out.messages.map(m => m.text), ['第三条', '第四条']);
+        assert.equal(out.messages[1].role, 'character');
+        assert.equal(out.messages[0].role, 'user');
+    } finally {
+        globalThis.fetch = origFetch;
+        if (origST === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = origST;
+        ChatRecordsModule.getSettings = origGetSettings;
+    }
 });
 
 for (const item of queue) {

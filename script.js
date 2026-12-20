@@ -7,6 +7,7 @@ import { DetailsFoldModule } from './modules/DetailsFold.js';
 import { LongChat } from './modules/LongChat.js';
 import { ChatImages } from './modules/ChatImages.js';
 import { PhoneContactsModule } from './modules/PhoneContacts.js';
+import { ChatRecordsModule } from './modules/ChatRecords.js';
 import { GlobalFontModule } from './modules/GlobalFont.js';
 import { RecentFoldersModule } from './modules/RecentFolders.js';
 import { UpdaterModule } from './modules/Updater.js';
@@ -133,6 +134,7 @@ function initializeCombinedExtension() {
         window.__stmdDayNight = DayNightModule;           // 调试/自测出口
         window.__stmdPersonaBranch = PersonaBranchModule; // 调试/自测出口
         window.__stmdPhoneContacts = PhoneContactsModule; // 调试/自测出口
+        window.__stmdChatRecords = ChatRecordsModule;     // 调试/自测出口
 
         // 「测试中」要读写设置：酒馆只把 extension_settings / saveSettingsDebounced
         // 当模块导出、不是全局，所以在这里注入（裸用会在真实页面里抛 ReferenceError）。
@@ -192,6 +194,7 @@ function runIncidentInits() {
     runModule('长聊天离屏渲染', () => LongChat.init());
     runModule('聊天图片离屏卸载', () => ChatImages.init());
     runModule('翻设备·玩家设备内容', () => PhoneContactsModule.init());
+    runModule('翻聊天记录', () => ChatRecordsModule.init());
     // 头像优化要后端缩图接口：启动时不接管，等 FeatureHost 查到后端再挂（见上）
     runModule('全局字体', () => GlobalFontModule.init());
     runModule('标语注入', () => SloganInjectionModule.init());
@@ -315,6 +318,17 @@ function renderPanelContent() {
                         toggleId: 'misc_phone_contacts_toggle',
                         panelId: 'phone_contacts_settings_panel',
                         panelHtml: PhoneContactsModule.renderSettingsHtml(),
+                    })}
+
+                    ${renderFeatureCard({
+                        key: 'chatRecords',
+                        title: '翻聊天记录·玩家与其他角色的记录',
+                        search: '翻聊天记录 聊天记录 历史 查记录 偷看 偷窥 其他角色 记录 chat history records log',
+                        tabs: 'chat',
+                        checked: ChatRecordsModule.getSettings().enabled,
+                        toggleId: 'misc_chat_records_toggle',
+                        panelId: 'chat_records_settings_panel',
+                        panelHtml: ChatRecordsModule.renderSettingsHtml(),
                     })}
 
                     ${renderFeatureCard({
@@ -460,6 +474,7 @@ function panelBindSteps() {
         ['打码设置', () => PrivacyMaskModule.bindSettingsEvents()],
         ['主页分组设置', () => RecentFoldersModule.bindSettingsEvents()],
         ['翻设备设置', () => PhoneContactsModule.bindSettingsEvents()],
+        ['翻聊天记录设置', () => ChatRecordsModule.bindSettingsEvents()],
     ];
 }
 
@@ -624,6 +639,11 @@ function bindMainSettingsEvents() {
     $(document).on('change.miscBeautify', '#misc_phone_contacts_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         PhoneContactsModule.setEnabled(enabled);
+    });
+
+    $(document).on('change.miscBeautify', '#misc_chat_records_toggle', (event) => {
+        const enabled = $(event.currentTarget).is(':checked');
+        ChatRecordsModule.setEnabled(enabled);
     });
 
     $(document).on('change.miscBeautify', '#misc_scrollbar_toggle', (event) => {
@@ -824,6 +844,8 @@ function bindMainSettingsEvents() {
                 return on('misc_details_fold_toggle') ? '开 · 消息底部收起' : '关';
             case 'phoneContacts':
                 return on('misc_phone_contacts_toggle') ? '开 · 查看玩家设备内容' : '关';
+            case 'chatRecords':
+                return on('misc_chat_records_toggle') ? '开 · 查看与其他角色的聊天记录' : '关';
             case 'personaBranch':
                 return on('misc_persona_branch_toggle') ? '开 · 原生人设面板内' : '关';
             case 'scrollbar': {

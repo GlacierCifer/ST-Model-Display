@@ -1,16 +1,16 @@
 {
     "display_name": "小美化集",
-    "version": "1.18.6",
+    "version": "1.19.0",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.18.6",
-    "css": "style.css?v=1.18.6",
+    "js": "bundle.js?v=1.19.0",
+    "css": "style.css?v=1.19.0",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.18.6：翻设备不再占楼，并保留「角色名正在翻看你的设备……」这条小提示——刷新、回看记录时都还在。思维链占位和 Tool calls 记录不再占楼。"
+        "message": "版本 1.19.0：新增「翻聊天记录」——角色可在剧情里有合理机会时查看玩家与某位角色的最近聊天；单次条数与至少隔几楼可调（0=不限制）。翻设备也加了同样的频率设置；两块面板都提醒一次调用通常=2次模型请求。"
     }
 }

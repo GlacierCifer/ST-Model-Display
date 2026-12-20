@@ -17,6 +17,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
+import { isCooldownSatisfied } from './shared/tool-cadence.js';
 
 const SETTINGS_KEY = 'stmd_phone_contacts';
 const TOOL_NAME = 'read_player_device_contents';
@@ -26,6 +27,7 @@ const HINT = '【随身设备】你可以查看玩家随身设备里的内容：
 
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
+    cooldownFloors: 0,
 });
 
 export const PhoneContactsModule = {
@@ -106,6 +108,7 @@ export const PhoneContactsModule = {
                 return JSON.stringify({ count: items.length, items });
             },
             formatMessage: () => '正在翻看玩家的随身设备…',
+            shouldRegister: () => this.shouldOfferTool(),
         });
 
         this.applyHint();
@@ -117,6 +120,26 @@ export const PhoneContactsModule = {
                 this.applyHint();
             };
             script.eventSource?.on?.(script.event_types.CHAT_CHANGED, this._chatHandler);
+        }
+    },
+
+    /**
+     * 是否把工具提供给这一轮请求：
+     *   - 同一轮里已经调用过 → 仍然提供（靠 tool_choice=none 禁止再调，1.18.4 的固定行为）；
+     *   - 没调用过的回合 → 看「至少隔 X 楼」的频率设置（0 = 不限制）。
+     */
+    shouldOfferTool() {
+        try {
+            if (this.hasCalledInCurrentTurn()) return true;
+            const chat = globalThis.SillyTavern?.getContext?.()?.chat;
+            return isCooldownSatisfied(chat, {
+                toolName: TOOL_NAME,
+                hintFlag: 'stmdPhoneHint',
+                cooldownFloors: this.getSettings().cooldownFloors,
+            });
+        } catch (error) {
+            debug('[翻设备] 检查调用频率失败', error);
+            return true;
         }
     },
 
@@ -442,7 +465,8 @@ export const PhoneContactsModule = {
                 script.extension_prompt_roles.SYSTEM,
                 () => {
                     try {
-                        return !!globalThis.SillyTavern?.getContext?.().isToolCallingSupported();
+                        return !!globalThis.SillyTavern?.getContext?.().isToolCallingSupported()
+                            && this.shouldOfferTool();
                     } catch {
                         return false;
                     }
@@ -464,6 +488,15 @@ export const PhoneContactsModule = {
                 需要 Chat Completion 模型支持工具调用，并在「AI Response Configuration」打开 <b>Enable function calling</b>。
                 续写、扮演和后台静默提示不能触发工具。
             </div>
+            <div class="sub-setting-description">
+                调用频率：两次真正查看之间，至少隔多少“楼”（聊天消息）才会再次提供给模型。
+                <b>0 = 不限制</b>。填了数字也只是最低间隔，不要求到点就调用，模型仍按剧情自己判断。
+            </div>
+            <label class="stmd-field-label" for="stmd_phone_cooldown">至少隔多少楼允许一次</label>
+            <input type="number" id="stmd_phone_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(this.getSettings().cooldownFloors) || 0))}">
+            <div class="sub-setting-description">
+                <b>API 提醒：</b>模型真正调用一次这个工具，这一轮通常共 <b>2 次模型请求</b>（第一次决定调用，第二次带着结果写完整回复）；不调用时仍是一次。
+            </div>
             <div class="stmd-phone-picker">
                 <div class="stmd-phone-picker-head">
                     <span class="stmd-phone-picker-title">不给看的角色</span>
@@ -480,6 +513,17 @@ export const PhoneContactsModule = {
 
     /** 面板建好后：填角色列表、绑搜索 / 勾选 / 刷新。 */
     bindSettingsEvents() {
+        const cooldownInput = document.getElementById('stmd_phone_cooldown');
+        if (cooldownInput && !cooldownInput.dataset.stmdPhoneBound) {
+            cooldownInput.dataset.stmdPhoneBound = '1';
+            cooldownInput.addEventListener('change', () => {
+                const value = Number.parseInt(String(cooldownInput.value), 10);
+                this.getSettings().cooldownFloors = Number.isFinite(value) && value >= 0 ? value : 0;
+                cooldownInput.value = String(this.getSettings().cooldownFloors);
+                this.save();
+            });
+        }
+
         const list = document.getElementById('stmd_phone_hide_list');
         if (!list) return;
 
