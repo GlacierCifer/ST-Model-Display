@@ -720,14 +720,22 @@ test('更新横条条件：前端或后端任一 needsUpdate 才算有更新', (
         return BetaModule.backendUpdateInfo();
     };
     try {
-        const backendOnly = withBody({ needsUpdate: true, local: '0.8.87', remoteVersion: '0.8.88', frontends: [] });
+        const backendOnly = withBody({
+            needsUpdate: true, local: '0.8.87', remoteVersion: '0.8.88', frontends: [],
+            changes: [{ version: '0.8.88', title: '0.8.88 — test', body: '- 后端更新了某功能' }],
+        });
         assert.equal(backendOnly.available, true);
+        assert.match(backendOnly.backend.changes[0].body, /后端更新了某功能/);
         const frontOnly = withBody({
             needsUpdate: false,
-            frontends: [{ localVersion: '1.17.251', remoteVersion: '1.17.252', needsUpdate: true }],
+            frontends: [{
+                localVersion: '1.17.251', remoteVersion: '1.17.252', needsUpdate: true,
+                changes: [{ version: '1.17.252', title: '1.17.252 — test', body: '- 前端更新了某功能' }],
+            }],
         });
         assert.equal(frontOnly.available, true);
         assert.equal(frontOnly.frontends[0].needsUpdate, true);
+        assert.match(frontOnly.frontends[0].changes[0].body, /前端更新了某功能/);
         const none = withBody({
             needsUpdate: false,
             frontends: [{ localVersion: '1.17.252', remoteVersion: '1.17.252', needsUpdate: false }],

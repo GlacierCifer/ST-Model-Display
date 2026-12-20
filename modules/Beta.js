@@ -63,6 +63,29 @@ export function blockedByEnv(feature, env) {
     return '';
 }
 
+/** 更新说明里的 CHANGELOG 小段转排版：只认 ### 小标题、- 列表、粗体和行内代码。 */
+function changelogBodyHtml(text) {
+    const inline = (value) => escapeHtml(value)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    return String(text || '').split(/\r?\n/).map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return '';
+        const heading = trimmed.match(/^#{2,4}\s+(.+)$/);
+        if (heading) return `<div class="stmd-beta-update-change-head">${inline(heading[1])}</div>`;
+        const item = trimmed.match(/^[-*]\s+(.+)$/);
+        if (item) return `<div class="stmd-beta-update-change-item">${inline(item[1])}</div>`;
+        return `<div class="stmd-beta-update-change-line">${inline(trimmed)}</div>`;
+    }).join('');
+}
+
+function updateChanges(value) {
+    return Array.isArray(value)
+        ? value.filter((item) => item && typeof item === 'object' && item.body)
+            .map((item) => ({ title: String(item.title || ''), body: String(item.body) }))
+        : [];
+}
+
 export const BetaModule = {
     name: 'stmd_beta',
 
@@ -307,6 +330,7 @@ ${rows}
                 local: String(body.local || ''),
                 remote: String(body.remoteVersion || ''),
                 needsUpdate: Boolean(body.needsUpdate),
+                changes: updateChanges(body.changes),
             },
             frontends: frontends
                 .filter((item) => item && typeof item === 'object')
@@ -314,6 +338,7 @@ ${rows}
                     local: String(item.localVersion || ''),
                     remote: String(item.remoteVersion || ''),
                     needsUpdate: Boolean(item.needsUpdate),
+                    changes: updateChanges(item.changes),
                 })),
         };
     },
@@ -344,6 +369,20 @@ ${rows}
         for (const frontend of info.frontends.filter((item) => item.needsUpdate)) {
             changes.push(`前端 ${frontend.local || '?'} → ${frontend.remote || '新版本'}`);
         }
+        const changeBlocks = [];
+        const addChanges = (label, entries) => {
+            if (!entries.length) return;
+            changeBlocks.push(`<div class="stmd-beta-update-changes-group">${escapeHtml(label)}</div>`);
+            for (const change of entries) {
+                changeBlocks.push(`<div class="stmd-beta-update-change"><div class="stmd-beta-update-change-title">${escapeHtml(change.title || '')}</div>${changelogBodyHtml(change.body)}</div>`);
+            }
+        };
+        if (info.backend.needsUpdate) addChanges('后端更新内容', info.backend.changes);
+        for (const frontend of info.frontends.filter((item) => item.needsUpdate)) addChanges('前端更新内容', frontend.changes);
+        const changelog = changeBlocks.length
+            ? `<div class="stmd-beta-update-changelog"><div class="stmd-beta-update-changelog-title">新版本更新内容</div>${changeBlocks.join('')}</div>`
+            : '';
+        const description = String(action.confirm || feature.note || '').replace(/^确定要更新后端和前端吗？\s*/, '');
         const modal = document.createElement('div');
         modal.id = 'stmd_backend_update_modal';
         modal.className = 'stmd-beta-update-modal';
@@ -351,7 +390,9 @@ ${rows}
             <div class="stmd-beta-update-dialog" role="dialog" aria-modal="true" aria-labelledby="stmd_backend_update_title">
                 <h3 id="stmd_backend_update_title">检测到新版本</h3>
                 <div class="stmd-beta-update-versions">${changes.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}</div>
-                <div class="stmd-beta-update-description">${escapeHtml(action.confirm || feature.note || '')}</div>
+                ${changelog}
+                <div class="stmd-beta-update-desc-title">更新时会做什么</div>
+                <div class="stmd-beta-update-description">${escapeHtml(description)}</div>
                 <div class="stmd-beta-update-dialog-actions">
                     <button type="button" data-stmd-update-cancel>取消</button>
                     <button type="button" data-stmd-update-confirm>更新</button>
