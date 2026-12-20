@@ -763,7 +763,8 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
         ['patchMode', 'selfUpdate', 'tavernUpdate'],
     );
     const patchMode = BETA_FEATURES.find((feature) => feature.id === 'patchMode');
-    assert.ok(patchMode.warning.includes('升级酒馆前必须先关掉'), '总开关必须常驻提醒升级前关掉');
+    assert.ok(patchMode.warning.includes('自动先还原源码'), '总开关要说明更新会自动还原源码');
+    assert.ok(patchMode.warning.includes('手动关掉这里'), '手动 git pull 前要先关的提醒要保留');
     assert.equal(typeof patchMode.toggleAction, 'function', '总开关的勾选框要能直接开关');
     assert.ok(patchMode.toggleAction(false).path.endsWith('/patches/park'), '总开关关闭 = 还原 + 封存（park）');
     assert.ok(patchMode.toggleAction(true).path.endsWith('/patches/unpark'), '总开关开启 = 解除封存 + 重新物化');
@@ -812,6 +813,68 @@ test('酒馆本体升级：缓存过期回旧 tag 时标「刷新中」，新 ta
     assert.match(fresh.detail, /有新版本/);
     const pending = feature.interpret({ ...base, latest: '', tags: [], tagsPending: true, tagsRefreshing: true });
     assert.match(pending.detail, /官方最新 查询中…/);
+});
+
+test('补丁总开关：确认框点「否」→ 勾翻回去，不改设置，不发 park/unpark', async () => {
+    const feature = BETA_FEATURES.find((item) => item.id === 'patchMode');
+    const input = { dataset: {}, checked: true, addEventListener(type, fn) { this.listener = fn; } };
+    const store = { patchMode: { enabled: true } };
+    const saved = {
+        getSettings: BetaModule.getSettings, saveSettings: BetaModule.saveSettings,
+        runAction: BetaModule.runAction, probe: BetaModule.probe,
+    };
+    let confirms = 0; let saves = 0; let actions = 0;
+    try {
+        await withGlobals({
+            document: { getElementById: (id) => (id === 'stmd_beta_patchMode_toggle' ? input : null) },
+            window: { confirm: () => { confirms += 1; return false; } },
+        }, async () => {
+            BetaModule.getSettings = () => store;
+            BetaModule.saveSettings = () => { saves += 1; };
+            BetaModule.runAction = async () => { actions += 1; return true; };
+            BetaModule.probe = async () => {};
+            BetaModule.bindFeatureToggle(feature);
+            input.checked = false; // 浏览器先替用户把勾翻了
+            await input.listener({ target: input });
+            assert.equal(confirms, 1, '应该问过一次确认');
+            assert.equal(input.checked, true, '点「否」后勾必须回到原来的开启状态');
+            assert.equal(store.patchMode.enabled, true, '点「否」不能改保存的设置');
+            assert.equal(saves, 0, '点「否」不该保存设置');
+            assert.equal(actions, 0, '点「否」不能调 park/unpark');
+        });
+    } finally {
+        Object.assign(BetaModule, saved);
+    }
+});
+
+test('补丁总开关：确认后动作失败 → 勾和设置翻回去并重新探测，不切纯前端', async () => {
+    const feature = BETA_FEATURES.find((item) => item.id === 'patchMode');
+    const input = { dataset: {}, checked: true, addEventListener(type, fn) { this.listener = fn; } };
+    const store = { patchMode: { enabled: true } };
+    const saved = {
+        getSettings: BetaModule.getSettings, saveSettings: BetaModule.saveSettings,
+        runAction: BetaModule.runAction, probe: BetaModule.probe,
+    };
+    let probes = 0;
+    try {
+        await withGlobals({
+            document: { getElementById: (id) => (id === 'stmd_beta_patchMode_toggle' ? input : null) },
+            window: { confirm: () => true },
+        }, async () => {
+            BetaModule.getSettings = () => store;
+            BetaModule.saveSettings = () => {};
+            BetaModule.runAction = async () => false;
+            BetaModule.probe = async () => { probes += 1; };
+            BetaModule.bindFeatureToggle(feature);
+            input.checked = false;
+            await input.listener({ target: input });
+            assert.equal(input.checked, true, '动作没成功，开关不能留在关闭态');
+            assert.equal(store.patchMode.enabled, true, '动作没成功，设置也要翻回去');
+            assert.equal(probes, 1, '动作没成功，要重新探测后端真实状态');
+        });
+    } finally {
+        Object.assign(BetaModule, saved);
+    }
 });
 
 test('酒馆本体升级面板：刷新中提示且下拉列到新 tag，重新检查按钮仍在', () => {

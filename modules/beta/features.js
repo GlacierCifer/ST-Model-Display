@@ -54,7 +54,8 @@ export const BETA_FEATURES = [
         backend: true,
         page: 'pinned',
         title: '补丁总开关（源码物化）',
-        warning: '<b>升级酒馆前必须先关掉这里</b>：先把酒馆源码还原成原版再升级，否则 git pull 会冲突。<br>'
+        warning: '<b>点更新会自动先还原源码</b>：点「酒馆本体升级」或「更新后端与前端」都会先把已物化的补丁还原成原版、并停掉辅助服务（撤离），更新完再按新版兼容性决定要不要重新物化。<br>'
+            + '只有你自己 git pull 时，才需要先手动关掉这里，否则会冲突。<br>'
             + '酒馆升级到最新版之后，会有一段时间用不了这些优化——要在新版上重新适配。'
             + '多久？看竺笋有没有在偷懒。',
         note: '开着 = 启用中的补丁已经写进酒馆源码（磁盘上真改）：前端部分刷新页面生效，服务端部分（src/**）要重启酒馆。'
@@ -348,7 +349,7 @@ export const BETA_FEATURES = [
                 body: { dryRun: false, restart: true },
                 refresh: true,
                 reconcilePatchesAfterRestart: true,
-                confirm: '确定要更新后端和前端吗？\n\n会先快进到最新代码，再跑最新更新脚本并自动重启酒馆（不动酒馆配置、聊天和备份）。\n重启后会重新对账已启用的源码补丁；有冲突会逐个询问：\n1 是＝备份后替换；2 否＝停止补丁应用（更新本身保留）；3＝跳过这个文件并继续。\n\n页面会断开几秒。',
+                confirm: '确定要更新后端和前端吗？\n\n会先自动撤离：还原已物化的源码、停下辅助服务 → 快进到最新代码 → 跑最新更新脚本并自动重启酒馆（不动酒馆配置、聊天和备份）。\n重启后会恢复辅助服务并重新对账已启用的源码补丁；有冲突会逐个询问：\n1 是＝备份后替换；2 否＝停止补丁应用（更新本身保留）；3＝跳过这个文件并继续。\n\n页面会断开几秒。',
             },
         ],
         needsBackend: 'tavern-tools',
@@ -391,7 +392,7 @@ export const BETA_FEATURES = [
                 method: 'POST',
                 body: { kind: 'tag', ref: 'latest' },
                 refresh: true,
-                confirm: '升级到官方最新正式版？\n\n会先还原物化文件 → 抓取并检出最新 tag → 必要时装依赖 → '
+                confirm: '升级到官方最新正式版？\n\n会先自动撤离：还原物化文件、停辅助服务 → 抓取并检出最新 tag → 必要时装依赖 → '
                     + '新版仍在审计区间就自动重新物化 → 重启酒馆。\n页面会断开几秒，回来刷新即可。',
             },
             {
@@ -400,7 +401,7 @@ export const BETA_FEATURES = [
                 method: 'POST',
                 body: { kind: 'branch', ref: 'release' },
                 refresh: true,
-                confirm: '切到 release 分支（官方稳定线）并跟随更新？\n\n会先还原物化文件 → 检出 release 分支 → '
+                confirm: '切到 release 分支（官方稳定线）并跟随更新？\n\n会先自动撤离：还原物化文件、停辅助服务 → 检出 release 分支 → '
                     + '重新物化 → 重启酒馆。以后 release 有新提交，再点一次即可。',
             },
         ],

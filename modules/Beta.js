@@ -640,37 +640,57 @@ ${rows}
         if (!input || input.dataset.bound === '1') return;
         input.dataset.bound = '1';
         input.addEventListener('change', async (event) => {
-            const enabled = Boolean(/** @type {HTMLInputElement} */ (event.target).checked);
-                    if (typeof feature.onToggle === 'function') {
-                        // 只有这一个开关，不再套一层面板
-                        feature.onToggle(enabled);
-                        if (feature.inFold) this.updateFoldSummary(feature.inFold);
-                        this.setState(feature, this.stateOf(feature.id));
-                    } else {
-                        const store = this.getSettings();
-                        if (!store[feature.id]) return;
-                        store[feature.id].enabled = enabled;
+            const target = /** @type {HTMLInputElement} */ (event.target);
+            const current = Boolean(target.checked);
+            const toggleAction = typeof feature.toggleAction === 'function' ? feature.toggleAction(current) : null;
+            // 确认要在改任何设置 / 切后端模式之前问。浏览器点复选框时已经把它翻过去了，
+            // 用户点「取消 / 否」必须把勾翻回去，并且一个状态都不改（之前这里照旧执行了后面的关闭逻辑）。
+            if (toggleAction?.confirm && !window.confirm(toggleAction.confirm)) {
+                target.checked = !current;
+                return;
+            }
+            if (typeof feature.onToggle === 'function') {
+                // 只有这一个开关，不再套一层面板
+                feature.onToggle(current);
+                if (feature.inFold) this.updateFoldSummary(feature.inFold);
+                this.setState(feature, this.stateOf(feature.id));
+            } else {
+                const store = this.getSettings();
+                if (!store[feature.id]) return;
+                store[feature.id].enabled = current;
+                this.saveSettings();
+                if (current) this.mount(feature);
+                else this.unmount(feature);
+            }
+            // 开关直接驱动后端的功能（比如补丁总开关）：点开关就执行，执行完再按服务端实际状态回正
+            if (toggleAction) {
+                const done = await this.runAction(feature, { ...toggleAction, confirm: '' });
+                if (!done) {
+                    // 动作没成功（冲突中止 / 请求失败）：把勾和偏好翻回去，并重新探测服务端真实状态。
+                    const store = this.getSettings();
+                    if (store[feature.id]) {
+                        store[feature.id].enabled = !current;
                         this.saveSettings();
-                        if (enabled) this.mount(feature);
-                        else this.unmount(feature);
                     }
-                    // 开关直接驱动后端的功能（比如补丁总开关）：点开关就执行，执行完再按服务端实际状态回正
-                    if (typeof feature.toggleAction === 'function') {
-                        await this.runAction(feature, feature.toggleAction(enabled));
-                        if (feature.id === 'patchMode') {
-                            Backend.setMode(enabled ? 'installed' : 'none');
-                            await FeatureHost.applyFeatures();
-                            this.renderBackendMode();
-                            if (!enabled) {
-                                // 已封存：接口会断开并重启，不能再 probe
-                                this.setState(feature, { state: 'missing', detail: '已还原并封存：酒馆正在重启，稍后刷新页面' });
-                                this.updateGuide();
-                                return;
-                            }
-                        }
-                        // runAction 里 refresh:true 已经探过；这里不再重复打一轮
+                    const now = /** @type {HTMLInputElement | null} */ (document.getElementById(`stmd_beta_${feature.id}_toggle`));
+                    if (now) now.checked = !current;
+                    await this.probe(feature);
+                    return;
+                }
+                if (feature.id === 'patchMode') {
+                    Backend.setMode(current ? 'installed' : 'none');
+                    await FeatureHost.applyFeatures();
+                    this.renderBackendMode();
+                    if (!current) {
+                        // 已封存：接口会断开并重启，不能再 probe
+                        this.setState(feature, { state: 'missing', detail: '已还原并封存：酒馆正在重启，稍后刷新页面' });
+                        this.updateGuide();
+                        return;
                     }
-                });
+                }
+                // runAction 里 refresh:true 已经探过；这里不再重复打一轮
+            }
+        });
     },
 
     bindSettingsEvents() {
@@ -1471,7 +1491,12 @@ ${rows}
             // 用不需要联网的本地健康检查判断“新进程回来了”。
             // update/check 会 git fetch，网络抖动时即使后端已重启也会被误判为没回来。
             const result = await this.fetchJson('/api/plugins/tavern-tools/health', { method: 'GET' });
-            return result.status === 200;
+            if (result.status !== 200) return false;
+            const uptime = Number(result.body?.uptime);
+            // 「酒馆本体升级」的脚本要跑几十秒，这期间旧进程还会回 200 —— 只看 200 会在 3 秒时
+            // 误报「重启完成」。新进程的 uptime 一定小于从开始等待到现在经过的时间；
+            // 旧进程的 uptime 早就大于它。没有 uptime 字段的老后端退回只看 200。
+            return Number.isFinite(uptime) ? uptime * 1000 <= Date.now() - started + 2000 : true;
         };
 
         // 等 3 秒再开始探：重启命令本身有 0.9 秒延迟，太快探到的是旧进程
@@ -1493,7 +1518,7 @@ ${rows}
 
     async runAction(feature, action) {
         // 危险动作先问一句（比如「立即更新」会重跑安装脚本）
-        if (action.confirm && !window.confirm(action.confirm)) return;
+        if (action.confirm && !window.confirm(action.confirm)) return false;
         // 更新会让酒馆重启；先记住更新前补丁是否处于物化状态，重启后再对账。
         let hadMaterializedPatches = false;
         if (action.reconcilePatchesAfterRestart) {
@@ -1514,7 +1539,7 @@ ${rows}
             if (!decisions) {
                 await this.probe(feature);
                 this.renderLine(feature, '已停止本次补丁应用：没有写入任何补丁源码；已完成的安装/更新保留。');
-                return;
+                return false;
             }
             this.renderLine(feature, `已选择：替换 ${decisions.replaceTargets.length} 个、跳过 ${decisions.skipTargets.length} 个，正在重试…`);
             result = await this.fetchJson(action.path, {
@@ -1532,10 +1557,17 @@ ${rows}
             if (result.body && result.body.reason) {
                 const tail = result.body.output ? `：${String(result.body.output).slice(-500)}` : '';
                 this.setState(feature, { state: 'unavailable', detail: `${String(result.body.hint || result.body.reason)}${tail}` });
-                return;
+                return false;
             }
             this.setState(feature, http);
-            return;
+            return false;
+        }
+        // 先显示这次动作的回执，再重新拉一次状态，避免「可清几份」停在旧数字。
+        const custom = typeof feature.formatResult === 'function' ? feature.formatResult(result.body, action) : '';
+        const message = custom || this.formatActionMessage(action, result.body);
+        if (result.body && result.body.ok === false) {
+            this.renderLine(feature, message);
+            return false;
         }
         // 后端要重启时不能立刻 probe：那段时间接口是断的，只会显示"后端报错"
         if (result.body?.restarting) {
@@ -1544,23 +1576,30 @@ ${rows}
             if (frontends?.failed > 0) frontNote = `注意：有 ${frontends.failed} 份前端扩展没更新成功，请到酒馆扩展管理器更新。`;
             else if (frontends && frontends.found === 0) frontNote = '前端扩展不是 Git 安装，没自动更新；请在酒馆扩展管理器里更新。';
             const restarted = await this.waitForRestart(feature);
+            if (restarted && result.body?.withdraw?.withdrawn) {
+                // 更新前自动还原源码时把辅助服务停了（撤离）；新进程回来了就让它们恢复。
+                await this.fetchJson('/api/plugins/tavern-tools/patches/unpark', { method: 'POST', body: '{}' });
+            }
             if (restarted && action.reconcilePatchesAfterRestart && hadMaterializedPatches) {
                 await this.reconcilePatchesAfterUpdate(feature, frontNote);
             } else if (restarted && frontNote) {
                 this.renderLine(feature, frontNote);
             }
-            return;
+            if (restarted) {
+                // 更新前源码被自动还原 / 更新后可能重新物化：补丁总开关的显示要跟着刷新。
+                const patchMode = BETA_FEATURES.find((item) => item.id === 'patchMode');
+                if (patchMode) await this.probe(patchMode);
+            }
+            return restarted;
         }
-        // 先显示这次动作的回执，再重新拉一次状态，避免「可清几份」停在旧数字。
-        const custom = typeof feature.formatResult === 'function' ? feature.formatResult(result.body, action) : '';
-        const message = custom || this.formatActionMessage(action, result.body);
         if (action.skipAfterAction) {
             // 比如「封存」：后端马上要重启/装死，这时候 probe 只会显示「后端报错」
             this.renderLine(feature, message);
-            return;
+            return true;
         }
         if (action.refresh) await this.probe(feature);
         this.renderLine(feature, message);
+        return true;
     },
 
     /** 通用回执兜底：功能自己没给 formatResult 时才走这里。 */

@@ -775,8 +775,8 @@ export function renderTavernUpdatePanel(feature, module) {
 export function bindTavernUpdatePanel(feature, module, panel) {
     const upgrade = (kind, ref) => {
         const confirmText = kind === 'tag'
-            ? `升级到 tag ${ref}？\n\n会先还原物化文件 → 抓取并检出该版本 → 必要时装依赖 → 新版仍在审计区间就自动重新物化 → 重启酒馆。\n页面会断开几秒。`
-            : `切到 ${ref} 分支并跟随更新？\n\n会先还原物化文件 → 检出该分支 → 重新物化 → 重启酒馆。\n页面会断开几秒。`;
+            ? `升级到 tag ${ref}？\n\n会先自动撤离：还原物化文件、停辅助服务 → 抓取并检出该版本 → 必要时装依赖 → 新版仍在审计区间就自动重新物化 → 重启酒馆。\n页面会断开几秒。`
+            : `切到 ${ref} 分支并跟随更新？\n\n会先自动撤离：还原物化文件、停辅助服务 → 检出该分支 → 重新物化 → 重启酒馆。\n页面会断开几秒。`;
         return module.runAction(feature, {
             label: kind === 'tag' ? `升级到 ${ref}` : `切到 ${ref}`,
             path: '/api/plugins/tavern-tools/update/tavern',
