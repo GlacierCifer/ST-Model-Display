@@ -6,6 +6,7 @@ import { PlaceholderModule, SloganInjectionModule } from './modules/Placeholder.
 import { DetailsFoldModule } from './modules/DetailsFold.js';
 import { LongChat } from './modules/LongChat.js';
 import { ChatImages } from './modules/ChatImages.js';
+import { PhoneContactsModule } from './modules/PhoneContacts.js';
 import { GlobalFontModule } from './modules/GlobalFont.js';
 import { RecentFoldersModule } from './modules/RecentFolders.js';
 import { UpdaterModule } from './modules/Updater.js';
@@ -131,6 +132,7 @@ function initializeCombinedExtension() {
         window.__stmdModelDisplay = ModelDisplayModule;   // 调试/自测出口
         window.__stmdDayNight = DayNightModule;           // 调试/自测出口
         window.__stmdPersonaBranch = PersonaBranchModule; // 调试/自测出口
+        window.__stmdPhoneContacts = PhoneContactsModule; // 调试/自测出口
 
         // 「测试中」要读写设置：酒馆只把 extension_settings / saveSettingsDebounced
         // 当模块导出、不是全局，所以在这里注入（裸用会在真实页面里抛 ReferenceError）。
@@ -189,6 +191,7 @@ function runIncidentInits() {
     runModule('正则分组', () => RegexGroups.init());
     runModule('长聊天离屏渲染', () => LongChat.init());
     runModule('聊天图片离屏卸载', () => ChatImages.init());
+    runModule('查手机·玩家角色通讯录', () => PhoneContactsModule.init());
     // 头像优化要后端缩图接口：启动时不接管，等 FeatureHost 查到后端再挂（见上）
     runModule('全局字体', () => GlobalFontModule.init());
     runModule('标语注入', () => SloganInjectionModule.init());
@@ -301,6 +304,17 @@ function renderPanelContent() {
                         toggleId: 'misc_details_fold_toggle',
                         panelId: 'details_fold_settings_panel',
                         note: '为聊天消息中的折叠框添加底部收起按钮，并为可安全处理的折叠框提供开合动画。',
+                    })}
+
+                    ${renderFeatureCard({
+                        key: 'phoneContacts',
+                        title: '查手机·玩家角色通讯录',
+                        search: '查手机 手机 通讯录 联系人 社交 角色卡 工具 phone contacts character tool',
+                        tabs: 'chat',
+                        checked: PhoneContactsModule.getSettings().enabled,
+                        toggleId: 'misc_phone_contacts_toggle',
+                        panelId: 'phone_contacts_settings_panel',
+                        panelHtml: PhoneContactsModule.renderSettingsHtml(),
                     })}
 
                     ${renderFeatureCard({
@@ -606,6 +620,11 @@ function bindMainSettingsEvents() {
         script.saveSettingsDebounced();
     });
 
+    $(document).on('change.miscBeautify', '#misc_phone_contacts_toggle', (event) => {
+        const enabled = $(event.currentTarget).is(':checked');
+        PhoneContactsModule.setEnabled(enabled);
+    });
+
     $(document).on('change.miscBeautify', '#misc_scrollbar_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         ScrollbarModule.setFeatureEnabled(enabled);
@@ -802,6 +821,8 @@ function bindMainSettingsEvents() {
                 return on('misc_placeholder_toggle') ? '开 · 输入框文案替换' : '关';
             case 'detailsFold':
                 return on('misc_details_fold_toggle') ? '开 · 消息底部收起' : '关';
+            case 'phoneContacts':
+                return on('misc_phone_contacts_toggle') ? '开 · 查看玩家手机通讯录' : '关';
             case 'personaBranch':
                 return on('misc_persona_branch_toggle') ? '开 · 原生人设面板内' : '关';
             case 'scrollbar': {

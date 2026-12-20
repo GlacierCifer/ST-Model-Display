@@ -58,6 +58,7 @@ interface Window {
     __stmdModelDisplay?: any;
     __stmdDayNight?: any;
     __stmdPersonaBranch?: any;
+    __stmdPhoneContacts?: any;
     __stmdFolders?: any;
     // ── 自测脚本用的状态探针 ──
     __stmdTestMode?: boolean;
