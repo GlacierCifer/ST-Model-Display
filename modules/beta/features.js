@@ -24,32 +24,32 @@ import {
  * 放这里是因为「开」和「关」的文案/确认语要一模一样，避免两处走样。
  */
 const PATCH_MODE_ON = {
-    label: '开启（还原并重新物化）',
+    label: '开启（重新物化）',
     // unpark 会清掉封存标记并把辅助服务起回来；rematerialize 顺手把补丁重新写回源码
     path: '/api/plugins/tavern-tools/patches/unpark',
     method: 'POST',
     body: { rematerialize: true },
     refresh: true,
-    confirm: '开启 = 解除封存，并把「已启用」的补丁重新写进酒馆源码。\n\n'
+    confirm: '开启 = 把当前启用的补丁重新写进酒馆源码（并恢复被停掉的辅助服务）。\n\n'
         + '前端部分刷新页面生效；改到 src/** 的需要重启酒馆。\n确定现在开启吗？',
 };
 
 const PATCH_MODE_OFF = {
-    label: '关闭（还原并封存）',
-    // park = 还原源码 + 写封存标记 + 停辅助服务 + 重启；之后后端装死，前端也不再探测
-    path: '/api/plugins/tavern-tools/patches/park',
+    label: '关闭（还原物化）',
+    // 只还原源码：不再封存后端、不改「这台机器装了…」的前端勾选、不停辅助服务。
+    // 「封存 / 不响应」由「这台机器装了…」或升级前自动撤离负责，两套逻辑分开。
+    path: '/api/plugins/tavern-tools/patches/mode',
     method: 'POST',
-    body: {},
-    // 封存后接口就断了（还会重启），所以这个动作做完不能再去 probe
-    skipAfterAction: true,
-    confirm: '关闭 = 用备份把酒馆源码全部还原成原版，并让后端「封存」：\n'
-        + '不再响应、不再读写任何文件、辅助服务停掉；前端同时切成「未安装」，之后一个请求都不发。\n\n'
-        + '自动安装会重启一次酒馆；Windows / Termux 手动安装不会自动重启，需要你自己重启（src/** 的还原要重启才生效）。\n确定现在关闭吗？',
+    body: { mode: 'off' },
+    refresh: true,
+    confirm: '关闭 = 用备份把已经物化的酒馆源码全部还原成原版并校验。\n'
+        + '不会停用后端插件，人设头像优化等不改酒馆源码的功能仍照常可用。\n\n'
+        + '刷新页面生效；改到 src/** 的需要重启酒馆（手动安装不会自动重启）。\n确定现在还原物化吗？',
 };
 
 export const BETA_FEATURES = [
     {
-        // 所有后端优化的总闸，固定在顶部：因为「升级酒馆前必须先关掉」，这件事最常被忘。
+        // 源码补丁（iOS 修复 / 性能补丁）的总闸，固定在顶部：升级/更新前会自动撤离。
         id: 'patchMode',
         backend: true,
         page: 'pinned',
@@ -58,9 +58,9 @@ export const BETA_FEATURES = [
             + '只有你自己 git pull 时，才需要先手动关掉这里，否则会冲突。<br>'
             + '酒馆升级到最新版之后，会有一段时间用不了这些优化——要在新版上重新适配。'
             + '多久？看竺笋有没有在偷懒。',
-        note: '开着 = 启用中的补丁已经写进酒馆源码（磁盘上真改）：前端部分刷新页面生效，服务端部分（src/**）要重启酒馆。'
-            + '关掉 = 用备份把文件复制回原版并校验，酒馆就像没装过这些优化。'
-            + '每个补丁的单独开关在「内存优化 / 性能优化」页签里，这里是总闸。关闭后本扩展不再探测、不发请求。',
+        note: '只管会改酒馆源码的补丁（iOS 修复 / 性能补丁）。开着 = 启用中的补丁已经写进酒馆源码：前端部分刷新页面生效，服务端部分要重启酒馆。'
+            + '关掉 / 升级前自动撤离 = 用备份把源码还原成原版并校验。这里不管人设头像优化、角色卡去重、背景压缩等'
+            + '后端功能——它们不改酒馆源码、各有自己的开关，仍会显示「可用」。每个补丁的单独开关在「内存优化 / 性能优化」页签里。',
         probePath: '/api/plugins/tavern-tools/patches/mode',
         syncToggleFromBackend: true,
         actions: [PATCH_MODE_OFF, PATCH_MODE_ON],
@@ -78,11 +78,12 @@ export const BETA_FEATURES = [
             if (body.mode === 'materialized') {
                 return {
                     state: 'ready',
+                    label: '已物化',
                     detail: `已开启：${summary.patched || 0} 个文件已物化（酒馆 ${body.stVersion || '?'}）`,
                     body,
                 };
             }
-            return { state: 'ready', detail: `已关闭：全部原版（酒馆 ${body.stVersion || '?'}）`, body };
+            return { state: 'ready', label: '已还原', detail: `已关闭：全部原版（酒馆 ${body.stVersion || '?'}）`, body };
         },
         formatResult: (body) => {
             if (body && body.parked) {
@@ -101,7 +102,7 @@ export const BETA_FEATURES = [
                 const first = (body.errors || [])[0];
                 return `没动：${first?.reason || body.reason || '未知原因'}${first?.target ? `（${first.target}）` : ''}`;
             }
-            const list = (body.mode === 'off' ? body.restored : body.changed) || [];
+            const list = (body.mode === 'off' ? body.restored : (body.changed || body.rematerialized?.changed)) || [];
             const verb = body.mode === 'off' ? '已还原' : '已物化';
             const names = list.slice(0, 2).join('、');
             return `${verb} ${list.length} 个文件${names ? `（${names}${list.length > 2 ? ' 等' : ''}）` : ''} · 刷新页面生效，改到 src/** 要重启酒馆`;

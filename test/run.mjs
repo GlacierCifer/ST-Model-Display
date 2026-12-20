@@ -766,8 +766,11 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     assert.ok(patchMode.warning.includes('自动先还原源码'), '总开关要说明更新会自动还原源码');
     assert.ok(patchMode.warning.includes('手动关掉这里'), '手动 git pull 前要先关的提醒要保留');
     assert.equal(typeof patchMode.toggleAction, 'function', '总开关的勾选框要能直接开关');
-    assert.ok(patchMode.toggleAction(false).path.endsWith('/patches/park'), '总开关关闭 = 还原 + 封存（park）');
-    assert.ok(patchMode.toggleAction(true).path.endsWith('/patches/unpark'), '总开关开启 = 解除封存 + 重新物化');
+    const patchOff = patchMode.toggleAction(false);
+    assert.ok(patchOff.path.endsWith('/patches/mode'), '物化总开关关闭 = 只调 /patches/mode 还原物化');
+    assert.equal(patchOff.body.mode, 'off');
+    assert.equal(patchOff.skipAfterAction, undefined, '还原后还能重新探测，不再封存后端');
+    assert.ok(patchMode.toggleAction(true).path.endsWith('/patches/unpark'), '物化总开关开启 = 重新物化');
     // 启动加速补丁归性能页，iOS 修复归内存页
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'perf').map((feature) => feature.id),
@@ -896,6 +899,17 @@ test('酒馆本体升级面板：刷新中提示且下拉列到新 tag，重新�
     assert.match(fresh, /官方最新 1\.20\.0/);
     assert.match(fresh, /<option value="1\.20\.0">1\.20\.0（最新）<\/option>/);
     assert.match(fresh, /<option value="1\.19\.1" selected>1\.19\.1<\/option>/);
+});
+
+test('补丁总开关：关掉时标签显示「已还原」而不是「可用」；源码物化时显示「已物化」', () => {
+    const feature = BETA_FEATURES.find((item) => item.id === 'patchMode');
+    const off = feature.interpret({ ok: true, mode: 'off', summary: {}, stVersion: '1.19.1' });
+    assert.equal(off.label, '已还原');
+    assert.equal(off.state, 'ready');
+    const on = feature.interpret({ ok: true, mode: 'materialized', summary: { patched: 12 }, stVersion: '1.19.1' });
+    assert.equal(on.label, '已物化');
+    assert.match(feature.note, /人设头像优化/);
+    assert.match(feature.note, /不改酒馆源码/);
 });
 
 test('启动测速：从资源 URL 认扩展目录，不误伤普通资源', () => {

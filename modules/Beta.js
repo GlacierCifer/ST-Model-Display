@@ -180,7 +180,7 @@ export const BetaModule = {
                                         <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>更新</span>
                                     </button>
                                 </div>
-                                <div class="stmd-beta-note" id="stmd_backend_mode_note">不勾选 = 纯前端模式：不探测、不发任何请求，后端优化全部关闭，酒馆就像没装过后端。勾选后会先探测一次，再启用你开着的后端功能。</div>
+                <div class="stmd-beta-note" id="stmd_backend_mode_note">不勾选 = 前端关闭：不再探测、不发请求；后端和已经物化的改动保持原样，不会失效。勾选后会重新探测并启用你开着的后端功能。</div>
                                 <div class="stmd-beta-update-progress" id="stmd_beta_selfUpdate_panel" style="display: none;">
                                     <div class="stmd-beta-line" id="stmd_beta_selfUpdate_line"></div>
                                     <div class="stmd-beta-actions">
@@ -298,7 +298,7 @@ ${rows}
                 ? '已启用探测：只会启用你开着的后端功能；取消勾选会立刻摘掉全部接管（SW / fetch 包装 / 头像缩图），回到纯前端。'
                 : detected
                     ? `检测到本机后端 v${state.version}。点下面的按钮启用；不启用就保持纯前端，一个请求都不发。`
-                    : '不勾选 = 纯前端模式：默认不挂载后端功能；展开面板会检测一次，只用于提示是否装了后端。勾选后才会真正启用你开着的后端功能。';
+                    : '不勾选 = 前端关闭：不再主动发后端请求，但后端和已经物化的改动保持原样（不会被还原）。勾选后会重新探测。';
         }
         const detectButton = document.getElementById('stmd_backend_detect');
         if (detectButton) {
@@ -332,7 +332,7 @@ ${rows}
         const parts = [];
         if (globalThis.__STMD_VERSION__) parts.push(`前端 ${globalThis.__STMD_VERSION__}`);
         if (installed && Backend.version()) parts.push(`后端 ${Backend.version()}`);
-        chip.textContent = parts.join(' · ') || (installed ? '已安装' : '纯前端');
+        chip.textContent = installed ? (parts.join(' · ') || '已安装') : `${parts.join(' · ')}${parts.length ? ' · ' : ''}已关闭`;
         chip.title = parts.length ? `当前版本：${parts.join('，')}` : '';
         chip.dataset.tone = installed ? 'ok' : 'off';
     },
@@ -677,17 +677,6 @@ ${rows}
                     await this.probe(feature);
                     return;
                 }
-                if (feature.id === 'patchMode') {
-                    Backend.setMode(current ? 'installed' : 'none');
-                    await FeatureHost.applyFeatures();
-                    this.renderBackendMode();
-                    if (!current) {
-                        // 已封存：接口会断开并重启，不能再 probe
-                        this.setState(feature, { state: 'missing', detail: '已还原并封存：酒馆正在重启，稍后刷新页面' });
-                        this.updateGuide();
-                        return;
-                    }
-                }
                 // runAction 里 refresh:true 已经探过；这里不再重复打一轮
             }
         });
@@ -779,7 +768,7 @@ ${rows}
                 for (const feature of BETA_FEATURES) {
                     this.setState(feature, feature.backend === false
                         ? { state: 'ready', detail: '前端功能（不依赖后端）' }
-                        : { state: 'unknown', detail: '纯前端模式：未探测后端（勾选上方选项或点「检测本机后端」）' });
+                        : { state: 'unknown', label: '已关闭', detail: '前端已关闭：不再探测后端（后端和已经物化的改动保持原样；重新勾选上方选项恢复）' });
                 }
             }
             this.renderBackendMode();
