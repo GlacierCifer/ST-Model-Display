@@ -108,6 +108,9 @@ export const BetaModule = {
     _devtoolsEnabled: false,
     _devtoolsModule: null,
     _devtoolsLoading: null,
+    /** 酒馆本体 tag 在后台刷新时，前端自动再查几次，别让用户反复点「重新检查」。 */
+    _tavernRecheckTimer: 0,
+    _tavernRecheckTries: 0,
 
     getSettings() {
         const ext = this.deps.extensionSettings;
@@ -1063,11 +1066,31 @@ ${rows}
         }
         debug(`探测 ${feature.id}:`, classified.state);
         this.setState(feature, classified);
+        // 官方 tag 的长查询走后台（ls-remote 最多 15 秒）：本次响应可能只是「查询中…」或旧缓存。
+        // 只要后端还说在刷新，就隔一会儿自动再查一次；拿到结果就停。
+        if (feature.id === 'tavernUpdate') this.scheduleTavernRecheck(classified);
         // 有些开关的状态由后端说了算（补丁总开关）：刷新页面/换设备后以服务端为准，别信 localStorage
         if (feature.syncToggleFromBackend && classified.body) {
             const toggle = document.getElementById(`stmd_beta_${feature.id}_toggle`);
             if (toggle) toggle.checked = classified.body.mode === 'materialized';
         }
+    },
+
+    scheduleTavernRecheck(classified) {
+        const body = classified?.body || {};
+        const busy = classified?.state === 'ready' && (body.tagsPending || body.tagsRefreshing);
+        if (!busy) {
+            this._tavernRecheckTries = 0;
+            return;
+        }
+        if (this._tavernRecheckTimer || (this._tavernRecheckTries || 0) >= 12) return;
+        this._tavernRecheckTimer = setTimeout(() => {
+            this._tavernRecheckTimer = 0;
+            this._tavernRecheckTries = (this._tavernRecheckTries || 0) + 1;
+            if (Backend.mode() !== 'installed') return;
+            const feature = BETA_FEATURES.find((item) => item.id === 'tavernUpdate');
+            if (feature) void this.probe(feature);
+        }, 1500);
     },
 
     /**
@@ -1109,6 +1132,8 @@ ${rows}
 
     /** 更新一行：标签档位 + 开关可用性 + 已开功能的挂载状态。 */
     setState(feature, state) {
+        const prev = this._state[feature.id];
+        const prevBody = JSON.stringify(prev?.body ?? null);
         this._state[feature.id] = state;
         if (state.body) this._bodies[feature.id] = state.body;
 
@@ -1167,7 +1192,11 @@ ${rows}
         }
 
         if (enabled && !feature.directToggle) {
-            this.mount(feature);
+            // 酒馆本体升级是自定义面板：状态变了要重画，否则「重新检查」拿到新 tag / 新版本了界面也不动。
+            // 内容没变时不重画（自动复查期间保住下拉框里用户选好的版本）。
+            const changed = feature.id === 'tavernUpdate'
+                && (prev?.state !== state.state || JSON.stringify(state.body ?? null) !== prevBody);
+            this.mount(feature, changed);
             this.renderDetail(feature, state.detail || '');
         }
         if (feature.inFold) this.updateFoldSummary(feature.inFold);
@@ -1175,9 +1204,9 @@ ${rows}
 
     // ── 功能面板（只在探测通过且用户开启后渲染）────────────
 
-    mount(feature) {
+    mount(feature, rerender = false) {
         const panel = document.getElementById(`stmd_beta_${feature.id}_panel`);
-        if (!panel || panel.dataset.mounted === '1') return;
+        if (!panel || (panel.dataset.mounted === '1' && !rerender)) return;
         panel.dataset.mounted = '1';
         panel.style.display = '';
         panel.innerHTML = panelHtml(feature, this);

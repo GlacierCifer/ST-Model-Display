@@ -373,7 +373,8 @@ export const BETA_FEATURES = [
             const latest = body.latest || '';
             const newer = latest && current.version && latest !== current.version;
             const last = body.lastUpgrade;
-            const latestLabel = body.tagsPending ? '查询中…' : (latest || (body.tagsError ? '查不到' : '未知'));
+            const latestLabel = body.tagsPending ? '查询中…'
+                : (latest || (body.tagsError ? '查不到' : '未知')) + (body.tagsRefreshing ? '（刷新中…）' : '');
             return {
                 state: 'ready',
                 detail: `当前 ${current.version || '?'}（${where} · ${current.commit || '?'}）· 官方最新 ${latestLabel}`

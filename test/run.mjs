@@ -12,6 +12,7 @@ import { pickHighestVersion, UpdaterModule } from '../modules/Updater.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName, normalizePageBg, normalizePageBgColor, resolvePageBgColor, PAGE_BG_DEFAULT_COLOR } from '../modules/shared/day-night.js';
 import { rootOf, nextIndex, nextTreeIndex, descendantsOf, withoutSubtree, sortPersonaIds, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
+import { renderTavernUpdatePanel } from '../modules/beta/panels.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen, installFetchWrapper, unmountFetchWrapper } from '../modules/ResumeGen.js';
 import {
@@ -794,6 +795,44 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
         if (feature.page === 'display') continue;
         assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
     }
+});
+
+test('酒馆本体升级：缓存过期回旧 tag 时标「刷新中」，新 tag 到了显示有新版本', () => {
+    const feature = BETA_FEATURES.find((item) => item.id === 'tavernUpdate');
+    const base = {
+        ok: true,
+        current: { version: '1.19.1', detached: true, tag: '1.19.1', commit: '82b64a4' },
+        latest: '1.19.1', tags: ['1.19.1', '1.19.0'], tagsError: '',
+    };
+    const refreshing = feature.interpret({ ...base, tagsRefreshing: true });
+    assert.match(refreshing.detail, /官方最新 1\.19\.1（刷新中…）/);
+    assert.doesNotMatch(refreshing.detail, /有新版本/);
+    const fresh = feature.interpret({ ...base, latest: '1.20.0', tags: ['1.20.0', '1.19.1'], tagsRefreshing: false });
+    assert.match(fresh.detail, /官方最新 1\.20\.0/);
+    assert.match(fresh.detail, /有新版本/);
+    const pending = feature.interpret({ ...base, latest: '', tags: [], tagsPending: true, tagsRefreshing: true });
+    assert.match(pending.detail, /官方最新 查询中…/);
+});
+
+test('酒馆本体升级面板：刷新中提示且下拉列到新 tag，重新检查按钮仍在', () => {
+    const feature = BETA_FEATURES.find((item) => item.id === 'tavernUpdate');
+    const body = {
+        ok: true,
+        current: { version: '1.19.1', detached: true, tag: '1.19.1', commit: '82b64a4' },
+        latest: '1.19.1', tags: ['1.19.1', '1.19.0'], tagsRefreshing: true,
+    };
+    const html = renderTavernUpdatePanel(feature, { stateOf: () => ({ state: 'ready', body }) });
+    assert.match(html, /官方最新 1\.19\.1（刷新中…）/);
+    assert.match(html, /data-tavern-refresh/);
+    const fresh = renderTavernUpdatePanel(feature, {
+        stateOf: () => ({
+            state: 'ready',
+            body: { ...body, latest: '1.20.0', tags: ['1.20.0', '1.19.1'], tagsRefreshing: false },
+        }),
+    });
+    assert.match(fresh, /官方最新 1\.20\.0/);
+    assert.match(fresh, /<option value="1\.20\.0">1\.20\.0（最新）<\/option>/);
+    assert.match(fresh, /<option value="1\.19\.1" selected>1\.19\.1<\/option>/);
 });
 
 test('启动测速：从资源 URL 认扩展目录，不误伤普通资源', () => {

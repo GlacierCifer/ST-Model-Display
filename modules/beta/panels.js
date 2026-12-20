@@ -749,7 +749,8 @@ export function renderTavernUpdatePanel(feature, module) {
     const current = body.current || {};
     const tags = Array.isArray(body.tags) ? body.tags : [];
     const where = current.detached ? `tag ${current.tag || '?'}` : `分支 ${current.branch || '?'}`;
-    const latestLabel = body.tagsPending ? '查询中…' : (body.latest || (body.tagsError ? '查不到' : '未知'));
+    const latestLabel = body.tagsPending ? '查询中…'
+        : (body.latest || (body.tagsError ? '查不到' : '未知')) + (body.tagsRefreshing ? '（刷新中…）' : '');
     const options = tags
         .map((tag) => `<option value="${tag}"${tag === current.version ? ' selected' : ''}>${tag}${tag === body.latest ? '（最新）' : ''}</option>`)
         .join('');
@@ -758,7 +759,7 @@ export function renderTavernUpdatePanel(feature, module) {
     </div>
     <div class="stmd-beta-line stmd-tavern-pick">
         <select id="stmd_tavern_tag" class="text_pole"${options ? '' : ' disabled'}>
-            ${options || `<option value="">（${body.tagsPending ? '官方 tag 后台查询中，稍后重新检查' : '没查到版本列表'}）</option>`}
+            ${options || `<option value="">（${body.tagsPending || body.tagsRefreshing ? '官方 tag 正在后台查询，查到后自动刷新' : '没查到版本列表'}）</option>`}
         </select>
         <button type="button" data-tavern-upgrade="selected"${options ? '' : ' disabled'}>升级到所选版本</button>
     </div>
@@ -794,5 +795,26 @@ export function bindTavernUpdatePanel(feature, module, panel) {
             if (select?.value) return void upgrade('tag', select.value);
         });
     });
-    panel.querySelector('[data-tavern-refresh]')?.addEventListener('click', () => void module.probe(feature));
+    panel.querySelector('[data-tavern-refresh]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true;
+        button.textContent = '检查中…';
+        module._tavernRecheckTries = 0;
+        module.renderLine(feature, '正在查询官方最新版本…');
+        await module.probe(feature);
+        const after = module.stateOf(feature.id);
+        // probe 结束后如果拿到了新数据，面板已经被重画（按钮、提示行都是新节点），要重新找。
+        const freshButton = document.querySelector(`#stmd_beta_${feature.id}_panel [data-tavern-refresh]`);
+        if (freshButton) {
+            freshButton.disabled = false;
+            freshButton.textContent = '重新检查';
+        }
+        if (after.state === 'ready') {
+            const body = after.body || {};
+            module.renderLine(feature, (body.tagsPending || body.tagsRefreshing)
+                ? '官方 tag 还在查询中…查到后会自动刷新'
+                : `检查完成：官方最新 ${body.latest || '未知'}`);
+        }
+    });
 }
