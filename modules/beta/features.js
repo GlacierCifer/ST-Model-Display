@@ -425,7 +425,9 @@ export const BETA_FEATURES = [
         capability: 'iosPatches',
         page: 'memory',
         title: 'iOS 专属修复',
-        note: '酒馆前端在 iOS / Safari 上的 bug：角色卡「替换 / 更新」没反应（1.20.0 起官方已修）、换壁纸手机端菜单点不动、点 ⋮ 后菜单看不见。后两个各有一个补丁。补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。',
+        note: '酒馆前端在 iOS / Safari 上的 bug：角色卡「替换 / 更新」没反应（1.20.0 起官方已修）、换壁纸手机端菜单点不动、点 ⋮ 后菜单看不见。后两个各有一个补丁。'
+            + '补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。'
+            + '另有前端注入的「世界书：移动端防横向溢出」，也收在下面的逐项开关里。',
         probePath: '/api/plugins/tavern-tools/patches?group=ios',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
@@ -579,7 +581,7 @@ export const BETA_FEATURES = [
         backend: true,
         capability: 'logoPatches',
         group: 'logo',
-        page: 'memory',
+        page: 'display',
         alwaysMount: true,
         syncToggleFromBackend: true,
         toggleFromBody: (body) => {
@@ -706,7 +708,8 @@ export const BETA_FEATURES = [
         id: 'wiMobileFit',
         backend: false,
         directToggle: true,
-        page: 'display',
+        page: 'memory',
+        inFold: 'iosPatches',
         title: '世界书：移动端防横向溢出',
         benefit: 'iOS 窄屏下世界书面板不再超出视口，页面不会左右划',
         note: '参考云酒馆 iOS 玻璃主题的修法：窄屏把 #world_popup 固定为 92vw + border-box；桌面不生效。',

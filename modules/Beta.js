@@ -269,12 +269,12 @@ ${features.map((feature) => featureRowHtml(feature)).join('')}
                             </details>`).join('');
             return `
                             <div class="stmd-tab-panel" data-page="display" hidden>
-                                <div class="stmd-beta-line stmd-display-intro">纯前端显示优化，不依赖后端；纯前端模式下也能用。按面板分组，点开一组看里面的开关；关掉会恢复酒馆原样。</div>
+                                <div class="stmd-beta-line stmd-display-intro">大多是不依赖后端的显示优化；「酒馆 Logo 替换」需要后端参与（上传图 + 物化），纯前端模式下不可用。按面板分组，点开一组看里面的开关；关掉会恢复酒馆原样。</div>
 ${displayGroupsHtml}
                             </div>`;
         }
         const rows = BETA_FEATURES
-            .filter((feature) => feature.page === 'memory')
+            .filter((feature) => feature.page === 'memory' && !feature.inFold)
             .map((feature) => featureRowHtml(feature))
             .join('');
         return `

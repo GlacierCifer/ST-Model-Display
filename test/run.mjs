@@ -607,7 +607,7 @@ test('测试中的功能：探测路径必须同源（免证书、免跨域）',
     for (const feature of BETA_FEATURES) {
         assert.ok(feature.id && feature.title, `${feature.id} 缺少 id/title`);
         if (feature.backend === false) {
-            assert.equal(feature.page, 'display', `${feature.id} 纯前端显示优化应在 display 页`);
+            assert.ok(feature.page === 'display' || feature.inFold === 'iosPatches', `${feature.id} 纯前端显示优化应在 display 页或 iOS 修复里`);
             assert.equal(feature.probePath, undefined, `${feature.id} 纯前端功能不该有探测路径`);
             continue;
         }
@@ -1738,9 +1738,17 @@ test('内网判定：公网地址/域名 → 正常接管', () => {
 
 console.log('features.js 分类');
 
-test('后端功能分类：后端功能标记为 backend:true，显示优化是纯前端', () => {
+test('后端功能分类：显示优化里除了需要后端的 Logo 替换，其余是纯前端', () => {
     for (const feature of BETA_FEATURES) {
+        if (feature.id === 'wiMobileFit') {
+            assert.equal(feature.backend, false, '移动端防溢出是纯前端');
+            continue;
+        }
         if (feature.page === 'display') {
+            if (feature.id === 'logoPatches') {
+                assert.equal(feature.backend, true, 'Logo 替换要上传图 + 物化，应标记为后端功能');
+                continue;
+            }
             assert.equal(feature.backend, false, feature.id + ' 显示优化应为纯前端');
             assert.equal(typeof feature.onToggle, 'function', feature.id + ' 显示优化要能直接开关');
         } else {
@@ -1749,14 +1757,20 @@ test('后端功能分类：后端功能标记为 backend:true，显示优化是�
     }
 });
 
-test('显示优化按面板分为 4 组折叠：世界书 8、预设 3、正则 2、聊天 2', () => {
+test('显示优化按面板分组：Logo 1、世界书 7、预设 3、正则 2、聊天 2；移动端防溢出收进 iOS 修复', () => {
     const html = BetaModule.pageHtml('display');
     const groups = [...html.matchAll(/<details class="stmd-display-group" data-display-group="([^"]+)">/g)].map((m) => m[1]);
-    assert.deepEqual(groups, ['世界书', '预设', '正则', '聊天']);
+    assert.deepEqual(groups, ['酒馆 Logo 替换', '世界书', '预设', '正则', '聊天']);
     const counts = [...html.matchAll(/<summary class="stmd-display-group-head">.*?<small>(\d+) 项<\/small>/g)].map((m) => Number(m[1]));
-    assert.deepEqual(counts, [8, 3, 2, 2]);
+    assert.deepEqual(counts, [1, 7, 3, 2, 2]);
     assert.doesNotMatch(html, /<details class="stmd-display-group"[^>]*\bopen\b/);
     assert.equal((html.match(/data-beta=/g) || []).length, 15);
+    const mobileFit = BETA_FEATURES.find((feature) => feature.id === 'wiMobileFit');
+    assert.equal(mobileFit.inFold, 'iosPatches');
+    assert.equal(mobileFit.page, 'memory');
+    assert.deepEqual(BetaModule.foldChildren('iosPatches').map((feature) => feature.id), ['wiMobileFit']);
+    const memoryHtml = BetaModule.pageHtml('memory');
+    assert.equal((memoryHtml.match(/data-beta="wiMobileFit"/g) || []).length, 0, '不应在内存页顶层单独再出现一次');
 });
 
 console.log('Backend.js');
