@@ -905,6 +905,7 @@ test('补丁总开关：关掉时标签显示「已还原」而不是「可用�
     const feature = BETA_FEATURES.find((item) => item.id === 'patchMode');
     const off = feature.interpret({ ok: true, mode: 'off', summary: {}, stVersion: '1.19.1' });
     assert.equal(off.label, '已还原');
+    assert.equal(off.tone, 'off');
     assert.equal(off.state, 'ready');
     const on = feature.interpret({ ok: true, mode: 'materialized', summary: { patched: 12 }, stVersion: '1.19.1' });
     assert.equal(on.label, '已物化');

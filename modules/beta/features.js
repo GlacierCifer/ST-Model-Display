@@ -83,7 +83,7 @@ export const BETA_FEATURES = [
                     body,
                 };
             }
-            return { state: 'ready', label: '已还原', detail: `已关闭：全部原版（酒馆 ${body.stVersion || '?'}）`, body };
+            return { state: 'ready', label: '已还原', tone: 'off', detail: `已关闭：全部原版（酒馆 ${body.stVersion || '?'}）`, body };
         },
         formatResult: (body) => {
             if (body && body.parked) {
