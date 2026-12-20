@@ -9,6 +9,7 @@ export const PATCH_STATUS = {
     partial: { text: '部分应用', tone: 'warn' },
     conflict: { text: '冲突（酒馆版本变了）', tone: 'warn' },
     missing: { text: '目标文件不存在', tone: 'off' },
+    'official-fixed': { text: '官方修复', tone: 'ok' },
 };
 
 /**
@@ -27,7 +28,8 @@ export function renderPatchesPanel(feature, module) {
     const rows = patches.map((item) => {
         const status = PATCH_STATUS[item.status] || { text: item.status, tone: 'idle' };
         const enabled = item.status === 'applied';
-        const actions = runtime
+        const upstreamFixed = item.status === 'official-fixed';
+        const actions = upstreamFixed ? '' : runtime
             ? `
                                 <div class="stmd-beta-actions">
                                     <label class="checkbox_label stmd-patch-toggle">
@@ -37,7 +39,7 @@ export function renderPatchesPanel(feature, module) {
                                 </div>`
             : `
                                 <div class="stmd-beta-actions">
-                                    <button type="button" data-patch-apply="${item.id}"${enabled || item.status === 'partial' ? ' disabled' : ''}>应用</button>
+                                    <button type="button" data-patch-apply="${item.id}"${enabled || item.status === 'partial' || upstreamFixed ? ' disabled' : ''}>应用</button>
                                     <button type="button" data-patch-revert="${item.id}"${enabled || item.status === 'partial' ? '' : ' disabled'}>还原</button>
                                 </div>`;
         return `
@@ -62,8 +64,9 @@ ${actions}
             ? '物化模式：关掉一个补丁 = 该文件还原原版 → 按当前开关全量重放（同文件上的其它补丁不会丢）。改完刷新页面生效，改到 src/** 的要重启酒馆。'
             : '改的是酒馆前端文件：应用后刷新页面生效。');
     const applied = patches.filter((item) => item.status === 'applied').length;
+    const fixedByUpstream = patches.filter((item) => item.status === 'official-fixed').length;
     const children = typeof module.foldChildren === 'function' ? module.foldChildren(feature.id) : [];
-    const totalItems = patches.length + children.length;
+    const totalItems = patches.length - fixedByUpstream + children.length;
     const enabledChildren = children.filter((child) => {
         try {
             // 不可用（版本不够 / 非安全上下文 / 后端不认）就等于没启用，不能算进 x/15
@@ -80,7 +83,7 @@ ${actions}
         ? children.map((child) => featureRowHtml(child)).join('')
         : '';
     const offNames = [
-        ...patches.filter((item) => item.status !== 'applied').map((item) => item.title),
+        ...patches.filter((item) => item.status !== 'applied' && item.status !== 'official-fixed').map((item) => item.title),
         ...children.filter((child) => !(
             module.stateOf(child.id).state === 'ready'
             && (typeof child.isEnabled === 'function' ? child.isEnabled() : Boolean(module.getSettings?.()[child.id]?.enabled))
@@ -88,7 +91,7 @@ ${actions}
     ];
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">
-                                <summary id="stmd_patch_summary_${feature.id}">逐项开关（${enabledItems}/${totalItems} 已启用）${offNames.length ? `<span class="stmd-beta-summary-off"> · 未启用：${offNames.join('、')}</span>` : ''}</summary>
+                                <summary id="stmd_patch_summary_${feature.id}">逐项开关（${enabledItems}/${totalItems} 已启用）${fixedByUpstream ? ` · ${fixedByUpstream} 项官方修复` : ''}${offNames.length ? `<span class="stmd-beta-summary-off"> · 未启用：${offNames.join('、')}</span>` : ''}</summary>
                                 ${rows}
                                 ${childRows}
                             </details>`;

@@ -423,13 +423,14 @@ export const BETA_FEATURES = [
         capability: 'iosPatches',
         page: 'memory',
         title: 'iOS 专属修复',
-        note: '酒馆前端在 iOS / Safari 上的两个 bug：角色卡「替换 / 更新」没反应、换壁纸菜单点不动（重命名 / 删除）。补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。',
+        note: '酒馆前端在 iOS / Safari 上的 bug：角色卡「替换 / 更新」没反应（1.20.0 起官方已修）、换壁纸手机端菜单点不动、点 ⋮ 后菜单看不见。后两个各有一个补丁。补丁改的是酒馆自己的前端文件，应用后刷新页面生效；酒馆升级会覆盖，回来重新应用即可。',
         probePath: '/api/plugins/tavern-tools/patches?group=ios',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
             const list = body.patches || [];
-            const applied = list.filter((item) => item.status === 'applied').length;
-            return { state: 'ready', detail: `${applied}/${list.length} 已修复`, body };
+            const fixed = list.filter((item) => item.status === 'applied' || item.status === 'official-fixed').length;
+            const official = list.filter((item) => item.status === 'official-fixed').length;
+            return { state: 'ready', detail: `${fixed}/${list.length} 已修复${official ? `（${official} 项官方修复）` : ''}`, body };
         },
         renderPanel: (feature, module) => renderPatchesPanel(feature, module),
         bindPanel: (feature, module, panel) => bindPatchesPanel(feature, module, panel),
