@@ -18,6 +18,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
 import { isCooldownSatisfied } from './shared/tool-cadence.js';
+import { ChatRecordsModule } from './ChatRecords.js';
 
 const SETTINGS_KEY = 'stmd_phone_contacts';
 const TOOL_NAME = 'read_player_device_contents';
@@ -508,7 +509,8 @@ export const PhoneContactsModule = {
                 <div class="sub-setting-description">
                     打勾的角色不会出现在“设备内容”里，名字不会发给模型，也不会显示在工具结果里。名单按角色卡保存，改名不影响；新导入或删除角色后，点右上角刷新。
                 </div>
-            </div>`;
+            </div>
+            ${ChatRecordsModule.renderSettingsHtml()}`;
     },
 
     /** 面板建好后：填角色列表、绑搜索 / 勾选 / 刷新。 */

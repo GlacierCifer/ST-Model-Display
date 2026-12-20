@@ -23,7 +23,6 @@ const HINT_FLAG = 'stmdChatRecordHint';
 const HINT = '【聊天记录】你可以用只读工具 read_user_chat_history 查看玩家（user）与某位其他角色的最近聊天记录。只有剧情里确实有合理的机会或理由看到这些记录时才可调用（例如对方把屏幕给你看、你偷看到、对方主动展示、你有权限查证）；没有这种情景就不要调用，也不要用它凭空知道没看到的内容。调用时给出准确的对方角色名，并用 count 决定这次只看最近几条——根据情境自己判断（例如偷窥时情况紧急，只看 1～2 条；兴师问罪时间不急，可以慢慢多翻）。返回的消息按时间从旧到新；一次回复最多调用一次，把内容当作你在记录里看到的东西，用角色口吻自然地继续剧情，不要提工具、系统提示或“角色卡”。';
 
 const DEFAULT_SETTINGS = Object.freeze({
-    enabled: false,
     maxMessages: 0,
     cooldownFloors: 0,
 });
@@ -61,14 +60,20 @@ export const ChatRecordsModule = {
     },
 
     init() {
-        const settings = this.getSettings();
-        if (settings.enabled) this.mount();
-        debug(`[翻聊天记录] 初始化：${settings.enabled ? '开' : '关'}`);
+        if (this.isEnabled()) this.mount();
+        debug(`[翻聊天记录] 初始化：${this.isEnabled() ? '开' : '关'}`);
+    },
+
+    /** 和翻设备共用一个总开关：看 `stmd_phone_contacts.enabled`，自己没有独立开关。 */
+    isEnabled() {
+        try {
+            return extension_settings[PHONE_SETTINGS_KEY]?.enabled === true;
+        } catch {
+            return false;
+        }
     },
 
     setEnabled(enabled) {
-        this.getSettings().enabled = Boolean(enabled);
-        this.save();
         if (enabled) this.mount();
         else this.unmount();
         debug(`[翻聊天记录] 切换：${enabled ? '开' : '关'}`);
@@ -495,7 +500,7 @@ export const ChatRecordsModule = {
     },
 
     applyHint() {
-        if (!this.getSettings().enabled) return;
+        if (!this.isEnabled()) return;
         try {
             script.setExtensionPrompt(
                 PROMPT_KEY,
@@ -521,8 +526,11 @@ export const ChatRecordsModule = {
     renderSettingsHtml() {
         const settings = this.getSettings();
         return `
+            <div class="sub-setting-description" style="margin-top:12px;">
+                <b>翻聊天记录</b>（随上方「翻设备」总开关一起启用）
+            </div>
             <div class="sub-setting-description">
-                开启后，角色可以在剧情里有合理机会时（偷看、被展示、有权限查证等）调用只读工具
+                角色可以在剧情里有合理机会时（偷看、被展示、有权限查证等）调用只读工具
                 <code>read_user_chat_history</code>，查看你与另一位角色最近一段聊天里的最新几条消息。
                 返回的是 user / 角色消息的原文；不含系统消息、工具记录，也不含聊天之外的资料。
                 <b>只由模型按剧情判断</b>，不是关键词触发，也不是到点必看。

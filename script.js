@@ -311,24 +311,13 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'phoneContacts',
-                        title: '翻设备·玩家设备内容',
-                        search: '翻设备 设备 手机 终端 通讯器 通讯录 联系人 应用 助手 模拟器 工具 社交 角色卡 device terminal content tool',
+                        title: '翻设备',
+                        search: '翻设备 设备 手机 终端 通讯器 通讯录 联系人 应用 助手 模拟器 工具 社交 角色卡 聊天记录 聊天历史 翻聊天记录 查看记录 偷看 偷窥 查记录 chat history records log device terminal content tool',
                         tabs: 'chat',
                         checked: PhoneContactsModule.getSettings().enabled,
                         toggleId: 'misc_phone_contacts_toggle',
                         panelId: 'phone_contacts_settings_panel',
                         panelHtml: PhoneContactsModule.renderSettingsHtml(),
-                    })}
-
-                    ${renderFeatureCard({
-                        key: 'chatRecords',
-                        title: '翻聊天记录·玩家与其他角色的记录',
-                        search: '翻聊天记录 聊天记录 历史 查记录 偷看 偷窥 其他角色 记录 chat history records log',
-                        tabs: 'chat',
-                        checked: ChatRecordsModule.getSettings().enabled,
-                        toggleId: 'misc_chat_records_toggle',
-                        panelId: 'chat_records_settings_panel',
-                        panelHtml: ChatRecordsModule.renderSettingsHtml(),
                     })}
 
                     ${renderFeatureCard({
@@ -639,10 +628,6 @@ function bindMainSettingsEvents() {
     $(document).on('change.miscBeautify', '#misc_phone_contacts_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         PhoneContactsModule.setEnabled(enabled);
-    });
-
-    $(document).on('change.miscBeautify', '#misc_chat_records_toggle', (event) => {
-        const enabled = $(event.currentTarget).is(':checked');
         ChatRecordsModule.setEnabled(enabled);
     });
 
@@ -843,9 +828,7 @@ function bindMainSettingsEvents() {
             case 'detailsFold':
                 return on('misc_details_fold_toggle') ? '开 · 消息底部收起' : '关';
             case 'phoneContacts':
-                return on('misc_phone_contacts_toggle') ? '开 · 查看玩家设备内容' : '关';
-            case 'chatRecords':
-                return on('misc_chat_records_toggle') ? '开 · 查看与其他角色的聊天记录' : '关';
+                return on('misc_phone_contacts_toggle') ? '开 · 翻设备 / 翻聊天记录' : '关';
             case 'personaBranch':
                 return on('misc_persona_branch_toggle') ? '开 · 原生人设面板内' : '关';
             case 'scrollbar': {

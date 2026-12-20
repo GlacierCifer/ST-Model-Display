@@ -1,16 +1,16 @@
 {
     "display_name": "小美化集",
-    "version": "1.19.0",
+    "version": "1.19.1",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.0",
-    "css": "style.css?v=1.19.0",
+    "js": "bundle.js?v=1.19.1",
+    "css": "style.css?v=1.19.1",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.0：新增「翻聊天记录」——角色可在剧情里有合理机会时查看玩家与某位角色的最近聊天；单次条数与至少隔几楼可调（0=不限制）。翻设备也加了同样的频率设置；两块面板都提醒一次调用通常=2次模型请求。"
+        "message": "版本 1.19.1：把「翻聊天记录」并入「翻设备」同一张卡片、同一个总开关。内部两节：设备内容 / 翻聊天记录；条数与频率各自可调（0=不限制），仍保留 2 次模型请求提醒。"
     }
 }
