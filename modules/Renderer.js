@@ -1537,10 +1537,10 @@ export const RendererModule = {
 
                 <label class="checkbox_label">
                     <input type="checkbox" id="stmd_render_wide" ${s.wideDetect ? 'checked' : ''}>
-                    <span>宽松识别（按酒馆助手范围）</span>
+                    <span>宽松识别</span>
                 </label>
                 <div class="stmd-hint">默认只认 &lt;body&gt; 或完整 &lt;html&gt;…&lt;/html&gt;；打开后额外认含
-                    <code>html&gt;</code>、<code>&lt;head&gt;</code>、<code>&lt;body</code> 的代码块（同酒馆助手）。</div>
+                    <code>html&gt;</code>、<code>&lt;head&gt;</code>、<code>&lt;body</code> 的代码块。</div>
 
                 <div class="stmd-render-actions">
                     <button type="button" class="menu_button" id="stmd_render_rescan">重新扫描</button>

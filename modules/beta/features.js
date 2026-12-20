@@ -575,8 +575,8 @@ export const BETA_FEATURES = [
         page: 'display',
         title: '世界书：紧凑条目',
         benefit: '折叠时只留标题 / 关键词 / 开关，位置、深度、顺序、概率收进展开区；一屏能多看几条',
-        note: '只隐藏折叠状态下的头部控件，不改字段、不改数据；展开后和酒馆原版完全一样。'
-            + '关掉开关会恢复原版行高。',
+        note: '只隐藏折叠状态下的头部控件，不改字段、不改数据；展开后恢复完整显示。'
+            + '关掉开关会恢复默认行高。',
         isEnabled: () => Boolean(globalThis.__stmdWorldInfoUI?.isEnabled('wiCompact')),
         onToggle: (enabled) => globalThis.__stmdWorldInfoUI?.setEnabled('wiCompact', enabled),
     },
