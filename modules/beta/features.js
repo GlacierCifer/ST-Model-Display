@@ -7,6 +7,7 @@ import { SaveGzip } from '../SaveGzip.js';
 import { SettingsPersist } from '../SettingsPersist.js';
 import {
     renderPatchesPanel, bindPatchesPanel,
+    renderLogoPanel, bindLogoPanel,
     renderDedupePanel, bindDedupePanel,
     renderTavernUpdatePanel, bindTavernUpdatePanel,
     renderExtPanel, bindExtPanel,
@@ -570,6 +571,47 @@ export const BETA_FEATURES = [
             }
             return { state: 'ready', detail: SettingsPersist.enabled() ? '已开启：冷启动复用设置响应' : '已关闭：每次冷启动都重新下载' };
         },
+        needsBackend: 'tavern-tools',
+    },
+    // ── 酒馆 Logo 替换：上传图 + 三个文本补丁（默认关，开启后物化）──
+    {
+        id: 'logoPatches',
+        backend: true,
+        capability: 'logoPatches',
+        group: 'logo',
+        page: 'memory',
+        alwaysMount: true,
+        title: '酒馆 Logo 替换',
+        note: '一张图替换酒馆的 Logo：登录页、欢迎页、启动画面会统一指到 /img/stmd-logo.png。'
+            + '先在上传区域选图（会转 PNG、最长边 1024），再打开上面的开关（物化 3 个文本补丁）。'
+            + '关掉开关只还原源码里的引用，不改官方 logo.png；你上传的图还会留着。',
+        probePath: '/api/plugins/tavern-tools/patches?group=logo',
+        interpret: (body) => {
+            if (!body || body.ok !== true) return { state: 'bad' };
+            const list = body.patches || [];
+            const applied = list.filter((item) => item.status === 'applied').length;
+            const custom = body.customLogo?.custom === true;
+            if (list.length && applied === list.length) {
+                return {
+                    state: 'ready',
+                    detail: `已替换 ${applied}/${list.length} 处` + (custom ? '（自定义图）' : '（还没上传自定义图，暂显官方图）'),
+                    body,
+                };
+            }
+            return { state: 'ready', detail: `已关闭：官方 Logo（自定义图${custom ? '已保存' : '未上传'}）`, body };
+        },
+        toggleAction: (enabled) => ({
+            label: enabled ? '开启 Logo 替换' : '关闭 Logo 替换',
+            path: '/api/plugins/tavern-tools/patches/group',
+            method: 'POST',
+            body: { group: 'logo', enabled },
+            refresh: true,
+            confirm: enabled
+                ? '开启 = 把登录页 / 欢迎页 / 启动画面的 Logo 地址改成自定义图片（物化 3 个文件）。\n\n还没上传自定义图的话会先显示官方图的副本。确定开启吗？'
+                : '关闭 = 把这 3 处 Logo 地址还原成官方的 /img/logo.png。\n上传的图片会保留，下次开启不用重传。\n\n确定关闭吗？',
+        }),
+        renderPanel: (feature, module) => renderLogoPanel(feature, module),
+        bindPanel: (feature, module, panel) => bindLogoPanel(feature, module, panel),
         needsBackend: 'tavern-tools',
     },
     // ── 显示优化（纯前端，不依赖后端；backend:false 让纯前端模式也能用）──

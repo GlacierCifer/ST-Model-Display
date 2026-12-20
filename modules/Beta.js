@@ -1219,7 +1219,8 @@ ${rows}
             return;
         }
 
-        if (enabled && !feature.directToggle) {
+        // 个别功能（酒馆 Logo 替换）即使开关关着也要把上传面板挂出来，方便先传图再启用。
+        if ((enabled || feature.alwaysMount === true) && !feature.directToggle) {
             // 酒馆本体升级是自定义面板：状态变了要重画，否则「重新检查」拿到新 tag / 新版本了界面也不动。
             // 内容没变时不重画（自动复查期间保住下拉框里用户选好的版本）。
             const bodyChanged = JSON.stringify(state.body ?? null) !== prevBody;

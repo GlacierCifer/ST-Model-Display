@@ -225,6 +225,112 @@ export function bindPatchesPanel(feature, module, panel) {
     });
 }
 
+/** 酒馆 Logo 替换：三个文本补丁 + 上传自己的一张图。 */
+export function renderLogoPanel(feature, module) {
+    const body = module.stateOf(feature.id).body || {};
+    const info = body.customLogo || {};
+    const stamp = Number(info.updatedAt) || 0;
+    const sizeKB = Math.max(1, Math.round((Number(info.size) || 0) / 1024));
+    return `${renderPatchesPanel(feature, module)}
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>自定义图片</b></div>
+                            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+                                <img id="stmd_logo_preview" src="/img/stmd-logo.png?t=${stamp}" alt="当前 Logo"
+                                    style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">
+                                <div>
+                                    <div class="stmd-beta-note" id="stmd_logo_info">当前显示：${info.custom ? `自定义 Logo（${sizeKB} KB）` : '官方 Logo（还没上传自定义图）'}</div>
+                                    <div class="stmd-beta-actions">
+                                        <button type="button" id="stmd_logo_upload">上传图片…</button>
+                                        <button type="button" id="stmd_logo_reset">恢复默认图</button>
+                                        <input type="file" id="stmd_logo_file" accept="image/png,image/jpeg,image/webp" style="display:none;">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="stmd-beta-line" id="stmd_logo_line"></div>
+                            <div class="stmd-beta-note">支持 PNG / JPG / WebP；会自动转成 PNG，最长边 1024 像素，保留透明。关闭上面的开关会恢复官方 Logo（上传的图会保留，下次开启不用重传）。要让浏览器立即看到新图，刷新页面即可。</div>`;
+}
+
+export function bindLogoPanel(feature, module, panel) {
+    bindPatchesPanel(feature, module, panel);
+    const pick = panel.querySelector('#stmd_logo_upload');
+    const reset = panel.querySelector('#stmd_logo_reset');
+    const input = panel.querySelector('#stmd_logo_file');
+    const line = panel.querySelector('#stmd_logo_line');
+    const setLine = (text) => {
+        const now = panel.querySelector('#stmd_logo_line') || line;
+        if (now) now.textContent = text;
+    };
+
+    pick?.addEventListener('click', () => input?.click());
+    input?.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        input.value = '';
+        if (!file) return;
+        if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+            setLine('只支持 PNG / JPG / WebP 图片');
+            return;
+        }
+        if (file.size > 12 * 1024 * 1024) {
+            setLine('图片太大了（请小于 12 MB）');
+            return;
+        }
+        setLine('正在处理图片…');
+        try {
+            let bitmap;
+            try {
+                bitmap = await createImageBitmap(file);
+            } catch {
+                const img = new Image();
+                const url = URL.createObjectURL(file);
+                await new Promise((resolve, reject) => {
+                    img.onload = resolve;
+                    img.onerror = reject;
+                    img.src = url;
+                }).finally(() => URL.revokeObjectURL(url));
+                bitmap = img;
+            }
+            const maxSide = 1024;
+            const scale = Math.min(1, maxSide / bitmap.width, maxSide / bitmap.height);
+            const width = Math.max(1, Math.round(bitmap.width * scale));
+            const height = Math.max(1, Math.round(bitmap.height * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(bitmap, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/png');
+            if (dataUrl.length > 24 * 1024 * 1024) throw new Error('转换后的 PNG 太大');
+            setLine('正在上传…');
+            const result = await module.fetchJson('/api/plugins/tavern-tools/custom-logo', {
+                method: 'POST',
+                body: JSON.stringify({ dataUrl }),
+                timeoutMs: 60000,
+            });
+            if (result.status !== 200 || result.body?.ok !== true) {
+                throw new Error(result.body?.reason || `HTTP ${result.status}`);
+            }
+            await module.probe(feature);
+            setLine('已上传。打开上面的补丁开关后，登录页 / 欢迎页 / 启动画面会显示这张图。');
+        } catch (error) {
+            setLine(`上传失败：${error?.message || error}`);
+        }
+    });
+    reset?.addEventListener('click', async () => {
+        setLine('正在恢复默认图…');
+        try {
+            const result = await module.fetchJson('/api/plugins/tavern-tools/custom-logo', {
+                method: 'POST',
+                body: JSON.stringify({ action: 'reset' }),
+                timeoutMs: 30000,
+            });
+            if (result.status !== 200 || result.body?.ok !== true) throw new Error(result.body?.reason || `HTTP ${result.status}`);
+            await module.probe(feature);
+            setLine('已恢复默认图（官方 Logo 的副本）。');
+        } catch (error) {
+            setLine(`恢复失败：${error?.message || error}`);
+        }
+    });
+}
+
 /**
  * 扩展体积清理面板。
  *
