@@ -574,8 +574,11 @@ ${rows}
     updateFoldSummary(parentId) {
         const el = document.getElementById(`stmd_patch_summary_${parentId}`);
         if (!el) return;
-        const patches = this.stateOf(parentId).body?.patches || [];
+        const body = this.stateOf(parentId).body || {};
+        const patches = body.patches || [];
         const applied = patches.filter((item) => item.status === 'applied').length;
+        const fixedByUpstream = patches.filter((item) => item.status === 'official-fixed').length;
+        const unsupportedCount = patches.filter((item) => item.status === 'unsupported').length;
         const children = this.foldChildren(parentId);
         const enabledChildren = children.filter((child) => {
             if (this.stateOf(child.id).state !== 'ready') return false;
@@ -588,9 +591,13 @@ ${rows}
             }
         }).length;
         el.innerHTML = '';
-        el.append(`逐项开关（${applied + enabledChildren}/${patches.length + children.length} 已启用）`);
+        el.append(`逐项开关（${applied + enabledChildren}/${patches.length - fixedByUpstream - unsupportedCount + children.length} 已启用）`);
+        if (fixedByUpstream) el.append(` · ${fixedByUpstream} 项官方修复`);
+        if (unsupportedCount) {
+            el.append(` · ${unsupportedCount} 项未兼容${body.stVersion ? `（酒馆 ${body.stVersion} 不在已审计区间）` : ''}`);
+        }
         const offNames = [
-            ...patches.filter((item) => item.status !== 'applied').map((item) => item.title),
+            ...patches.filter((item) => !['applied', 'official-fixed', 'unsupported'].includes(item.status)).map((item) => item.title),
             ...children.filter((child) => !(
                 this.stateOf(child.id).state === 'ready'
                 && (typeof child.isEnabled === 'function' ? child.isEnabled() : Boolean(this.getSettings()[child.id]?.enabled))
@@ -678,6 +685,9 @@ ${rows}
                     return;
                 }
                 // runAction 里 refresh:true 已经探过；这里不再重复打一轮
+                // 刚开/关总开关会改变 iOS / 性能补丁的 applied 状态，它们的面板也要一起重探，
+                // 否则会停在旧的「应用 / 已关闭」样子，看起来像应用不了。
+                if (feature.id === 'patchMode') await this.refreshPatchViews('patchMode');
             }
         });
     },
@@ -1102,6 +1112,15 @@ ${rows}
         }, 1500);
     },
 
+    /** 物化总开关或单个补丁变动后，一起刷新看「当前是否已物化」的三个面板。 */
+    async refreshPatchViews(skipId = '') {
+        for (const id of ['patchMode', 'iosPatches', 'perfPatches']) {
+            if (id === skipId) continue;
+            const feature = BETA_FEATURES.find((item) => item.id === id);
+            if (feature) await this.probe(feature);
+        }
+    },
+
     /**
      * 同源请求。任何失败都折成 { status: 0 }，不抛、不打印——
      * 后端不存在时这是最常见的情况，不该在控制台留下红字。
@@ -1203,8 +1222,12 @@ ${rows}
         if (enabled && !feature.directToggle) {
             // 酒馆本体升级是自定义面板：状态变了要重画，否则「重新检查」拿到新 tag / 新版本了界面也不动。
             // 内容没变时不重画（自动复查期间保住下拉框里用户选好的版本）。
+            const bodyChanged = JSON.stringify(state.body ?? null) !== prevBody;
+            // 自定义面板（iOS 修复 / 性能补丁 / 清理等）内容全由 body 渲染：探测回来数据变了
+            // 必须重画，不然会停在旧状态（典型：开了物化总开关，面板还显示全部已关闭/可应用）。
             const changed = feature.id === 'tavernUpdate'
-                && (prev?.state !== state.state || JSON.stringify(state.body ?? null) !== prevBody);
+                ? (prev?.state !== state.state || bodyChanged)
+                : (typeof feature.renderPanel === 'function' && bodyChanged);
             this.mount(feature, changed);
             this.renderDetail(feature, state.detail || '');
         }

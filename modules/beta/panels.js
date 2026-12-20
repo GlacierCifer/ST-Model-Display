@@ -10,6 +10,7 @@ export const PATCH_STATUS = {
     conflict: { text: '冲突（酒馆版本变了）', tone: 'warn' },
     missing: { text: '目标文件不存在', tone: 'off' },
     'official-fixed': { text: '官方修复', tone: 'ok' },
+    unsupported: { text: '未兼容', tone: 'warn' },
 };
 
 /**
@@ -29,17 +30,18 @@ export function renderPatchesPanel(feature, module) {
         const status = PATCH_STATUS[item.status] || { text: item.status, tone: 'idle' };
         const enabled = item.status === 'applied';
         const upstreamFixed = item.status === 'official-fixed';
+        const unsupported = item.status === 'unsupported';
         const actions = upstreamFixed ? '' : runtime
             ? `
                                 <div class="stmd-beta-actions">
                                     <label class="checkbox_label stmd-patch-toggle">
-                                        <input type="checkbox" data-patch-toggle="${item.id}"${enabled ? ' checked' : ''}>
-                                        <span>${enabled ? '已启用' : '已关闭'}${item.restart ? '（需重启）' : ''}</span>
+                                        <input type="checkbox" data-patch-toggle="${item.id}"${enabled ? ' checked' : ''}${unsupported ? ' disabled' : ''}>
+                                        <span>${unsupported ? '未兼容' : (enabled ? '已启用' : '已关闭')}${item.restart ? '（需重启）' : ''}</span>
                                     </label>
                                 </div>`
             : `
                                 <div class="stmd-beta-actions">
-                                    <button type="button" data-patch-apply="${item.id}"${enabled || item.status === 'partial' || upstreamFixed ? ' disabled' : ''}>应用</button>
+                                    <button type="button" data-patch-apply="${item.id}"${enabled || item.status === 'partial' || upstreamFixed || unsupported ? ' disabled' : ''}>应用</button>
                                     <button type="button" data-patch-revert="${item.id}"${enabled || item.status === 'partial' ? '' : ' disabled'}>还原</button>
                                 </div>`;
         return `
@@ -65,8 +67,9 @@ ${actions}
             : '改的是酒馆前端文件：应用后刷新页面生效。');
     const applied = patches.filter((item) => item.status === 'applied').length;
     const fixedByUpstream = patches.filter((item) => item.status === 'official-fixed').length;
+    const unsupportedCount = patches.filter((item) => item.status === 'unsupported').length;
     const children = typeof module.foldChildren === 'function' ? module.foldChildren(feature.id) : [];
-    const totalItems = patches.length - fixedByUpstream + children.length;
+    const totalItems = patches.length - fixedByUpstream - unsupportedCount + children.length;
     const enabledChildren = children.filter((child) => {
         try {
             // 不可用（版本不够 / 非安全上下文 / 后端不认）就等于没启用，不能算进 x/15
@@ -83,7 +86,7 @@ ${actions}
         ? children.map((child) => featureRowHtml(child)).join('')
         : '';
     const offNames = [
-        ...patches.filter((item) => item.status !== 'applied' && item.status !== 'official-fixed').map((item) => item.title),
+        ...patches.filter((item) => !['applied', 'official-fixed', 'unsupported'].includes(item.status)).map((item) => item.title),
         ...children.filter((child) => !(
             module.stateOf(child.id).state === 'ready'
             && (typeof child.isEnabled === 'function' ? child.isEnabled() : Boolean(module.getSettings?.()[child.id]?.enabled))
@@ -91,7 +94,7 @@ ${actions}
     ];
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">
-                                <summary id="stmd_patch_summary_${feature.id}">逐项开关（${enabledItems}/${totalItems} 已启用）${fixedByUpstream ? ` · ${fixedByUpstream} 项官方修复` : ''}${offNames.length ? `<span class="stmd-beta-summary-off"> · 未启用：${offNames.join('、')}</span>` : ''}</summary>
+                                <summary id="stmd_patch_summary_${feature.id}">逐项开关（${enabledItems}/${totalItems} 已启用）${fixedByUpstream ? ` · ${fixedByUpstream} 项官方修复` : ''}${unsupportedCount ? ` · ${unsupportedCount} 项未兼容${body.stVersion ? `（酒馆 ${body.stVersion} 不在已审计区间）` : ''}` : ''}${offNames.length ? `<span class="stmd-beta-summary-off"> · 未启用：${offNames.join('、')}</span>` : ''}</summary>
                                 ${rows}
                                 ${childRows}
                             </details>`;
@@ -101,12 +104,18 @@ export function bindPatchesPanel(feature, module, panel) {
     const line = panel.querySelector('#stmd_patch_line');
     const body = module.stateOf(feature.id).body || {};
     const runtime = body.runtime === true;
+    let message = '';
+    const setMessage = (text, fresh = false) => {
+        message = text;
+        const target = fresh ? panel.querySelector('#stmd_patch_line') : line;
+        if (target) target.textContent = text;
+    };
     const action = async (id, direction) => {
         if (direction === 'apply') {
             const ok = confirm('应用这个补丁？\n\n会修改酒馆自己的前端文件（改动前自动备份）。应用后刷新页面生效。');
             if (!ok) return;
         }
-        if (line) line.textContent = direction === 'apply' ? '应用中…' : '还原中…';
+        setMessage(direction === 'apply' ? '应用中…' : '还原中…');
         let result = await module.fetchJson(`/api/plugins/tavern-tools/patches/${direction}`, {
             method: 'POST',
             body: JSON.stringify({ id }),
@@ -121,8 +130,9 @@ export function bindPatchesPanel(feature, module, panel) {
                 + '“取消” = 不替换，所有冲突文件保持原样。',
             );
             if (!ok) {
-                if (line) line.textContent = '已取消替换：冲突文件保持原样，没有写入任何源码';
+                setMessage('已取消替换：冲突文件保持原样，没有写入任何源码');
                 await module.probe(feature);
+                setMessage(message, true);
                 return;
             }
             result = await module.fetchJson(`/api/plugins/tavern-tools/patches/${direction}`, {
@@ -143,20 +153,22 @@ export function bindPatchesPanel(feature, module, panel) {
                 ? `（${(result.body?.blocked || []).map((item) => item.id).join('、')}）`
                 : (result.body?.errors?.length ? `（${result.body.errors[0].reason || ''} ${result.body.errors[0].target || ''}）` : '');
             const reason = reasonMap[key] || `${key || ''}${extra}` || `HTTP ${result.status}`;
-            if (line) line.textContent = `失败：${reason}`;
+            setMessage(`失败：${reason}`);
             return;
         }
-        if (line) {
-            if (result.body?.materialized) {
-                const list = direction === 'apply' ? (result.body.changed || []) : (result.body.restored || []);
-                line.textContent = `已更新 ${list.length} 个文件，刷新页面生效（改了 src/** 要重启酒馆）`;
-            } else {
-                line.textContent = direction === 'apply'
-                    ? `已应用（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`
-                    : `已还原（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`;
-            }
+        if (result.body?.materialized) {
+            const list = direction === 'apply' ? (result.body.changed || []) : (result.body.restored || []);
+            setMessage(`已更新 ${list.length} 个文件，刷新页面生效（改了 src/** 要重启酒馆）`);
+        } else {
+            setMessage(direction === 'apply'
+                ? `已应用（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`
+                : `已还原（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`);
         }
         await module.probe(feature);
+        // 改了一个补丁后，物化总开关的「已物化 / 已还原」也要跟着重探。
+        if (typeof module.refreshPatchViews === 'function') await module.refreshPatchViews(feature.id);
+        // probe 会按新 body 重画面板（DOM 换了），把这次操作的回执补回新的提示行。
+        setMessage(message, true);
     };
 
     panel.querySelectorAll('[data-help-patch]').forEach((button) => {

@@ -431,7 +431,12 @@ export const BETA_FEATURES = [
             const list = body.patches || [];
             const fixed = list.filter((item) => item.status === 'applied' || item.status === 'official-fixed').length;
             const official = list.filter((item) => item.status === 'official-fixed').length;
-            return { state: 'ready', detail: `${fixed}/${list.length} 已修复${official ? `（${official} 项官方修复）` : ''}`, body };
+            const unsupported = list.filter((item) => item.status === 'unsupported').length;
+            const compatible = list.length - unsupported;
+            if (list.length && unsupported === list.length) {
+                return { state: 'ready', detail: `${unsupported} 项未兼容当前酒馆版本${body.stVersion ? ` ${body.stVersion}` : ''}`, body };
+            }
+            return { state: 'ready', detail: `${fixed}/${compatible} 已修复${official ? `（${official} 项官方修复）` : ''}${unsupported ? ` · ${unsupported} 项未兼容` : ''}`, body };
         },
         renderPanel: (feature, module) => renderPatchesPanel(feature, module),
         bindPanel: (feature, module, panel) => bindPatchesPanel(feature, module, panel),
@@ -452,7 +457,12 @@ export const BETA_FEATURES = [
             if (!body || body.ok !== true) return { state: 'bad' };
             const list = body.patches || [];
             const applied = list.filter((item) => item.status === 'applied').length;
-            return { state: 'ready', detail: `${applied}/${list.length} 已启用`, body };
+            const unsupported = list.filter((item) => item.status === 'unsupported').length;
+            const compatible = list.length - unsupported;
+            if (list.length && unsupported === list.length) {
+                return { state: 'ready', detail: `${unsupported} 项未兼容当前酒馆版本${body.stVersion ? ` ${body.stVersion}` : ''}`, body };
+            }
+            return { state: 'ready', detail: `${applied}/${compatible} 已启用${unsupported ? ` · ${unsupported} 项未兼容` : ''}`, body };
         },
         // 行上的开关就是这一组的总开/总关：调到后端 /patches/group，面板里不再放第二个总开关
         toggleAction: (enabled) => ({
