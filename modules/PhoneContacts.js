@@ -28,6 +28,8 @@ const HINT = '【随身设备】你可以查看玩家随身设备里的内容：
 
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
+    deviceEnabled: true,
+    chatRecordsEnabled: true,
     cooldownFloors: 0,
 });
 
@@ -43,6 +45,7 @@ export const PhoneContactsModule = {
     _pendingCollapse: null,
     /** @type {Array<[string, (...args: any[]) => any]> | null} */
     _flowHandlers: null,
+    _mounted: false,
 
     getSettings() {
         if (!extension_settings[this.name]) {
@@ -67,19 +70,35 @@ export const PhoneContactsModule = {
     init() {
         window.__stmdPhoneContacts = this;   // 调试/自测出口
         const settings = this.getSettings();
-        if (settings.enabled) this.mount();
+        this.applyState();
         debug(`[翻设备] 初始化：${settings.enabled ? '开' : '关'}`);
     },
 
     setEnabled(enabled) {
         this.getSettings().enabled = Boolean(enabled);
         this.save();
-        if (enabled) this.mount();
-        else this.unmount();
+        this.applyState();
+        ChatRecordsModule.applyState();
         debug(`[翻设备] 切换：${enabled ? '开' : '关'}`);
     },
 
+    /** 卡片内部的「查看设备内容」独立开关。 */
+    setDeviceEnabled(enabled) {
+        this.getSettings().deviceEnabled = Boolean(enabled);
+        this.save();
+        this.applyState();
+    },
+
+    /** 总开关 + 内部独立开关 → 真正挂载还是卸载设备工具。 */
+    applyState() {
+        const settings = this.getSettings();
+        const shouldMount = Boolean(settings.enabled) && settings.deviceEnabled !== false;
+        if (shouldMount && !this._mounted) this.mount();
+        else if (!shouldMount && this._mounted) this.unmount();
+    },
+
     mount() {
+        if (this._mounted) return;
         const ctx = globalThis.SillyTavern?.getContext?.();
         if (!ctx?.registerFunctionTool) {
             debug('[翻设备] 当前酒馆没有 registerFunctionTool，跳过');
@@ -122,6 +141,7 @@ export const PhoneContactsModule = {
             };
             script.eventSource?.on?.(script.event_types.CHAT_CHANGED, this._chatHandler);
         }
+        this._mounted = true;
     },
 
     /**
@@ -448,6 +468,7 @@ export const PhoneContactsModule = {
             }
             this._chatHandler = null;
         }
+        this._mounted = false;
     },
 
     /**
@@ -455,7 +476,7 @@ export const PhoneContactsModule = {
      * filter 让提示只在「当前 API 与模型支持工具调用」时生效。
      */
     applyHint() {
-        if (!this.getSettings().enabled) return;
+        if (!this.getSettings().enabled || this.getSettings().deviceEnabled === false) return;
         try {
             script.setExtensionPrompt(
                 PROMPT_KEY,
@@ -479,25 +500,20 @@ export const PhoneContactsModule = {
     },
 
     renderSettingsHtml() {
+        const settings = this.getSettings();
         return `
             <div class="sub-setting-description">
-                开启后，当角色在剧情里想看你的手机、终端、通讯器或随身设备里有什么时，会调用只读工具
-                <code>read_player_device_contents</code>，把你角色卡库里的名字当作“设备里看到的内容”交给他——可能是联系人、应用、助手、模拟器、工具或资料。只返回名字，不含设定、头像或聊天内容。
+                <b>提示：</b>模型每实际调用一次工具，会多消耗一次模型请求（共 2 次）。需要模型支持工具调用。
             </div>
             <div class="sub-setting-description">
-                触发由模型自己判断：有查看设备内容的意图时才会调用，不是关键词硬触发；模型不调用时，那句话就只是一句台词。
-                需要 Chat Completion 模型支持工具调用，并在「AI Response Configuration」打开 <b>Enable function calling</b>。
-                续写、扮演和后台静默提示不能触发工具。
+                <label class="checkbox_label" for="stmd_phone_device_toggle">
+                    <input type="checkbox" id="stmd_phone_device_toggle"${settings.deviceEnabled !== false ? ' checked' : ''}>
+                    <span><b>查看设备内容</b>：启用</span>
+                </label>
+                <div>角色可以查看你设备里有哪些人（只返回角色名字）；由角色按剧情判断。</div>
             </div>
-            <div class="sub-setting-description">
-                调用频率：两次真正查看之间，至少隔多少“楼”（聊天消息）才会再次提供给模型。
-                <b>0 = 不限制</b>。填了数字也只是最低间隔，不要求到点就调用，模型仍按剧情自己判断。
-            </div>
-            <label class="stmd-field-label" for="stmd_phone_cooldown">至少隔多少楼允许一次</label>
-            <input type="number" id="stmd_phone_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(this.getSettings().cooldownFloors) || 0))}">
-            <div class="sub-setting-description">
-                <b>API 提醒：</b>模型真正调用一次这个工具，这一轮通常共 <b>2 次模型请求</b>（第一次决定调用，第二次带着结果写完整回复）；不调用时仍是一次。
-            </div>
+            <label class="stmd-field-label" for="stmd_phone_cooldown">两次查看至少隔多少楼（0 = 不限制）</label>
+            <input type="number" id="stmd_phone_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.cooldownFloors) || 0))}">
             <div class="stmd-phone-picker">
                 <div class="stmd-phone-picker-head">
                     <span class="stmd-phone-picker-title">不给看的角色</span>
@@ -507,7 +523,7 @@ export const PhoneContactsModule = {
                 <input type="search" id="stmd_phone_hide_search" class="text_pole stmd-phone-hide-search" placeholder="搜索角色名…" autocomplete="off">
                 <div class="stmd-phone-hide-list" id="stmd_phone_hide_list"></div>
                 <div class="sub-setting-description">
-                    打勾的角色不会出现在“设备内容”里，名字不会发给模型，也不会显示在工具结果里。名单按角色卡保存，改名不影响；新导入或删除角色后，点右上角刷新。
+                    勾选的角色不会出现在设备名单里。
                 </div>
             </div>
             ${ChatRecordsModule.renderSettingsHtml()}`;
@@ -515,6 +531,12 @@ export const PhoneContactsModule = {
 
     /** 面板建好后：填角色列表、绑搜索 / 勾选 / 刷新。 */
     bindSettingsEvents() {
+        const deviceToggle = document.getElementById('stmd_phone_device_toggle');
+        if (deviceToggle && !deviceToggle.dataset.stmdPhoneBound) {
+            deviceToggle.dataset.stmdPhoneBound = '1';
+            deviceToggle.addEventListener('change', () => this.setDeviceEnabled(deviceToggle.checked));
+        }
+
         const cooldownInput = document.getElementById('stmd_phone_cooldown');
         if (cooldownInput && !cooldownInput.dataset.stmdPhoneBound) {
             cooldownInput.dataset.stmdPhoneBound = '1';

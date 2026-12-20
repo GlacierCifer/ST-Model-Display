@@ -628,7 +628,6 @@ function bindMainSettingsEvents() {
     $(document).on('change.miscBeautify', '#misc_phone_contacts_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         PhoneContactsModule.setEnabled(enabled);
-        ChatRecordsModule.setEnabled(enabled);
     });
 
     $(document).on('change.miscBeautify', '#misc_scrollbar_toggle', (event) => {

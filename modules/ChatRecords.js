@@ -39,6 +39,7 @@ export const ChatRecordsModule = {
     _pendingCollapse: null,
     /** @type {Array<[string, (...args: any[]) => any]> | null} */
     _flowHandlers: null,
+    _mounted: false,
 
     getSettings() {
         if (!extension_settings[this.name]) {
@@ -60,26 +61,30 @@ export const ChatRecordsModule = {
     },
 
     init() {
-        if (this.isEnabled()) this.mount();
+        this.applyState();
         debug(`[翻聊天记录] 初始化：${this.isEnabled() ? '开' : '关'}`);
     },
 
-    /** 和翻设备共用一个总开关：看 `stmd_phone_contacts.enabled`，自己没有独立开关。 */
+    /** 翻设备总开关 + 内部「查看聊天记录」子开关都开着才启用。 */
     isEnabled() {
         try {
-            return extension_settings[PHONE_SETTINGS_KEY]?.enabled === true;
+            const phoneSettings = extension_settings[PHONE_SETTINGS_KEY];
+            return phoneSettings?.enabled === true && phoneSettings?.chatRecordsEnabled !== false;
         } catch {
             return false;
         }
     },
 
-    setEnabled(enabled) {
-        if (enabled) this.mount();
-        else this.unmount();
-        debug(`[翻聊天记录] 切换：${enabled ? '开' : '关'}`);
+    applyState() {
+        if (this.isEnabled()) {
+            if (!this._mounted) this.mount();
+        } else if (this._mounted) {
+            this.unmount();
+        }
     },
 
     mount() {
+        if (this._mounted) return;
         const ctx = globalThis.SillyTavern?.getContext?.();
         if (!ctx?.registerFunctionTool) {
             debug('[翻聊天记录] 当前酒馆没有 registerFunctionTool，跳过');
@@ -121,6 +126,7 @@ export const ChatRecordsModule = {
             };
             script.eventSource?.on?.(script.event_types.CHAT_CHANGED, this._chatHandler);
         }
+        this._mounted = true;
     },
 
     /**
@@ -497,6 +503,7 @@ export const ChatRecordsModule = {
             }
             this._chatHandler = null;
         }
+        this._mounted = false;
     },
 
     applyHint() {
@@ -525,37 +532,33 @@ export const ChatRecordsModule = {
 
     renderSettingsHtml() {
         const settings = this.getSettings();
+        const phoneSettings = extension_settings[PHONE_SETTINGS_KEY] || {};
         return `
             <div class="sub-setting-description" style="margin-top:12px;">
-                <b>翻聊天记录</b>（随上方「翻设备」总开关一起启用）
+                <label class="checkbox_label" for="stmd_chat_records_subtoggle">
+                    <input type="checkbox" id="stmd_chat_records_subtoggle"${phoneSettings.chatRecordsEnabled !== false ? ' checked' : ''}>
+                    <span><b>查看聊天记录</b>：启用</span>
+                </label>
+                <div>角色可以在有机会时查看你和其他角色的最近聊天记录。</div>
             </div>
-            <div class="sub-setting-description">
-                角色可以在剧情里有合理机会时（偷看、被展示、有权限查证等）调用只读工具
-                <code>read_user_chat_history</code>，查看你与另一位角色最近一段聊天里的最新几条消息。
-                返回的是 user / 角色消息的原文；不含系统消息、工具记录，也不含聊天之外的资料。
-                <b>只由模型按剧情判断</b>，不是关键词触发，也不是到点必看。
-            </div>
-            <div class="sub-setting-description">
-                同一个角色有多段聊天时，取最近有更新的那一段。上面「翻设备」的<b>不给看的角色</b>名单同样生效。
-                需要 Chat Completion 模型支持工具调用，并在「AI Response Configuration」打开 <b>Enable function calling</b>；续写、扮演和后台静默提示不能触发。
-            </div>
-            <div class="sub-setting-description">
-                <b>单次最多看几条（0 = 不限制）</b>：填数字就是这一次最多返回多少条；填 0 不设硬上限，由模型在 count 参数里按情境自己决定（比如紧急偷窥只看 1～2 条，时间不急再慢慢翻）。
-            </div>
-            <label class="stmd-field-label" for="stmd_chat_records_max">单次最多条数</label>
+            <label class="stmd-field-label" for="stmd_chat_records_max">单次最多看几条（0 = 不限制）</label>
             <input type="number" id="stmd_chat_records_max" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.maxMessages) || 0))}">
-            <div class="sub-setting-description">
-                <b>调用频率：至少隔多少楼允许一次（0 = 不限制）</b>。“楼”按聊天消息条数算；
-                填的数字只是最低间隔，不是到点就必须看一次，模型仍按剧情自己判断。
-            </div>
-            <label class="stmd-field-label" for="stmd_chat_records_cooldown">至少隔多少楼允许一次</label>
+            <label class="stmd-field-label" for="stmd_chat_records_cooldown">两次查看至少隔多少楼（0 = 不限制）</label>
             <input type="number" id="stmd_chat_records_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.cooldownFloors) || 0))}">
-            <div class="sub-setting-description">
-                <b>API 提醒：</b>模型真正调用一次这个工具，这一轮通常共 <b>2 次模型请求</b>（第一次决定调用，第二次带着结果写完整回复）；不调用时仍是一次。取聊天记录本身是本机酒馆请求，不走模型 API。
-            </div>`;
+            <div class="sub-setting-description">填 0 时由角色按剧情决定。</div>`;
     },
 
     bindSettingsEvents() {
+        const subToggle = document.getElementById('stmd_chat_records_subtoggle');
+        if (subToggle && !subToggle.dataset.stmdChatRecordsBound) {
+            subToggle.dataset.stmdChatRecordsBound = '1';
+            subToggle.addEventListener('change', () => {
+                const phoneSettings = extension_settings[PHONE_SETTINGS_KEY] || (extension_settings[PHONE_SETTINGS_KEY] = {});
+                phoneSettings.chatRecordsEnabled = subToggle.checked;
+                this.save();
+                this.applyState();
+            });
+        }
         const maxInput = document.getElementById('stmd_chat_records_max');
         if (maxInput && !maxInput.dataset.stmdChatRecordsBound) {
             maxInput.dataset.stmdChatRecordsBound = '1';
