@@ -283,6 +283,7 @@ const extState = {
     expanded: new Set(),
     scanning: false,
     sort: 'total',        // 'total' 总体积 | 'safe' 安全可省（不动 git 历史）
+    collapsed: true,      // 默认折叠列表与清理选项，只留一行「N 个扩展」可点开
     done: 0,
     total: 0,
 };
@@ -455,6 +456,7 @@ export function renderExtPanel(feature, module) {
                                     <span>${action.label}</span>
                                     <span class="stmd-ext-desc">${action.desc}</span>
                                 </label>`).join('');
+    const collapsed = extState.collapsed !== false;
     return `
                             <div class="stmd-ext-toolbar">
                                 <button type="button" id="stmd_ext_scan_all">全部扫描</button>
@@ -464,13 +466,17 @@ export function renderExtPanel(feature, module) {
                                     <button type="button" data-ext-sort="total" aria-pressed="${extState.sort === 'total'}" class="${extState.sort === 'total' ? 'is-on' : ''}">总体积</button>
                                     <button type="button" data-ext-sort="safe" aria-pressed="${extState.sort === 'safe'}" class="${extState.sort === 'safe' ? 'is-on' : ''}">安全可省</button>
                                 </span>
-                                <span class="stmd-ext-hint" id="stmd_ext_hint"></span>
+                                <button type="button" class="stmd-ext-toggle" id="stmd_ext_toggle" aria-expanded="${collapsed ? 'false' : 'true'}" aria-controls="stmd_ext_collapsible" title="展开 / 收起扩展列表与清理设置">
+                                    <span class="stmd-ext-toggle-caret" aria-hidden="true">${collapsed ? '▸' : '▾'}</span><span class="stmd-ext-hint" id="stmd_ext_hint"></span>
+                                </button>
                             </div>
-                            <div class="stmd-beta-line" id="stmd_ext_note"></div>
-                            <div class="stmd-ext-list" id="stmd_ext_list"></div>
-                            <div class="stmd-ext-actions">${actionsHtml}</div>
-                            <div class="stmd-beta-actions">
-                                <button type="button" id="stmd_ext_run" disabled>清理所选…</button>
+                            <div class="stmd-ext-collapsible" id="stmd_ext_collapsible"${collapsed ? ' hidden' : ''}>
+                                <div class="stmd-beta-line" id="stmd_ext_note"></div>
+                                <div class="stmd-ext-list" id="stmd_ext_list"></div>
+                                <div class="stmd-ext-actions">${actionsHtml}</div>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_ext_run" disabled>清理所选…</button>
+                                </div>
                             </div>`;
 }
 
@@ -482,6 +488,8 @@ export function bindExtPanel(feature, module, panel) {
     const allBtn = panel.querySelector('#stmd_ext_all');
     const invertBtn = panel.querySelector('#stmd_ext_invert');
     const runBtn = panel.querySelector('#stmd_ext_run');
+    const toggleBtn = panel.querySelector('#stmd_ext_toggle');
+    const collapsible = panel.querySelector('#stmd_ext_collapsible');
 
     const note = (text) => { if (noteEl) noteEl.textContent = text || ''; };
     const checkedActions = () => [...panel.querySelectorAll('[data-ext-action]')]
@@ -490,10 +498,15 @@ export function bindExtPanel(feature, module, panel) {
 
     const updateHint = () => {
         if (!hintEl) return;
+        const count = `${extState.list.length} 个扩展`;
+        if (extState.collapsed) {
+            hintEl.textContent = count;
+            return;
+        }
         const scanned = [...extState.reports.values()].filter((report) => report?.ok === true);
         const total = scanned.reduce((sum, report) => sum + Number(report.totalMB || 0), 0);
         const pickedMB = [...extState.selected].reduce((sum, name) => sum + (extMetric(name) || 0), 0);
-        const parts = [`${extState.list.length} 个扩展`];
+        const parts = [count];
         if (scanned.length) parts.push(`已扫 ${scanned.length} · 合计 ${extMb(total)}`);
         if (extState.selected.size) {
             const metricLabel = extState.sort === 'safe' ? '可省' : '合计';
@@ -501,6 +514,19 @@ export function bindExtPanel(feature, module, panel) {
         }
         hintEl.textContent = parts.join(' · ');
     };
+
+    const setCollapsed = (collapsed) => {
+        extState.collapsed = collapsed;
+        if (collapsible) collapsible.hidden = collapsed;
+        if (toggleBtn) {
+            toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            const caret = toggleBtn.querySelector('.stmd-ext-toggle-caret');
+            if (caret) caret.textContent = collapsed ? '▸' : '▾';
+        }
+        updateHint();
+    };
+    /** 点工具栏里的扫描 / 选择 / 排序时先展开，不让操作落在看不见的列表上。 */
+    const ensureExpanded = () => { if (extState.collapsed) setCollapsed(false); };
 
     const updateRun = () => {
         if (!runBtn) return;
@@ -532,6 +558,7 @@ export function bindExtPanel(feature, module, panel) {
 
     const scanAll = async () => {
         if (extState.scanning || !extState.list.length) return;
+        ensureExpanded();
         extState.scanning = true;
         extState.done = 0;
         extState.total = extState.list.length;
@@ -638,19 +665,23 @@ export function bindExtPanel(feature, module, panel) {
 
     scanBtn?.addEventListener('click', scanAll);
     allBtn?.addEventListener('click', () => {
+        ensureExpanded();
         for (const item of extState.list) extState.selected.add(item.name);
         renderList();
     });
     invertBtn?.addEventListener('click', () => {
+        ensureExpanded();
         for (const item of extState.list) {
             if (extState.selected.has(item.name)) extState.selected.delete(item.name);
             else extState.selected.add(item.name);
         }
         renderList();
     });
+    toggleBtn?.addEventListener('click', () => setCollapsed(!extState.collapsed));
     // 排序：列表右侧显示的就是排序指标，看到的数 = 排序依据
     panel.querySelectorAll('[data-ext-sort]').forEach((button) => {
         button.addEventListener('click', () => {
+            ensureExpanded();
             const sort = button.dataset.extSort === 'safe' ? 'safe' : 'total';
             if (extState.sort === sort) return;
             extState.sort = sort;
