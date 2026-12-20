@@ -19,7 +19,7 @@ const SETTINGS_KEY = 'stmd_phone_contacts';
 const TOOL_NAME = 'read_player_device_contents';
 const PROMPT_KEY = 'stmd_phone_contacts';
 
-const HINT = '【随身设备】你可以查看玩家随身设备里的内容：当剧情里你想看玩家的手机、终端、通讯器或类似的随身设备里有什么时，调用工具 read_player_device_contents。它返回设备里各条目的名字——可能是联系人、应用、助手、模拟器、工具或资料。把返回的名字当作你在设备里看到的内容，用角色口吻自然地继续剧情；按当前世界观称呼这些东西，不要一律说成联系人，也不要提到工具、系统提示或“角色卡”。每次回复只调用一次这个工具；拿到结果后直接继续写正文，不要重复调用；没有这种意图时不要调用。';
+const HINT = '【随身设备】你可以查看玩家随身设备里的内容：当剧情里你想看玩家的手机、终端、通讯器或类似的随身设备里有什么时，调用工具 read_player_device_contents。它返回设备里各条目的名字——可能是联系人、应用、助手、模拟器、工具或资料。把返回的名字当作你在设备里看到的内容，用角色口吻自然地继续剧情；按当前世界观称呼这些东西，不要一律说成联系人，也不要提到工具、系统提示或“角色卡”。每次回复只调用一次这个工具；如果上文已经有它的结果，就直接把结果当作你在设备里看到的内容继续写正文，不要重复调用；没有这种意图时不要调用。';
 
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
@@ -31,6 +31,8 @@ export const PhoneContactsModule = {
 
     /** @type {(() => void) | null} */
     _chatHandler: null,
+    /** @type {((generateData: any) => void) | null} */
+    _toolChoiceHandler: null,
 
     getSettings() {
         if (!extension_settings[this.name]) {
@@ -84,6 +86,9 @@ export const PhoneContactsModule = {
                 properties: {},
             },
             action: async () => {
+                if (this.hasCalledInCurrentTurn()) {
+                    return '本轮已经读过玩家随身设备的内容了，请不要再次调用工具；直接根据上面的工具结果继续写正文。';
+                }
                 const c = globalThis.SillyTavern?.getContext?.();
                 const characters = Array.isArray(c?.characters) ? c.characters : [];
                 const hidden = new Set(this.getSettings().hiddenAvatars.map(String));
@@ -94,10 +99,10 @@ export const PhoneContactsModule = {
                 return JSON.stringify({ count: items.length, items });
             },
             formatMessage: () => '正在翻看玩家的随身设备…',
-            shouldRegister: () => !this.hasCalledInCurrentTurn(),
         });
 
         this.applyHint();
+        this.installToolChoiceGuard();
         if (!this._chatHandler) {
             this._chatHandler = () => this.applyHint();
             script.eventSource?.on?.(script.event_types.CHAT_CHANGED, this._chatHandler);
@@ -105,9 +110,37 @@ export const PhoneContactsModule = {
     },
 
     /**
+     * 1.18.3 曾在首次调用后把工具声明和引导一起撤掉；部分渠道的续写请求随后要等很久才出首字。
+     * 这里保留工具声明与引导，只在酒馆组好请求、即将发出时把 tool_choice 改成 none：
+     * 模型知道自己在工具循环里，但这一轮不能再调用第二次。
+     */
+    installToolChoiceGuard() {
+        if (this._toolChoiceHandler) return;
+        const eventName = script.event_types?.CHAT_COMPLETION_SETTINGS_READY;
+        if (!eventName || !script.eventSource?.on) return;
+        this._toolChoiceHandler = (generateData) => this.applyToolChoiceGuard(generateData);
+        script.eventSource.on(eventName, this._toolChoiceHandler);
+    },
+
+    /** 本轮已经拿到过设备内容 → 保留 tools，把 tool_choice 设成 none。返回是否改了。 */
+    applyToolChoiceGuard(generateData) {
+        try {
+            const tools = generateData?.tools;
+            if (!Array.isArray(tools) || !tools.length) return false;
+            if (!tools.some(tool => tool?.function?.name === TOOL_NAME)) return false;
+            if (!this.hasCalledInCurrentTurn()) return false;
+            generateData.tool_choice = 'none';
+            return true;
+        } catch (error) {
+            debug('[翻设备] 禁止重复调用失败', error);
+            return false;
+        }
+    },
+
+    /**
      * 当前这一轮用户发言之后，是否已经调用过这个工具。
-     * 用于在工具结果回传后的续写请求里不再提供它，避免模型反复调用（例如在
-     * 1.19.1 的 5 轮回环里连调两次、把同一份名单塞两遍）。
+     * 结果回传后的续写请求仍保留工具声明（撤掉会让部分渠道首字极慢/超时），
+     * 但用它把 tool_choice 设为 none，避免模型在这一轮反复调用。
      */
     hasCalledInCurrentTurn() {
         try {
@@ -146,6 +179,14 @@ export const PhoneContactsModule = {
         } catch (error) {
             debug('[翻设备] 清除引导提示失败', error);
         }
+        if (this._toolChoiceHandler) {
+            try {
+                script.eventSource?.off?.(script.event_types?.CHAT_COMPLETION_SETTINGS_READY, this._toolChoiceHandler);
+            } catch (error) {
+                debug('[翻设备] 解绑 tool_choice 事件失败', error);
+            }
+            this._toolChoiceHandler = null;
+        }
         if (this._chatHandler) {
             try {
                 script.eventSource?.off?.(script.event_types.CHAT_CHANGED, this._chatHandler);
@@ -172,8 +213,7 @@ export const PhoneContactsModule = {
                 script.extension_prompt_roles.SYSTEM,
                 () => {
                     try {
-                        return !!globalThis.SillyTavern?.getContext?.().isToolCallingSupported()
-                            && !this.hasCalledInCurrentTurn();
+                        return !!globalThis.SillyTavern?.getContext?.().isToolCallingSupported();
                     } catch {
                         return false;
                     }

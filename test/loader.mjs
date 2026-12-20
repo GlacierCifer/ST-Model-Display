@@ -13,6 +13,8 @@ const isTavernImport = (specifier) => {
     if (typeof specifier !== 'string' || !specifier.startsWith('.')) return false;
     const normalized = specifier.split(path.sep).join('/');
     if (normalized.endsWith('/script.js') || normalized === '../../script.js') return true;
+    // modules/PhoneContacts.js 这类相对引用（不是 scripts/extensions.js 的完整路径）
+    if (normalized.endsWith('/extensions.js')) return true;
     // scripts/world-info.js、scripts/power-user.js、scripts/extensions.js 这类
     return /\/scripts\/[^/]+\.js$/.test(normalized);
 };

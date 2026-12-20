@@ -24,6 +24,7 @@ import { SettingsPersist } from '../modules/SettingsPersist.js';
 import { Backend } from '../modules/Backend.js';
 import { FeatureHost } from '../modules/FeatureHost.js';
 import { isLocalOrPrivateHost } from '../modules/shared/net.js';
+import { PhoneContactsModule } from '../modules/PhoneContacts.js';
 
 let passed = 0;
 const queue = [];
@@ -2503,6 +2504,55 @@ test('头像优化已并入主插件：动作走新路径，检查未同步/重�
     assert.match(avatar.formatResult({ ok: false, output: 'missing PIL' }), /重建失败.*missing PIL/);
     assert.match(avatar.formatResult({ ok: true, output: 'done' }), /重建完成/);
     assert.match(avatar.note, /0\.8\.70/);
+});
+
+console.log('PhoneContacts.js');
+
+test('翻设备：本轮已调用过工具 → 续写请求保留 tools，只把 tool_choice 设为 none', () => {
+    const original = globalThis.SillyTavern;
+    try {
+        const tools = [{ type: 'function', function: { name: 'read_player_device_contents' } }];
+        const chat = [
+            { is_user: true, extra: {} },
+            { is_user: false, extra: { tool_invocations: [{ name: 'read_player_device_contents' }] } },
+        ];
+        globalThis.SillyTavern = { getContext: () => ({ chat }) };
+        assert.equal(PhoneContactsModule.hasCalledInCurrentTurn(), true);
+
+        const data = { tools: structuredClone(tools), tool_choice: 'auto' };
+        assert.equal(PhoneContactsModule.applyToolChoiceGuard(data), true);
+        assert.equal(data.tool_choice, 'none');
+        assert.equal(data.tools.length, 1, '工具声明必须保留：撤掉它会让部分渠道的续写请求卡住');
+
+        chat.push({ is_user: true, extra: {} });
+        assert.equal(PhoneContactsModule.hasCalledInCurrentTurn(), false, '用户下一句话开始后要重新允许调用');
+        const next = { tools: structuredClone(tools), tool_choice: 'auto' };
+        assert.equal(PhoneContactsModule.applyToolChoiceGuard(next), false);
+        assert.equal(next.tool_choice, 'auto');
+    } finally {
+        if (original === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = original;
+    }
+});
+
+test('翻设备：没调用过 / 没有本工具声明时不动 tool_choice', () => {
+    const original = globalThis.SillyTavern;
+    try {
+        const tools = [{ type: 'function', function: { name: 'read_player_device_contents' } }];
+        const chat = [{ is_user: true, extra: {} }];
+        globalThis.SillyTavern = { getContext: () => ({ chat }) };
+        const fresh = { tools: structuredClone(tools), tool_choice: 'auto' };
+        assert.equal(PhoneContactsModule.applyToolChoiceGuard(fresh), false);
+        assert.equal(fresh.tool_choice, 'auto');
+
+        chat.push({ is_user: false, extra: { tool_invocations: [{ name: 'read_player_device_contents' }] } });
+        const otherTool = { tools: [{ type: 'function', function: { name: 'some_other_tool' } }], tool_choice: 'auto' };
+        assert.equal(PhoneContactsModule.applyToolChoiceGuard(otherTool), false);
+        assert.equal(otherTool.tool_choice, 'auto');
+    } finally {
+        if (original === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = original;
+    }
 });
 
 for (const item of queue) {
