@@ -363,9 +363,10 @@ export const ChatRecordsModule = {
         hint.setAttribute('role', 'status');
         hint.setAttribute('aria-live', 'polite');
         hint.style.cssText = [
-            'display:flex', 'justify-content:center', 'align-items:center',
+            'display:flex', 'justify-content:flex-start', 'align-items:center',
+            'width:100%', 'box-sizing:border-box',
             'padding:6px 12px 10px', 'font-size:0.9em', 'line-height:1.4',
-            'opacity:0.72', 'text-align:center',
+            'opacity:0.72', 'text-align:left',
         ].join(';');
         hint.textContent = state.hintText;
         chatElement.appendChild(hint);

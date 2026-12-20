@@ -4790,5 +4790,5 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
     font-size: 0.85em;
     line-height: 1.4;
     opacity: 0.66;
-    text-align: center;
+    text-align: left;
 }
