@@ -7,7 +7,8 @@
  *     调用这个工具；
  *   - 工具只返回各条目的名字（count + items），不含设定、头像或聊天内容；
  *   - 工具调用后：隐藏「工具调用」和只含思维链的中间助手楼层，显示一行
- *     「角色名正在翻看你的设备……」；最终回复到达后删掉这两条中间楼层，只留那条回复；
+ *     「角色名正在翻看你的设备……」；最终回复到达后删掉中间助手占位，把
+ *     工具记录改写成一条常驻的小提示（以后回顾记录也能看到），只留那条回复；
  *   - 关掉开关：注销工具、移除提示、解绑事件，等于这段代码没打过。
  *
  * 需要 Chat Completion 模型支持 function calling，并且酒馆开了 Enable function calling。
@@ -35,7 +36,7 @@ export const PhoneContactsModule = {
     _chatHandler: null,
     /** @type {((generateData: any) => void) | null} */
     _toolChoiceHandler: null,
-    /** @type {{ chatId: string, prevMessage: any, toolMessage: any, hiddenElements: HTMLElement[], hint: HTMLElement | null } | null} */
+    /** @type {{ chatId: string, prevMessage: any, toolMessage: any, hiddenElements: HTMLElement[], hint: HTMLElement | null, hintText: string } | null} */
     _pendingCollapse: null,
     /** @type {Array<[string, (...args: any[]) => any]> | null} */
     _flowHandlers: null,
@@ -215,6 +216,7 @@ export const PhoneContactsModule = {
             toolMessage: round.toolMessage,
             hiddenElements: [],
             hint: null,
+            hintText: '',
         };
         this._pendingCollapse = state;
         for (const index of [round.prevIdx, round.toolIdx]) {
@@ -232,7 +234,7 @@ export const PhoneContactsModule = {
         const ctx = globalThis.SillyTavern?.getContext?.();
         const chatElement = document.getElementById('chat');
         if (!chatElement) return;
-        const name = String(ctx?.name2 || '').trim() || '角色';
+        const hintText = this.buildCheckingHintText(ctx?.name2);
         const hint = document.createElement('div');
         hint.className = 'stmd-phone-checking';
         hint.setAttribute('role', 'status');
@@ -242,12 +244,19 @@ export const PhoneContactsModule = {
             'padding:6px 12px 10px', 'font-size:0.9em', 'line-height:1.4',
             'opacity:0.72', 'text-align:center',
         ].join(';');
-        hint.textContent = `${name}正在翻看你的设备……`;
+        hint.textContent = hintText;
         chatElement.appendChild(hint);
         state.hint = hint;
+        state.hintText = hintText;
     },
 
-    /** 最终回复到达（含后台生成恢复写入后的 MESSAGE_UPDATED）→ 清掉两条中间楼层。 */
+    buildCheckingHintText(name) {
+        const ctx = globalThis.SillyTavern?.getContext?.();
+        const resolved = String(name || ctx?.name2 || '').trim() || '角色';
+        return `${resolved}正在翻看你的设备……`;
+    },
+
+    /** 最终回复到达（含后台生成恢复写入后的 MESSAGE_UPDATED）→ 清掉中间助手占位，把工具记录改成常驻提示。 */
     async handleGenerationMessage() {
         const state = this._pendingCollapse;
         if (!state) return;
@@ -264,7 +273,10 @@ export const PhoneContactsModule = {
         await this.collapsePendingRound();
     },
 
-    /** 删除只含思维链的中间助手楼层 + 工具调用记录楼层；最终回复保持不动。 */
+    /**
+     * 最终清理：删掉只含思维链的中间助手占位；把 tool_invocations 系统记录
+     * 改写成一条 smallSys 小提示（保存进聊天记录）。最终回复保持不动。
+     */
     async collapsePendingRound() {
         const state = this._pendingCollapse;
         if (!state) return false;
@@ -274,17 +286,49 @@ export const PhoneContactsModule = {
         const chat = ctx?.chat;
         if (!ctx || !Array.isArray(chat) || String(ctx.chatId || '') !== state.chatId) return false;
         const deleteMessage = script.deleteMessage;
-        if (typeof deleteMessage !== 'function') return false;
-        for (const message of [state.prevMessage, state.toolMessage]) {
-            const index = chat.indexOf(message);
-            // 最后的最终回复绝不能删；找不到 / 已经是最后一条时就跳过。
-            if (index < 0 || index >= chat.length - 1) continue;
+        const prevIndex = chat.indexOf(state.prevMessage);
+        // 中间助手占位（正文为空、只有思维链）删掉；最后的最终回复绝不能删。
+        if (prevIndex >= 0 && prevIndex < chat.length - 1 && typeof deleteMessage === 'function') {
             try {
-                await deleteMessage(index, undefined, false, false);
+                await deleteMessage(prevIndex, undefined, false, false);
             } catch (error) {
                 debug('[翻设备] 删除工具中间楼层失败', error);
             }
         }
+        // 工具记录不要留在上下文里当工具结果，但这条「正在翻看」的小提示要留下来。
+        const hintIndex = chat.indexOf(state.toolMessage);
+        const hintText = state.hintText || this.buildCheckingHintText(ctx?.name2);
+        if (hintIndex >= 0 && this.markMessageAsPhoneHint(state.toolMessage, hintText)) {
+            const theElement = /** @type {HTMLElement | null} */ (document.querySelector(`#chat .mes[mesid="${hintIndex}"]`));
+            if (theElement) {
+                theElement.style.display = '';
+                theElement.classList.add('smallSysMes');
+                theElement.classList.remove('toolCall');
+            }
+            if (typeof script.updateMessageBlock === 'function') {
+                try {
+                    script.updateMessageBlock(hintIndex, state.toolMessage);
+                } catch (error) {
+                    debug('[翻设备] 重画提示消息失败', error);
+                }
+            } else if (theElement) {
+                const textElement = theElement.querySelector('.mes_text');
+                if (textElement) textElement.textContent = hintText;
+            }
+        }
+        try { script.saveChatDebounced?.(); } catch { /* ignore */ }
+        return true;
+    },
+
+    /** 把 tool_invocations 系统记录改写成持久的小提示（以后不再作为工具结果进模型）。 */
+    markMessageAsPhoneHint(message, hintText) {
+        if (!message || typeof message !== 'object') return false;
+        message.mes = hintText;
+        if (!message.extra || typeof message.extra !== 'object') message.extra = {};
+        delete message.extra.tool_invocations;
+        delete message.extra.reasoning;
+        message.extra.isSmallSys = true;
+        message.extra.stmdPhoneHint = true;
         return true;
     },
 

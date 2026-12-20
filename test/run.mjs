@@ -2603,6 +2603,22 @@ test('翻设备：恢复被暂时藏起来的中间楼层，并移除提示元�
     assert.equal(PhoneContactsModule._pendingCollapse, null);
 });
 
+test('翻设备：工具记录改写成常驻小提示后，不再带 tool_invocations / reasoning', () => {
+    const message = {
+        is_system: true,
+        mes: '<details>Tool calls</details>',
+        extra: { isSmallSys: true, tool_invocations: [{ name: 'read_player_device_contents' }], reasoning: 'x' },
+    };
+    const hintText = PhoneContactsModule.buildCheckingHintText('竺言蹊');
+    assert.equal(hintText, '竺言蹊正在翻看你的设备……');
+    assert.equal(PhoneContactsModule.markMessageAsPhoneHint(message, hintText), true);
+    assert.equal(message.mes, hintText);
+    assert.equal('tool_invocations' in message.extra, false, '提示消息不能再被当作工具结果');
+    assert.equal('reasoning' in message.extra, false);
+    assert.equal(message.extra.isSmallSys, true);
+    assert.equal(message.extra.stmdPhoneHint, true);
+});
+
 for (const item of queue) {
     try {
         await item.fn();
