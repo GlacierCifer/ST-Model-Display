@@ -295,6 +295,18 @@ function isFrontendPre(pre, wide = false) {
     return isFrontendText(pre.textContent || '', wide);
 }
 
+/**
+ * 正则美化等可能把 <pre> 包进 <div> 等容器里；流式切分只按 .mes_text 的直接子节点切，
+ * 这种 DOM 切不出来。发现嵌套的前端 pre 就放弃流式视图，交给结束后的深层扫描。
+ */
+function hasNestedFrontendPre(mesText, wide = false) {
+    for (const pre of mesText.querySelectorAll('pre')) {
+        if (pre.parentElement === mesText) continue;
+        if (isFrontendPre(pre, wide)) return true;
+    }
+    return false;
+}
+
 function mesIdOf(pre) {
     const mes = pre.closest('.mes');
     return mes ? Number(mes.getAttribute('mesid')) : null;
@@ -456,9 +468,18 @@ function renderPre(pre, settings, chatLength, depthMin) {
     if (!shouldRender(pre, settings, depthMin)) return;
     // 流式生成时最后一条交给 streamScan 处理（渲染到 .mes_text 的兄弟节点里）
     if (rt.isGenerating && mesIdOf(pre) === chatLength - 1) return;
-    // 这条消息已经有流式宿主在管卡，就别再就地渲染一份
+    // 这条消息已经有流式宿主在管卡，就别再就地渲染一份。
+    // 但生成结束后若美化把 pre 重新包进容器，旧宿主会漏掉那些卡；这时清掉宿主，走深层扫描。
     const mes = pre.closest('.mes');
-    if (mes && mes.querySelector('.stmd-stream-view')) return;
+    if (mes && mes.querySelector('.stmd-stream-view')) {
+        const mesid = Number(mes.getAttribute('mesid'));
+        const mesText = mes.querySelector('.mes_text');
+        if (!rt.isGenerating && mesText && hasNestedFrontendPre(mesText, settings.wideDetect === true)) {
+            destroyStreamView(mesid);
+        } else {
+            return;
+        }
+    }
 
     const code = (pre.querySelector('code') || pre).textContent || '';
     const hash = hashOf(code);
@@ -977,6 +998,12 @@ function streamScan(allowOpenLastCard = false) {
     if (editing) {
         mesText.classList.remove('stmd-mes-hidden');
         if (existing) existing.host.classList.add('stmd-stream-hidden');
+        return;
+    }
+    if (hasNestedFrontendPre(mesText, cfg.wideDetect === true)) {
+        // 结构化美化（正则输出包装层）会让直接子节点切分漏卡：清掉旧视图，
+        // 生成结束后由 requestScan 的深层 .mes_text pre 扫描把所有卡一并渲染。
+        if (existing) destroyStreamView(mesid);
         return;
     }
 
