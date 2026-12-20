@@ -489,11 +489,14 @@ export const RecentFoldersModule = {
         menu.querySelector('.stmd-delete-pick')?.addEventListener('click', (event) => {
             event.stopPropagation();
             close();
-            this.enterSelection(body);
+            this.enterSelection(body, head);
         });
     },
 
-    enterSelection(body) {
+    enterSelection(body, head) {
+        // 从文件夹头的「删除聊天」进来时，文件夹可能还合着：先走原有的展开逻辑，
+        // 把这一页聊天行渲染出来（fill 在 head 的 click 处理里），再挂选择框。
+        if (head && !head.classList.contains('stmd-open')) head.click();
         this._selecting = true;
         body.classList.add('stmd-selecting');
         body.querySelector('.stmd-select-bar').style.display = 'flex';
