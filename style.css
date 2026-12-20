@@ -1622,17 +1622,120 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     grid-column: 1 / -1;
 }
 
-/* 「更新后端与前端」不再单独占一条固定行：并进「这台机器装了…后端扩展」里面，
-   作为那一块下面的子区；只有勾了后端模式才显示（renderBackendMode 控制）。
-   内部仍沿用原来的 .stmd-beta-row / .stmd-beta-panel，状态和按钮不用改。 */
-.stmd-beta-backend-update {
-    grid-column: 1 / -1;
-    margin-top: 2px;
-    padding-top: 2px;
-    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+/* 更新提示不再单独一条功能行：版本号在「这台机器装了…后端扩展」右上角；
+   只有前端或后端任一新版本时，标题下方才出现这条「检测到新版本」+ 小更新按钮。 */
+.stmd-beta-version {
+    font-size: 0.68em;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    padding: 1px 6px;
 }
-.stmd-beta-backend-update > .stmd-beta-row {
-    padding-bottom: 0;
+.stmd-beta-update-available {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 1px 0 2px;
+    padding: 4px 6px 4px 10px;
+    border-radius: 9px;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+    font-size: 0.86em;
+}
+.stmd-beta-update-available-text { font-weight: 600; }
+.stmd-beta-update-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    padding: 2px 9px;
+    border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.92em;
+    line-height: 1.45;
+    cursor: pointer;
+}
+.stmd-beta-update-btn:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.stmd-beta-update-btn:disabled { opacity: 0.5; cursor: default; }
+.stmd-beta-update-btn i { font-size: 0.86em; }
+.stmd-beta-update-progress {
+    grid-column: 1 / -1;
+    margin-top: 6px;
+}
+.stmd-beta-update-progress .stmd-beta-line:empty { display: none; }
+
+/* 点击版本提示里的小「更新」后，用页面内弹框展示版本变化与更新说明。 */
+.stmd-beta-update-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 20000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(0, 0, 0, 0.42);
+}
+.stmd-beta-update-dialog {
+    width: min(440px, 100%);
+    max-height: 86vh;
+    overflow: auto;
+    padding: 16px 18px;
+    border-radius: 14px;
+    border: 1px solid var(--SmartThemeBorderColor, color-mix(in srgb, currentColor 20%, transparent));
+    background: var(--SmartThemeBlurTintColor, #f6f6f3);
+    color: var(--SmartThemeBodyColor, currentColor);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+    font-family: inherit;
+    font-size: 0.92em;
+    line-height: 1.65;
+    text-align: left;
+}
+.stmd-beta-update-dialog h3 {
+    margin: 0 0 8px;
+    font-size: 1.08em;
+    font-weight: 600;
+}
+.stmd-beta-update-versions {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.9em;
+}
+.stmd-beta-update-description {
+    white-space: pre-line;
+    font-size: 0.9em;
+    opacity: 0.88;
+}
+.stmd-beta-update-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+}
+.stmd-beta-update-dialog-actions button {
+    padding: 5px 15px;
+    border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+.stmd-beta-update-dialog-actions button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.stmd-beta-update-dialog-actions [data-stmd-update-confirm] {
+    font-weight: 600;
+    border-color: color-mix(in srgb, currentColor 48%, transparent);
+    background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .stmd-beta-chip {

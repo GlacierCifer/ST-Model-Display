@@ -15,7 +15,7 @@
  *   4. 通过探测也只是「可用」，功能默认关闭，用户勾选后才挂载；
  *   5. 运行中一旦后端消失（404/网络错），立刻退回「不可用」，不反复重试。
  */
-import { debug } from './util.js';
+import { debug, escapeHtml } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
 import {
     INSTALL_COMMAND, INSTALL_COMMAND_ANDROID, INSTALL_COMMAND_WINDOWS, INSTALL_COMMAND_MANUAL, STATE_TEXT,
@@ -108,9 +108,8 @@ export const BetaModule = {
     // ── 渲染 ──────────────────────────────────────────────
 
     renderSettingsHtml() {
-        // 「后端更新」并进上面「这台机器装了后端扩展」那一块（随后端模式一起显示）；
+        // 「后端更新」不单列：更新检查跟后端模式一起，有新版时由 renderUpdateUi() 在标题下弹横条。
         // 其余固定行与页签内容按声明顺序生成。
-        const selfUpdateFeature = BETA_FEATURES.find((feature) => feature.id === 'selfUpdate');
         const pinnedRows = BETA_FEATURES
             .filter((feature) => feature.page === 'pinned' && feature.id !== 'selfUpdate')
             .map((feature) => featureRowHtml(feature))
@@ -147,11 +146,20 @@ export const BetaModule = {
                                         <input type="checkbox" id="stmd_backend_mode_toggle">
                                         <span>这台机器装了「小优化集」后端扩展</span>
                                     </label>
-                                    <span class="stmd-beta-chip" id="stmd_backend_mode_state" data-tone="off">纯前端</span>
+                                    <span class="stmd-beta-chip stmd-beta-version" id="stmd_backend_mode_state" data-tone="off">纯前端</span>
+                                </div>
+                                <div class="stmd-beta-update-available" id="stmd_backend_update_banner" style="display: none;">
+                                    <span class="stmd-beta-update-available-text">检测到新版本</span>
+                                    <button type="button" class="stmd-beta-update-btn" id="stmd_backend_update_btn" title="查看更新说明" aria-label="查看更新说明">
+                                        <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>更新</span>
+                                    </button>
                                 </div>
                                 <div class="stmd-beta-note" id="stmd_backend_mode_note">不勾选 = 纯前端模式：不探测、不发任何请求，后端优化全部关闭，酒馆就像没装过后端。勾选后会先探测一次，再启用你开着的后端功能。</div>
-                                <div class="stmd-beta-backend-update" id="stmd_backend_update_block">
-${selfUpdateFeature ? featureRowHtml(selfUpdateFeature) : ''}
+                                <div class="stmd-beta-update-progress" id="stmd_beta_selfUpdate_panel" style="display: none;">
+                                    <div class="stmd-beta-line" id="stmd_beta_selfUpdate_line"></div>
+                                    <div class="stmd-beta-actions">
+                                        <button type="button" id="stmd_beta_selfUpdate_reload" style="display: none;">刷新页面</button>
+                                    </div>
                                 </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">运行环境：检测中…</div>
@@ -237,17 +245,11 @@ ${rows}
     /** 顶部「装了后端吗」这一行的状态回显。 */
     renderBackendMode() {
         const toggle = document.getElementById('stmd_backend_mode_toggle');
-        const chip = document.getElementById('stmd_backend_mode_state');
         const note = document.getElementById('stmd_backend_mode_note');
         if (!toggle) return;
         const installed = Backend.mode() === 'installed';
-        const updateBlock = document.getElementById('stmd_backend_update_block');
-        if (updateBlock) updateBlock.style.display = installed ? '' : 'none';
         toggle.checked = installed;
-        if (chip) {
-            chip.textContent = installed ? '已安装' : '纯前端';
-            chip.dataset.tone = installed ? 'ok' : 'off';
-        }
+        this.renderBackendVersions();
         if (note) {
             const state = Backend.state();
             const detected = !installed && state.result === 'ok' && state.version;
@@ -278,6 +280,125 @@ ${rows}
                 : '运行环境：纯前端模式（未启用后端）';
             env.dataset.tone = 'idle';
         }
+        this.renderUpdateUi();
+    },
+
+    /** 「这台机器装了…后端扩展」右上角的版本号（纯前端时只显示前端版本）。 */
+    renderBackendVersions() {
+        const chip = document.getElementById('stmd_backend_mode_state');
+        if (!chip) return;
+        const installed = Backend.mode() === 'installed';
+        const parts = [];
+        if (globalThis.__STMD_VERSION__) parts.push(`前端 ${globalThis.__STMD_VERSION__}`);
+        if (installed && Backend.version()) parts.push(`后端 ${Backend.version()}`);
+        chip.textContent = parts.join(' · ') || (installed ? '已安装' : '纯前端');
+        chip.title = parts.length ? `当前版本：${parts.join('，')}` : '';
+        chip.dataset.tone = installed ? 'ok' : 'off';
+    },
+
+    /** 从 selfUpdate 的探测结果里读出：是否有新版、哪一端有、各自版本。 */
+    backendUpdateInfo() {
+        const state = this.stateOf('selfUpdate');
+        const body = state.state === 'ready' ? (state.body || {}) : {};
+        const frontends = Array.isArray(body.frontends) ? body.frontends : [];
+        return {
+            available: state.state === 'ready' && (Boolean(body.needsUpdate) || frontends.some((item) => item?.needsUpdate)),
+            backend: {
+                local: String(body.local || ''),
+                remote: String(body.remoteVersion || ''),
+                needsUpdate: Boolean(body.needsUpdate),
+            },
+            frontends: frontends
+                .filter((item) => item && typeof item === 'object')
+                .map((item) => ({
+                    local: String(item.localVersion || ''),
+                    remote: String(item.remoteVersion || ''),
+                    needsUpdate: Boolean(item.needsUpdate),
+                })),
+        };
+    },
+
+    /** 只有真检测到前端 / 后端任一新版本才显示横条；纯前端模式 / 更新中不显示。 */
+    renderUpdateUi() {
+        const banner = document.getElementById('stmd_backend_update_banner');
+        if (!banner) return;
+        const info = this.backendUpdateInfo();
+        const show = Backend.mode() === 'installed' && info.available && !this._backendUpdating;
+        banner.style.display = show ? '' : 'none';
+        const button = document.getElementById('stmd_backend_update_btn');
+        if (button) button.disabled = !show;
+    },
+
+    /** 点「更新」：弹更新说明（版本变化 + 会做什么），更新 / 取消都在这里。 */
+    showBackendUpdateDialog() {
+        if (this._backendUpdating) return;
+        const feature = BETA_FEATURES.find((item) => item.id === 'selfUpdate');
+        const info = this.backendUpdateInfo();
+        if (!feature || !info.available) return;
+        const action = feature.actions?.find((item) => item.method === 'POST');
+        if (!action) return;
+        document.getElementById('stmd_backend_update_modal')?.remove();
+
+        const changes = [];
+        if (info.backend.needsUpdate) changes.push(`后端 ${info.backend.local || '?'} → ${info.backend.remote || '新版本'}`);
+        for (const frontend of info.frontends.filter((item) => item.needsUpdate)) {
+            changes.push(`前端 ${frontend.local || '?'} → ${frontend.remote || '新版本'}`);
+        }
+        const modal = document.createElement('div');
+        modal.id = 'stmd_backend_update_modal';
+        modal.className = 'stmd-beta-update-modal';
+        modal.innerHTML = `
+            <div class="stmd-beta-update-dialog" role="dialog" aria-modal="true" aria-labelledby="stmd_backend_update_title">
+                <h3 id="stmd_backend_update_title">检测到新版本</h3>
+                <div class="stmd-beta-update-versions">${changes.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}</div>
+                <div class="stmd-beta-update-description">${escapeHtml(action.confirm || feature.note || '')}</div>
+                <div class="stmd-beta-update-dialog-actions">
+                    <button type="button" data-stmd-update-cancel>取消</button>
+                    <button type="button" data-stmd-update-confirm>更新</button>
+                </div>
+            </div>`;
+        const close = () => {
+            document.removeEventListener('keydown', onKey);
+            modal.remove();
+        };
+        const onKey = (event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            close();
+        };
+        modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+        modal.querySelector('[data-stmd-update-cancel]')?.addEventListener('click', close);
+        modal.querySelector('[data-stmd-update-confirm]')?.addEventListener('click', () => {
+            close();
+            void this.runBackendUpdate(feature, action);
+        });
+        document.addEventListener('keydown', onKey);
+        document.body.appendChild(modal);
+        modal.querySelector('[data-stmd-update-confirm]')?.focus();
+    },
+
+    /** 在弹框里点「更新」后真正跑原来的更新流程（不再二次 confirm，也不要求先勾功能开关）。 */
+    async runBackendUpdate(feature, action) {
+        if (this._backendUpdating) return;
+        this._backendUpdating = true;
+        const progress = document.getElementById('stmd_beta_selfUpdate_panel');
+        const line = document.getElementById('stmd_beta_selfUpdate_line');
+        const reload = document.getElementById('stmd_beta_selfUpdate_reload');
+        if (progress) progress.style.display = '';
+        if (line) line.textContent = '';
+        if (reload) reload.style.display = 'none';
+        this.renderUpdateUi();
+        try {
+            await this.runAction(feature, { ...action, confirm: '' });
+        } finally {
+            const after = this.stateOf(feature.id);
+            if (line && after.state !== 'ready' && line.textContent === `${action.label}…`) {
+                line.textContent = `更新没有完成：${after.detail || '后端没有给出原因'}`;
+            }
+            this._backendUpdating = false;
+            this.renderUpdateUi();
+            this.renderBackendVersions();
+        }
     },
 
     /** 后端在不在决定安装指引的显隐：没装 -> 显示教程；装好 -> 收起。 */
@@ -305,6 +426,8 @@ ${rows}
             slot.style.display = showDevtools ? '' : 'none';
             if (showDevtools) void this.loadDevtools();
         }
+        this.renderBackendVersions();
+        this.renderUpdateUi();
         if (!guide) return;
         // 没装后端的人看到安装指引；已经装好的收起来，别占着功能列表的位置。
         guide.style.display = backendUp ? 'none' : '';
@@ -495,6 +618,9 @@ ${rows}
                 this.probeAll({ force: true });
             });
         }
+        const updateButton = document.getElementById('stmd_backend_update_btn');
+        if (updateButton) updateButton.addEventListener('click', () => this.showBackendUpdateDialog());
+        document.getElementById('stmd_beta_selfUpdate_reload')?.addEventListener('click', () => location.reload());
 
         // 复制安装指令：文本本身不可编辑，只能整段复制。
         const bindCopy = (buttonId, command, label) => {
@@ -927,6 +1053,12 @@ ${rows}
         // 行状态挂到 DOM：样式据此决定「可用时不灰、不可用才灰」
         const row = document.querySelector(`.stmd-beta-row[data-beta="${feature.id}"], .stmd-patch[data-beta="${feature.id}"]`);
         if (row) row.dataset.state = state.state;
+
+        // 更新没有自己的开关 / 卡片了：探测结果直接决定「这台机器装了后端」标题下的新版本横条。
+        if (feature.id === 'selfUpdate') {
+            this.renderUpdateUi();
+            return;
+        }
 
         const reason = document.getElementById(`stmd_beta_${feature.id}_reason`);
         if (reason) {

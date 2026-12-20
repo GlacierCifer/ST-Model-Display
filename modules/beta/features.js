@@ -327,13 +327,16 @@ export const BETA_FEATURES = [
         probePath: '/api/plugins/tavern-tools/update/check',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
-            if (body.needsBootstrap) return { state: 'ready', detail: '还没有 git 仓库，点「立即更新」会自动克隆' };
+            if (body.needsBootstrap) return { state: 'ready', detail: '还没有 git 仓库，点「更新」会自动克隆' };
+            const fronts = Array.isArray(body.frontends) ? body.frontends : [];
+            const parts = [];
             if (body.needsUpdate) {
-                return {
-                    state: 'ready',
-                    detail: `本地 ${body.local || '?'} → 仓库 ${body.repoVersion || body.originHead || '?'}（落后 ${body.behindCommits} 个提交）`,
-                };
+                parts.push(`后端 ${body.local || '?'} → ${body.remoteVersion || body.repoVersion || body.originHead || '?'}`);
             }
+            for (const front of fronts) {
+                if (front?.needsUpdate) parts.push(`前端 ${front.localVersion || '?'} → ${front.remoteVersion || '?'}`);
+            }
+            if (parts.length) return { state: 'ready', detail: parts.join('；') };
             return { state: 'ready', detail: `已是最新（${body.local || '?'}）` };
         },
         actions: [

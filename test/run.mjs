@@ -692,13 +692,34 @@ test('背景压缩：接口没建时走「不认识」，不会误开', () => {
     assert.equal(shrink.interpret({ ok: true, overLimit: 3, total: 42 }).state, 'ready');
 });
 
+test('更新检查：前端或后端任一有新版本，详情分别列出两端版本', () => {
+    const update = BETA_FEATURES.find((f) => f.id === 'selfUpdate');
+    const onlyBackend = update.interpret({
+        ok: true, local: '0.8.87', remoteVersion: '0.8.88', needsUpdate: true,
+        frontends: [{ localVersion: '1.17.251', remoteVersion: '1.17.251', needsUpdate: false }],
+    });
+    assert.equal(onlyBackend.state, 'ready');
+    assert.match(onlyBackend.detail, /后端 0\.8\.87 → 0\.8\.88/);
+    assert.doesNotMatch(onlyBackend.detail, /前端/);
+    const onlyFront = update.interpret({
+        ok: true, local: '0.8.87', needsUpdate: false,
+        frontends: [{ localVersion: '1.17.251', remoteVersion: '1.17.252', needsUpdate: true }],
+    });
+    assert.match(onlyFront.detail, /前端 1\.17\.251 → 1\.17\.252/);
+    const both = update.interpret({
+        ok: true, local: '0.8.87', remoteVersion: '0.8.88', needsUpdate: true,
+        frontends: [{ localVersion: '1.17.251', remoteVersion: '1.17.252', needsUpdate: true }],
+    });
+    assert.match(both.detail, /后端 0\.8\.87 → 0\.8\.88.*前端 1\.17\.251 → 1\.17\.252/);
+});
+
 console.log('Boot.js');
 
-test('测试中的页签：后端更新固定顶部，启动加速补丁在性能页，其余在内存页', () => {
+test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启动加速补丁在性能页，其余在内存页', () => {
     for (const feature of BETA_FEATURES) {
         assert.ok(['memory', 'perf', 'display', 'pinned'].includes(feature.page), `${feature.id} 的 page 不合法`);
     }
-    // 顶部固定：补丁总开关排在后端更新前面（升级酒馆前必须关掉它，所以要最显眼）
+    // page 的 pinned 声明顺序保留；selfUpdate 在渲染时并进「这台机器装了…后端扩展」那一块，不再单独固定一行。
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'pinned').map((feature) => feature.id),
         ['patchMode', 'selfUpdate', 'tavernUpdate'],
