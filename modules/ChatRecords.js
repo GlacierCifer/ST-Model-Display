@@ -13,6 +13,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
 import { isCooldownSatisfied } from './shared/tool-cadence.js';
+import { installToolHintHook, attachInlineToolHint } from './shared/tool-hint.js';
 
 const SETTINGS_KEY = 'stmd_chat_records';
 const TOOL_NAME = 'read_user_chat_history';
@@ -61,6 +62,7 @@ export const ChatRecordsModule = {
     },
 
     init() {
+        installToolHintHook();
         this.applyState();
         debug(`[翻聊天记录] 初始化：${this.isEnabled() ? '开' : '关'}`);
     },
@@ -85,6 +87,7 @@ export const ChatRecordsModule = {
 
     mount() {
         if (this._mounted) return;
+        installToolHintHook();
         const ctx = globalThis.SillyTavern?.getContext?.();
         if (!ctx?.registerFunctionTool) {
             debug('[翻聊天记录] 当前酒馆没有 registerFunctionTool，跳过');
@@ -392,47 +395,27 @@ export const ChatRecordsModule = {
         const ctx = globalThis.SillyTavern?.getContext?.();
         const chat = ctx?.chat;
         if (!ctx || !Array.isArray(chat) || String(ctx.chatId || '') !== state.chatId) return false;
+        const finalMessage = chat[chat.length - 1];
+        if (!finalMessage || finalMessage === state.prevMessage || finalMessage === state.toolMessage
+            || finalMessage.is_user || finalMessage.is_system) return false;
+        attachInlineToolHint(finalMessage, state.hintText, HINT_FLAG);
         const deleteMessage = script.deleteMessage;
-        const prevIndex = chat.indexOf(state.prevMessage);
-        if (prevIndex >= 0 && prevIndex < chat.length - 1 && typeof deleteMessage === 'function') {
-            try {
-                await deleteMessage(prevIndex, undefined, false, false);
-            } catch (error) {
-                debug('[翻聊天记录] 删除工具中间楼层失败', error);
+        for (const message of [state.prevMessage, state.toolMessage]) {
+            const index = chat.indexOf(message);
+            if (index < 0 || index >= chat.length - 1) continue;
+            if (typeof deleteMessage === 'function') {
+                try {
+                    await deleteMessage(index, undefined, false, false);
+                } catch (error) {
+                    debug('[翻聊天记录] 删除工具中间楼层失败', error);
+                }
             }
         }
-        const hintIndex = chat.indexOf(state.toolMessage);
-        if (hintIndex >= 0 && this.markMessageAsChatRecordHint(state.toolMessage, state.hintText)) {
-            const theElement = /** @type {HTMLElement | null} */ (document.querySelector(`#chat .mes[mesid="${hintIndex}"]`));
-            if (theElement) {
-                theElement.style.display = '';
-                theElement.classList.add('smallSysMes');
-                theElement.classList.remove('toolCall');
-            }
-            if (typeof script.updateMessageBlock === 'function') {
-                try {
-                    script.updateMessageBlock(hintIndex, state.toolMessage);
-                } catch (error) {
-                    debug('[翻聊天记录] 重画提示消息失败', error);
-                }
-            } else if (theElement) {
-                const textElement = theElement.querySelector('.mes_text');
-                if (textElement) textElement.textContent = state.hintText;
-            }
+        const finalIndex = chat.indexOf(finalMessage);
+        if (finalIndex >= 0 && typeof script.updateMessageBlock === 'function') {
+            try { script.updateMessageBlock(finalIndex, finalMessage); } catch (error) { debug('[翻聊天记录] 重画最终回复失败', error); }
         }
         try { script.saveChatDebounced?.(); } catch { /* ignore */ }
-        return true;
-    },
-
-    /** 把 tool_invocations 系统记录改写成常驻小提示；以后不再作为工具结果进模型。 */
-    markMessageAsChatRecordHint(message, hintText) {
-        if (!message || typeof message !== 'object') return false;
-        message.mes = hintText;
-        if (!message.extra || typeof message.extra !== 'object') message.extra = {};
-        delete message.extra.tool_invocations;
-        delete message.extra.reasoning;
-        message.extra.isSmallSys = true;
-        message.extra[HINT_FLAG] = true;
         return true;
     },
 

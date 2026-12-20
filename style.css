@@ -4779,3 +4779,14 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
 #misc_beautify_settings .stmd-tool-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.86em; opacity: 0.85; }
 #misc_beautify_settings .stmd-tool-toggle input[type="checkbox"] { margin: 0; }
 #misc_beautify_settings .stmd-tool-section > .sub-setting-description { margin-bottom: 5px; }
+
+/* 工具提示并进最终回复：显示在正文顶部的一行小字，不单独占楼 */
+#chat .mes .mes_text .stmd-tool-inline-hint {
+    margin: 0 0 8px;
+    padding: 0 0 8px;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    font-size: 0.82em;
+    line-height: 1.4;
+    opacity: 0.68;
+    text-align: center;
+}

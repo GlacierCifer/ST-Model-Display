@@ -19,6 +19,7 @@ import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
 import { isCooldownSatisfied } from './shared/tool-cadence.js';
 import { ChatRecordsModule } from './ChatRecords.js';
+import { installToolHintHook, attachInlineToolHint } from './shared/tool-hint.js';
 
 const SETTINGS_KEY = 'stmd_phone_contacts';
 const TOOL_NAME = 'read_player_device_contents';
@@ -69,6 +70,7 @@ export const PhoneContactsModule = {
 
     init() {
         window.__stmdPhoneContacts = this;   // 调试/自测出口
+        installToolHintHook();
         const settings = this.getSettings();
         this.applyState();
         debug(`[翻设备] 初始化：${settings.enabled ? '开' : '关'}`);
@@ -99,6 +101,7 @@ export const PhoneContactsModule = {
 
     mount() {
         if (this._mounted) return;
+        installToolHintHook();
         const ctx = globalThis.SillyTavern?.getContext?.();
         if (!ctx?.registerFunctionTool) {
             debug('[翻设备] 当前酒馆没有 registerFunctionTool，跳过');
@@ -318,8 +321,8 @@ export const PhoneContactsModule = {
     },
 
     /**
-     * 最终清理：删掉只含思维链的中间助手占位；把 tool_invocations 系统记录
-     * 改写成一条 smallSys 小提示（保存进聊天记录）。最终回复保持不动。
+     * 最终清理：删掉只含思维链的中间助手占位和 Tool calls 记录；
+     * 提示挂到最终回复的 extra 上（显示在正文顶部），不再多占一个楼层。
      */
     async collapsePendingRound() {
         const state = this._pendingCollapse;
@@ -329,50 +332,27 @@ export const PhoneContactsModule = {
         const ctx = globalThis.SillyTavern?.getContext?.();
         const chat = ctx?.chat;
         if (!ctx || !Array.isArray(chat) || String(ctx.chatId || '') !== state.chatId) return false;
+        const finalMessage = chat[chat.length - 1];
+        if (!finalMessage || finalMessage === state.prevMessage || finalMessage === state.toolMessage
+            || finalMessage.is_user || finalMessage.is_system) return false;
+        attachInlineToolHint(finalMessage, state.hintText || this.buildCheckingHintText(ctx?.name2), 'stmdPhoneHint');
         const deleteMessage = script.deleteMessage;
-        const prevIndex = chat.indexOf(state.prevMessage);
-        // 中间助手占位（正文为空、只有思维链）删掉；最后的最终回复绝不能删。
-        if (prevIndex >= 0 && prevIndex < chat.length - 1 && typeof deleteMessage === 'function') {
-            try {
-                await deleteMessage(prevIndex, undefined, false, false);
-            } catch (error) {
-                debug('[翻设备] 删除工具中间楼层失败', error);
+        for (const message of [state.prevMessage, state.toolMessage]) {
+            const index = chat.indexOf(message);
+            if (index < 0 || index >= chat.length - 1) continue;
+            if (typeof deleteMessage === 'function') {
+                try {
+                    await deleteMessage(index, undefined, false, false);
+                } catch (error) {
+                    debug('[翻设备] 删除工具中间楼层失败', error);
+                }
             }
         }
-        // 工具记录不要留在上下文里当工具结果，但这条「正在翻看」的小提示要留下来。
-        const hintIndex = chat.indexOf(state.toolMessage);
-        const hintText = state.hintText || this.buildCheckingHintText(ctx?.name2);
-        if (hintIndex >= 0 && this.markMessageAsPhoneHint(state.toolMessage, hintText)) {
-            const theElement = /** @type {HTMLElement | null} */ (document.querySelector(`#chat .mes[mesid="${hintIndex}"]`));
-            if (theElement) {
-                theElement.style.display = '';
-                theElement.classList.add('smallSysMes');
-                theElement.classList.remove('toolCall');
-            }
-            if (typeof script.updateMessageBlock === 'function') {
-                try {
-                    script.updateMessageBlock(hintIndex, state.toolMessage);
-                } catch (error) {
-                    debug('[翻设备] 重画提示消息失败', error);
-                }
-            } else if (theElement) {
-                const textElement = theElement.querySelector('.mes_text');
-                if (textElement) textElement.textContent = hintText;
-            }
+        const finalIndex = chat.indexOf(finalMessage);
+        if (finalIndex >= 0 && typeof script.updateMessageBlock === 'function') {
+            try { script.updateMessageBlock(finalIndex, finalMessage); } catch (error) { debug('[翻设备] 重画最终回复失败', error); }
         }
         try { script.saveChatDebounced?.(); } catch { /* ignore */ }
-        return true;
-    },
-
-    /** 把 tool_invocations 系统记录改写成持久的小提示（以后不再作为工具结果进模型）。 */
-    markMessageAsPhoneHint(message, hintText) {
-        if (!message || typeof message !== 'object') return false;
-        message.mes = hintText;
-        if (!message.extra || typeof message.extra !== 'object') message.extra = {};
-        delete message.extra.tool_invocations;
-        delete message.extra.reasoning;
-        message.extra.isSmallSys = true;
-        message.extra.stmdPhoneHint = true;
         return true;
     },
 

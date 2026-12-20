@@ -27,6 +27,7 @@ import { isLocalOrPrivateHost } from '../modules/shared/net.js';
 import { PhoneContactsModule } from '../modules/PhoneContacts.js';
 import { ChatRecordsModule } from '../modules/ChatRecords.js';
 import { isCooldownSatisfied } from '../modules/shared/tool-cadence.js';
+import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
 
 let passed = 0;
 const queue = [];
@@ -2605,19 +2606,13 @@ test('翻设备：恢复被暂时藏起来的中间楼层，并移除提示元�
     assert.equal(PhoneContactsModule._pendingCollapse, null);
 });
 
-test('翻设备：工具记录改写成常驻小提示后，不再带 tool_invocations / reasoning', () => {
-    const message = {
-        is_system: true,
-        mes: '<details>Tool calls</details>',
-        extra: { isSmallSys: true, tool_invocations: [{ name: 'read_player_device_contents' }], reasoning: 'x' },
-    };
+test('翻设备：常驻提示贴在最终回复的 extra 上，正文不变、不另占一楼', () => {
+    const message = { mes: '最终回复', extra: { reasoning: 'x' } };
     const hintText = PhoneContactsModule.buildCheckingHintText('竺言蹊');
     assert.equal(hintText, '竺言蹊正在翻看你的设备……');
-    assert.equal(PhoneContactsModule.markMessageAsPhoneHint(message, hintText), true);
-    assert.equal(message.mes, hintText);
-    assert.equal('tool_invocations' in message.extra, false, '提示消息不能再被当作工具结果');
-    assert.equal('reasoning' in message.extra, false);
-    assert.equal(message.extra.isSmallSys, true);
+    assert.equal(attachInlineToolHint(message, hintText, 'stmdPhoneHint'), true);
+    assert.equal(message.mes, '最终回复', '不能改最终回复的正文');
+    assert.equal(message.extra.stmdToolHint, hintText);
     assert.equal(message.extra.stmdPhoneHint, true);
 });
 
@@ -2678,19 +2673,13 @@ test('翻聊天记录：别的工具 / 有正文的中间楼层 → 不折叠', 
     assert.equal(ChatRecordsModule.findChatRecordToolRound(chat), null);
 });
 
-test('翻聊天记录：提示消息改写后保留常驻标记并去掉工具记录', () => {
-    const message = {
-        is_system: true,
-        mes: '<details>Tool calls</details>',
-        extra: { isSmallSys: true, tool_invocations: [{ name: 'read_user_chat_history' }], reasoning: 'x' },
-    };
+test('翻聊天记录：常驻提示贴在最终回复的 extra 上，正文不变、不另占一楼', () => {
+    const message = { mes: '最终回复', extra: {} };
     const hintText = '竺言蹊正在翻看你和阿明的聊天记录……';
-    assert.equal(ChatRecordsModule.markMessageAsChatRecordHint(message, hintText), true);
-    assert.equal(message.mes, hintText);
-    assert.equal('tool_invocations' in message.extra, false);
-    assert.equal('reasoning' in message.extra, false);
+    assert.equal(attachInlineToolHint(message, hintText, 'stmdChatRecordHint'), true);
+    assert.equal(message.mes, '最终回复');
+    assert.equal(message.extra.stmdToolHint, hintText);
     assert.equal(message.extra.stmdChatRecordHint, true);
-    assert.equal(message.extra.isSmallSys, true);
 });
 
 test('翻聊天记录：取最近聊天的最新 count 条，剔除系统消息并受单次上限约束', async () => {
