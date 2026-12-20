@@ -2555,6 +2555,54 @@ test('翻设备：没调用过 / 没有本工具声明时不动 tool_choice', ()
     }
 });
 
+test('翻设备：工具调用轮可折叠 —— 空正文的中间助手 + 只含本工具的系统记录', () => {
+    const chat = [
+        { is_user: true, mes: '看看你手机' },
+        { mes: '', extra: { reasoning: '查看设备思维链' } },
+        {
+            is_system: true,
+            mes: '<details>Tool calls</details>',
+            extra: { tool_invocations: [{ name: 'read_player_device_contents', result: '{}' }] },
+        },
+    ];
+    const round = PhoneContactsModule.findPhoneToolRound(chat);
+    assert.ok(round, '这一轮应该可折叠');
+    assert.equal(round.prevIdx, 1);
+    assert.equal(round.toolIdx, 2);
+    assert.equal(round.prevMessage, chat[1]);
+    assert.equal(round.toolMessage, chat[2]);
+});
+
+test('翻设备：工具调用前已有正文 / 混了别的工具 / 尾部不是工具记录 → 不折叠', () => {
+    const chat = [
+        { is_user: true, mes: '看看你手机' },
+        { mes: '我先看看……', extra: { reasoning: '查看设备思维链' } },
+        { is_system: true, mes: '<details>Tool calls</details>', extra: { tool_invocations: [{ name: 'read_player_device_contents' }] } },
+    ];
+    assert.equal(PhoneContactsModule.findPhoneToolRound(chat), null, '有正文的中间楼层不能删');
+
+    chat[1].mes = '';
+    chat[2].extra.tool_invocations.push({ name: 'some_other_tool' });
+    assert.equal(PhoneContactsModule.findPhoneToolRound(chat), null, '混了别的工具就不能整条删');
+
+    chat[2].extra.tool_invocations.pop();
+    chat.push({ mes: '最终回复', extra: {} });
+    assert.equal(PhoneContactsModule.findPhoneToolRound(chat), null, '最终回复已经在尾部时不是待处理状态');
+});
+
+test('翻设备：恢复被暂时藏起来的中间楼层，并移除提示元素', () => {
+    let removed = false;
+    const hidden = { style: { display: 'none' } };
+    PhoneContactsModule._pendingCollapse = {
+        chatId: 'c', prevMessage: {}, toolMessage: {}, hint: { remove() { removed = true; } },
+        hiddenElements: [hidden],
+    };
+    PhoneContactsModule.restorePendingRound();
+    assert.equal(hidden.style.display, '');
+    assert.equal(removed, true);
+    assert.equal(PhoneContactsModule._pendingCollapse, null);
+});
+
 for (const item of queue) {
     try {
         await item.fn();
