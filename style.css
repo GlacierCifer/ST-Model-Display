@@ -1624,11 +1624,11 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
 
 /* 更新提示不再单独一条功能行：版本号在「这台机器装了…后端扩展」右上角；
    只有前端或后端任一新版本时，标题下方才出现这条「检测到新版本」+ 小更新按钮。 */
-.stmd-beta-version {
-    font-size: 0.68em;
+.stmd-beta-chip.stmd-beta-version {
+    font-size: 0.70em;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.01em;
-    padding: 1px 6px;
+    letter-spacing: 0;
+    padding: 1px 5px;
 }
 .stmd-beta-update-available {
     grid-column: 1 / -1;

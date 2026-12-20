@@ -358,21 +358,27 @@ ${rows}
                 </div>
             </div>`;
         const close = () => {
-            document.removeEventListener('keydown', onKey);
+            document.removeEventListener('keydown', onKey, true);
             modal.remove();
         };
         const onKey = (event) => {
             if (event.key !== 'Escape') return;
             event.preventDefault();
+            event.stopPropagation();
             close();
         };
         modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+        // 弹框挂在 body：阻止这层内的 mousedown 冒泡到酒馆的「点外面就收起抽屉」监听，
+        // 否则点「取消」或弹框内任意位置会把后面的设置抽屉一起关掉。
+        modal.addEventListener('mousedown', (event) => event.stopPropagation());
+        modal.addEventListener('touchstart', (event) => event.stopPropagation());
         modal.querySelector('[data-stmd-update-cancel]')?.addEventListener('click', close);
         modal.querySelector('[data-stmd-update-confirm]')?.addEventListener('click', () => {
             close();
             void this.runBackendUpdate(feature, action);
         });
-        document.addEventListener('keydown', onKey);
+        // 捕获阶段先拦住 Esc：否则酒馆的全局键监听会顺手把设置抽屉也收起。
+        document.addEventListener('keydown', onKey, true);
         document.body.appendChild(modal);
         modal.querySelector('[data-stmd-update-confirm]')?.focus();
     },
