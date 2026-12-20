@@ -3,7 +3,7 @@
 // 因为这几处最容易在改动时悄悄坏掉，而且坏了很难在真机上发现。
 import assert from 'node:assert/strict';
 import {
-    isFrontendText, countFences, splitMessage, textSegSig, hashOf,
+    isFrontendText, countFences, splitMessage, textSegSig, hashOf, depthMinMessageId,
 } from '../modules/shared/stream.js';
 import {
     buildRegex, blockFor, applyRules, markdownSafeToken, escapeRegExp,
@@ -77,6 +77,21 @@ test('宽松前端卡判定：照酒馆助手范围（html> / <head> / <body）'
     // 严格模式（默认）不变。
     assert.equal(isFrontendText('<div>snippet</div><head>', true), true);
     assert.equal(isFrontendText('<div>snippet</div><head>'), false);
+});
+
+test('渲染深度：只数非系统消息，系统消息不占名额', () => {
+    const chat = [
+        { is_system: false }, { is_system: false }, { is_system: true },
+        { is_system: false }, { is_system: true }, { is_system: false },
+    ];
+    assert.equal(depthMinMessageId(chat, 0), -1);
+    assert.equal(depthMinMessageId(chat, 1), 5);
+    assert.equal(depthMinMessageId(chat, 2), 3);
+    assert.equal(depthMinMessageId(chat, 3), 1);
+    assert.equal(depthMinMessageId(chat, 4), 0);
+    assert.equal(depthMinMessageId(chat, 99), 0);
+    assert.equal(depthMinMessageId(null, 5), 0);
+    assert.equal(depthMinMessageId([{ is_system: true }, { is_system: true }], 3), 0);
 });
 
 test('宽松切段：<head> 片段能当卡（酒馆助手同样认）', () => {

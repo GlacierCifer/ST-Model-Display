@@ -1,5 +1,5 @@
 import { escapeHtml, debug } from './util.js';
-import { isFrontendText, hashOf, countFences, splitMessage, textSegSig } from './shared/stream.js';
+import { isFrontendText, hashOf, countFences, splitMessage, textSegSig, depthMinMessageId } from './shared/stream.js';
 
 /**
  * 苹果平台专研渲染器（自研，替代/并行于「酒馆助手」渲染器）
@@ -314,11 +314,11 @@ function isTouchFirst() {
     }
 }
 
-function shouldRender(pre, settings, chatLength) {
+function shouldRender(pre, settings, depthMin) {
     if (!settings.depth) return true;
     const id = mesIdOf(pre);
     if (!Number.isFinite(id)) return true;
-    return id >= chatLength - settings.depth;
+    return id >= depthMin;
 }
 
 function ensureWrapper(pre) {
@@ -450,10 +450,10 @@ function doMount(record, settings) {
     }
 }
 
-function renderPre(pre, settings, chatLength) {
+function renderPre(pre, settings, chatLength, depthMin) {
     if (!isFrontendPre(pre, settings.wideDetect === true)) return;
     if (pre.closest('.TH-render')) return;       // 酒馆助手已接管，跳过
-    if (!shouldRender(pre, settings, chatLength)) return;
+    if (!shouldRender(pre, settings, depthMin)) return;
     // 流式生成时最后一条交给 streamScan 处理（渲染到 .mes_text 的兄弟节点里）
     if (rt.isGenerating && mesIdOf(pre) === chatLength - 1) return;
     // 这条消息已经有流式宿主在管卡，就别再就地渲染一份
@@ -512,12 +512,12 @@ function chatLengthOf(chatEl) {
     return chatEl ? chatEl.querySelectorAll('.mes').length : 0;
 }
 
-function scanRoot(root, settings, chatLength) {
+function scanRoot(root, settings, chatLength, depthMin) {
     if (!root) return;
     // 楼数由调用方算好传进来：一次批量扫描里不再每条消息都问一遍 getContext
     const total = Number.isFinite(chatLength) ? chatLength : chatLengthOf(root);
     root.querySelectorAll('.mes_text pre').forEach(pre => {
-        try { renderPre(pre, settings, total); } catch (e) { console.warn('[苹果专研渲染] 单张卡失败:', e); }
+        try { renderPre(pre, settings, total, depthMin); } catch (e) { console.warn('[苹果专研渲染] 单张卡失败:', e); }
     });
 }
 
@@ -539,13 +539,22 @@ function requestScan({ all = false, messageId = null } = {}) {
         // 一次批量扫描：chat 元素与楼数各取一次，分给下面所有消息
         const chatEl = document.getElementById('chat');
         const chatLength = chatLengthOf(chatEl);
+        let chatArr = null;
+        try {
+            const ctx = window.SillyTavern?.getContext?.();
+            if (Array.isArray(ctx?.chat)) chatArr = ctx.chat;
+        } catch { /* ignore */ }
+        // 深度按非系统消息计数：Tool calls / 隐藏生图等系统消息不占最近 N 楼的名额。
+        const depthMin = chatArr
+            ? depthMinMessageId(chatArr, settings.depth)
+            : chatLength - settings.depth;
         if (doAll) {
-            scanRoot(chatEl, settings, chatLength);
+            scanRoot(chatEl, settings, chatLength, depthMin);
         } else {
             ids.forEach(id => {
                 // 不写死 #chat > .mes：主题/扩展可能在消息外再套一层容器
                 const mes = chatEl?.querySelector(`.mes[mesid="${id}"]`) || document.querySelector(`#chat .mes[mesid="${id}"]`);
-                if (mes) scanRoot(mes, settings, chatLength);
+                if (mes) scanRoot(mes, settings, chatLength, depthMin);
             });
         }
     });
@@ -1530,9 +1539,8 @@ export const RendererModule = {
                     <input type="checkbox" id="stmd_render_wide" ${s.wideDetect ? 'checked' : ''}>
                     <span>宽松识别（按酒馆助手范围）</span>
                 </label>
-                <div class="stmd-hint">默认只认含 &lt;body&gt; 或完整 &lt;html&gt;…&lt;/html&gt; 的代码块。
-                    打开后采用酒馆助手同样的识别范围：代码块含 <code>html&gt;</code>、<code>&lt;head&gt;</code>、<code>&lt;body</code>
-                    就当前端卡（不再按 &lt;div&gt;/&lt;details&gt; 开头、&lt;script&gt;、纯网址或 language-html 乱扩）。</div>
+                <div class="stmd-hint">默认只认 &lt;body&gt; 或完整 &lt;html&gt;…&lt;/html&gt;；打开后额外认含
+                    <code>html&gt;</code>、<code>&lt;head&gt;</code>、<code>&lt;body</code> 的代码块（同酒馆助手）。</div>
 
                 <div class="stmd-render-actions">
                     <button type="button" class="menu_button" id="stmd_render_rescan">重新扫描</button>

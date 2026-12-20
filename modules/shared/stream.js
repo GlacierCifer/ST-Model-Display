@@ -18,6 +18,25 @@ export function isFrontendText(text, wide = false) {
     return value.includes('html>') || value.includes('<head>') || value.includes('<body');
 }
 
+/**
+ * 渲染深度的起点（最小 mesid）：从聊天末尾往前数 depth 条「非系统消息」。
+ * 与酒馆助手的 depth_ignore_hidden 同一口径：Tool calls 记录等 is_system 消息不占深度名额。
+ * depth <= 0 返回 -1（不限制）；非系统消息不足 depth 条返回 0（全部渲染）。
+ */
+export function depthMinMessageId(chat, depth) {
+    const limit = Math.max(0, Number(depth) || 0);
+    if (!limit) return -1;
+    if (!Array.isArray(chat)) return 0;
+    let seen = 0;
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const message = chat[i];
+        if (!message || message.is_system) continue;
+        seen++;
+        if (seen >= limit) return i;
+    }
+    return 0;
+}
+
 /** 内容哈希：整段 djb2（一张卡通常 2–10KB，成本可忽略）；只取首尾会漏掉中间的改动 */
 export function hashOf(text) {
     const t = String(text || '');
