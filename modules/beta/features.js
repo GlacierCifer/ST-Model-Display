@@ -210,9 +210,9 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'memory',
         title: '人设头像优化',
-        benefit: '首屏省约 9 MB（16 张 512px 原图不下载）；打开人设列表后单张约 7 KB（256px WebP）',
+        benefit: '首屏省约 9 MB（16 张 512px 原图不下载）；打开人设列表后单张约 10–80 KB（768 长边 WebP q86，和角色卡展示图同档）',
         note: '人设列表里的头像是 512×768 的原图 PNG（实测 16 张共 9 MB），而这个列表在设置面板里、首屏根本看不到。'
-            + '开启后：列表头像懒加载 + 换成 256px WebP（单张约 7 KB）。原图、导出、聊天里的大头像都不受影响。'
+            + '开启后：列表头像懒加载 + 换成 768 长边 WebP q86（保留透明，和角色卡头像展示图同档）。原图、导出、聊天里的大头像都不受影响。'
             + '手机默认开、电脑默认关（电脑上带宽不紧张，原图更清楚）。',
         probePath: '/api/plugins/tavern-tools/status',
         interpret: (body) => {
@@ -224,13 +224,13 @@ export const BETA_FEATURES = [
             const info = body.capabilities?.personaAvatar;
             const count = Number(info?.count || 0);
             const mb = Number(info?.mb || 0);
-            const estMB = count ? Math.max(0.1, (count * 7) / 1024) : 0;
+            const estMB = count ? Math.max(0.1, (count * 32) / 1024) : 0;
             const stats = count > 0
-                ? `${count} 张 · 原图 ${mb.toFixed(1)} MB → 缩图后约 ${estMB.toFixed(1)} MB`
+                ? `${count} 张 · 原图 ${mb.toFixed(1)} MB → 缩图后约 ${estMB.toFixed(1)} MB（长边 768 WebP q86）`
                 : (info?.available ? '还没上传人设头像' : '');
             return {
                 state: 'ready',
-                detail: stats || '按 256px WebP 缩图 + 懒加载',
+                detail: stats || '按长边 768 WebP q86 缩图 + 懒加载',
                 effect: stats ? `效果：${stats}；首屏不加载看不到的头像` : '',
             };
         },

@@ -8,18 +8,18 @@
  * 这里做两件事（都不改酒馆源码）：
  *   1. **懒加载**：给列表里的头像加 `loading=lazy`。容器不可见时浏览器不会加载，
  *      等用户真的打开人设列表才下 —— 首屏直接省掉这 9 MB。
- *   2. **缩图**：把列表头像的 src 换成插件的 `/avatar-thumb?w=256`（WebP，单张约 25 KB）。
+ *   2. **缩图**：把列表头像的 src 换成插件的 `/avatar-thumb?w=768`（长边 768 · WebP q86，
+ *      和角色卡头像的展示图同档；保留透明，单张约 10–80 KB）。
  *      默认**手机开、电脑关**（电脑上带宽不紧张，原图更清楚）；面板里可以手动开。
  *
  * 原图路径、导出流程、聊天里的大头像都不动：只换「列表里的小图」，失败了自动退回原图。
  */
 const ENABLED_KEY = 'stmd.avatar.enabled';
 const THUMB_BASE = '/api/plugins/tavern-tools/avatar-thumb';
-const WIDTH = 256;
+const WIDTH = 768;
 const AVATAR_SRC_RE = /User(?:%20| )Avatars\//;
 // 1.19.1 起人设列表用的是酒馆自己的缩略图接口（/thumbnail?type=persona&file=…），
-// 已经不是 /User Avatars/ 原图了。这种 URL 只加懒加载、**不**换成我们的缩图
-// （酒馆的缩略图更小，换成 256px 反而更大）。
+// 默认只有 96×144，高分屏上很糊。我们把 file 取出来换成我们 768 长边的缩图。
 const PERSONA_THUMB_RE = /\/thumbnail\?type=persona\b/;
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
@@ -56,6 +56,17 @@ function fileNameOf(src) {
     }
 }
 
+/** 从酒馆的人设缩略图 URL（/thumbnail?type=persona&file=xxx.png）里取出原图文件名。 */
+function personaFileOf(src) {
+    try {
+        const url = new URL(src, location.href);
+        if (url.searchParams.get('type') !== 'persona') return '';
+        return url.searchParams.get('file') || '';
+    } catch {
+        return '';
+    }
+}
+
 function applyToImage(img) {
     if (!(img instanceof HTMLImageElement)) return;
     const src = img.getAttribute('src') || '';
@@ -67,14 +78,12 @@ function applyToImage(img) {
     // 懒加载：容器不可见时浏览器干脆不加载
     if (!img.getAttribute('loading')) img.setAttribute('loading', 'lazy');
     img.setAttribute('decoding', 'async');
-    // 酒馆自己的缩略图已经很小：只加懒加载，不换地址
-    if (!isAvatar) return;
     if (img.dataset.stmdThumb === '1') return; // 已经是缩图地址，别二次改写
 
     if (!AvatarOptimize.enabled()) return;
     // 没确认过后端就别把 src 换到 /avatar-thumb：没装后端时那是一个 404 图片请求
     if (!Backend.available('0.8.11')) return;
-    const name = fileNameOf(img.getAttribute('src') || '');
+    const name = isAvatar ? fileNameOf(img.getAttribute('src') || '') : personaFileOf(img.getAttribute('src') || '');
     if (!name || !/\.png$/i.test(name)) return;
 
     const original = img.getAttribute('src');
