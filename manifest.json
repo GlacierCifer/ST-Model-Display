@@ -1,16 +1,16 @@
 {
     "display_name": "小美化集",
-    "version": "1.19.6",
+    "version": "1.19.7",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.6",
-    "css": "style.css?v=1.19.6",
+    "js": "bundle.js?v=1.19.7",
+    "css": "style.css?v=1.19.7",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.6：「正在翻看……」提示显示在最终回复上方、两楼中间，居中一行小字；不占系统楼层，也不进回复正文。"
+        "message": "版本 1.19.7：翻设备的工具提示加了「按剧情第一反应快速判断，不要反复分析」一句；其他不变。"
     }
 }
