@@ -1485,7 +1485,8 @@ ${rows}
         const panel = document.getElementById(`stmd_beta_${feature.id}_panel`);
         const reload = panel?.querySelector(`#stmd_beta_${feature.id}_reload`);
         const started = Date.now();
-        this.renderLine(feature, '酒馆正在重启…等它回来（页面会断开几秒）');
+        const elapsed = () => Math.max(1, Math.round((Date.now() - started) / 1000));
+        this.renderLine(feature, '更新进度 2/4：等待酒馆更新并重启回来…');
 
         const alive = async () => {
             // 用不需要联网的本地健康检查判断“新进程回来了”。
@@ -1503,15 +1504,24 @@ ${rows}
         await new Promise((resolve) => setTimeout(resolve, RESTART_GRACE_MS));
         for (let i = 0; i < RESTART_MAX_POLLS; i += 1) {
             if (await alive()) {
-                const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
-                this.renderLine(feature, `重启完成（约 ${seconds} 秒）：点「刷新页面」加载新版本`);
+                this.renderLine(feature, `更新进度 3/4：重启完成（约 ${elapsed()} 秒），正在刷新状态…`);
                 if (reload) reload.style.display = '';
                 await this.probe(feature);
                 return true;
             }
+            let detail = `更新进度 2/4：等待酒馆更新并重启回来…已等 ${elapsed()} 秒`;
+            if (feature.id === 'tavernUpdate') {
+                // 酒馆本体升级是 install.sh 在后台跑：读它写的进度文件，显示抓取 / 检出 / 装依赖 / 物化 / 重启到哪了。
+                const stepResult = await this.fetchJson('/api/plugins/tavern-tools/update/tavern/progress', {
+                    method: 'GET', timeoutMs: 1500,
+                });
+                const step = stepResult.status === 200 ? stepResult.body : null;
+                if (step?.label) detail = `升级第 ${step.index}/${step.total} 步：${step.label}…已等 ${elapsed()} 秒`;
+            }
+            this.renderLine(feature, detail);
             await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
         }
-        this.renderLine(feature, '等了约 60 秒仍连不上：请手动刷新页面；还是不行就检查酒馆进程是否在运行');
+        this.renderLine(feature, '更新进度 2/4 超时：等了约 60 秒仍连不上…请手动刷新页面；还是不行就检查酒馆进程是否在运行');
         if (reload) reload.style.display = '';
         return false;
     },
@@ -1526,11 +1536,27 @@ ${rows}
             hadMaterializedPatches = pre.status === 200 && Boolean(pre.body?.ok)
                 && Number(pre.body?.summary?.patched || 0) > 0;
         }
-        this.renderLine(feature, `${action.label}…`);
-        let result = await this.fetchJson(action.path, {
-            method: action.method,
-            body: action.method === 'GET' ? undefined : JSON.stringify(action.body || {}),
-        });
+        const updateAction = action.method === 'POST'
+            && /\/api\/plugins\/tavern-tools\/update(?:\/tavern)?$/.test(String(action.path || ''));
+        this.renderLine(feature, updateAction
+            ? '更新进度 1/4：自动撤离（还原源码、停辅助服务）…'
+            : `${action.label}…`);
+        let ticker = null;
+        if (updateAction) {
+            const requestStarted = Date.now();
+            ticker = setInterval(() => {
+                this.renderLine(feature, `更新进度 1/4：自动撤离并更新代码…已等 ${Math.max(1, Math.round((Date.now() - requestStarted) / 1000))} 秒`);
+            }, 1000);
+        }
+        let result;
+        try {
+            result = await this.fetchJson(action.path, {
+                method: action.method,
+                body: action.method === 'GET' ? undefined : JSON.stringify(action.body || {}),
+            });
+        } finally {
+            if (ticker) clearInterval(ticker);
+        }
         // 安装/物化遇到其他插件或手工改过的文件：后端预检零写入并把清单带回来。
         // 逐文件询问：1 是→备份替换；2 否→停止本次补丁应用；3→这个文件原样保留继续其它。
         if (result.status !== 200 && Array.isArray(result.body?.conflicts) && result.body.conflicts.length) {
@@ -1578,17 +1604,22 @@ ${rows}
             const restarted = await this.waitForRestart(feature);
             if (restarted && result.body?.withdraw?.withdrawn) {
                 // 更新前自动还原源码时把辅助服务停了（撤离）；新进程回来了就让它们恢复。
+                this.renderLine(feature, '更新进度 3/4：恢复辅助服务…');
                 await this.fetchJson('/api/plugins/tavern-tools/patches/unpark', { method: 'POST', body: '{}' });
             }
+            let reconciled = false;
             if (restarted && action.reconcilePatchesAfterRestart && hadMaterializedPatches) {
+                reconciled = true;
                 await this.reconcilePatchesAfterUpdate(feature, frontNote);
-            } else if (restarted && frontNote) {
-                this.renderLine(feature, frontNote);
             }
             if (restarted) {
                 // 更新前源码被自动还原 / 更新后可能重新物化：补丁总开关的显示要跟着刷新。
+                if (!reconciled) this.renderLine(feature, '更新进度 4/4：刷新补丁总开关状态…');
                 const patchMode = BETA_FEATURES.find((item) => item.id === 'patchMode');
                 if (patchMode) await this.probe(patchMode);
+            }
+            if (restarted && !reconciled) {
+                this.renderLine(feature, `更新进度 4/4：更新完成，点「刷新页面」加载新版本。${frontNote ? ` ${frontNote}` : ''}`);
             }
             return restarted;
         }
