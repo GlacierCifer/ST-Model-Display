@@ -108,9 +108,11 @@ export const BetaModule = {
     // ── 渲染 ──────────────────────────────────────────────
 
     renderSettingsHtml() {
-        // 「后端更新」固定在顶部：它是唯一需要经常点的；其余按声明顺序分进三个页签。
+        // 「后端更新」并进上面「这台机器装了后端扩展」那一块（随后端模式一起显示）；
+        // 其余固定行与页签内容按声明顺序生成。
+        const selfUpdateFeature = BETA_FEATURES.find((feature) => feature.id === 'selfUpdate');
         const pinnedRows = BETA_FEATURES
-            .filter((feature) => feature.page === 'pinned')
+            .filter((feature) => feature.page === 'pinned' && feature.id !== 'selfUpdate')
             .map((feature) => featureRowHtml(feature))
             .join('');
 
@@ -148,6 +150,9 @@ export const BetaModule = {
                                     <span class="stmd-beta-chip" id="stmd_backend_mode_state" data-tone="off">纯前端</span>
                                 </div>
                                 <div class="stmd-beta-note" id="stmd_backend_mode_note">不勾选 = 纯前端模式：不探测、不发任何请求，后端优化全部关闭，酒馆就像没装过后端。勾选后会先探测一次，再启用你开着的后端功能。</div>
+                                <div class="stmd-beta-backend-update" id="stmd_backend_update_block">
+${selfUpdateFeature ? featureRowHtml(selfUpdateFeature) : ''}
+                                </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">运行环境：检测中…</div>
                             <div class="stmd-beta-warn" style="margin: 4px 0 8px;">
@@ -236,6 +241,8 @@ ${rows}
         const note = document.getElementById('stmd_backend_mode_note');
         if (!toggle) return;
         const installed = Backend.mode() === 'installed';
+        const updateBlock = document.getElementById('stmd_backend_update_block');
+        if (updateBlock) updateBlock.style.display = installed ? '' : 'none';
         toggle.checked = installed;
         if (chip) {
             chip.textContent = installed ? '已安装' : '纯前端';

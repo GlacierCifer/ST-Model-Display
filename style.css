@@ -1622,6 +1622,19 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     grid-column: 1 / -1;
 }
 
+/* 「更新后端与前端」不再单独占一条固定行：并进「这台机器装了…后端扩展」里面，
+   作为那一块下面的子区；只有勾了后端模式才显示（renderBackendMode 控制）。
+   内部仍沿用原来的 .stmd-beta-row / .stmd-beta-panel，状态和按钮不用改。 */
+.stmd-beta-backend-update {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+    padding-top: 2px;
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.stmd-beta-backend-update > .stmd-beta-row {
+    padding-bottom: 0;
+}
+
 .stmd-beta-chip {
     flex: 0 0 auto;
     /* 徽章永远靠右：问号紧跟在标题后面 */
