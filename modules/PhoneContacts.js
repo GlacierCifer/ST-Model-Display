@@ -19,7 +19,7 @@ const SETTINGS_KEY = 'stmd_phone_contacts';
 const TOOL_NAME = 'read_player_device_contents';
 const PROMPT_KEY = 'stmd_phone_contacts';
 
-const HINT = '【随身设备】你可以查看玩家随身设备里的内容：当剧情里你想看玩家的手机、终端、通讯器或类似的随身设备里有什么时，调用工具 read_player_device_contents。它返回设备里各条目的名字——可能是联系人、应用、助手、模拟器、工具或资料。把返回的名字当作你在设备里看到的内容，用角色口吻自然地继续剧情；按当前世界观称呼这些东西，不要一律说成联系人，也不要提到工具、系统提示或“角色卡”。没有这种意图时不要调用。';
+const HINT = '【随身设备】你可以查看玩家随身设备里的内容：当剧情里你想看玩家的手机、终端、通讯器或类似的随身设备里有什么时，调用工具 read_player_device_contents。它返回设备里各条目的名字——可能是联系人、应用、助手、模拟器、工具或资料。把返回的名字当作你在设备里看到的内容，用角色口吻自然地继续剧情；按当前世界观称呼这些东西，不要一律说成联系人，也不要提到工具、系统提示或“角色卡”。每次回复只调用一次这个工具；拿到结果后直接继续写正文，不要重复调用；没有这种意图时不要调用。';
 
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
@@ -77,7 +77,7 @@ export const PhoneContactsModule = {
         ctx.registerFunctionTool({
             name: TOOL_NAME,
             displayName: '查看玩家随身设备',
-            description: '查看玩家随身设备里有什么。返回设备中条目的名字列表，可能是联系人、应用、助手、模拟器、工具、资料等。当角色想看玩家的手机、终端、通讯器或随身设备里有什么时调用。只返回名字，不含具体设定、头像或聊天内容；玩家设为不给看的条目不会出现；没有这种意图时不要调用。',
+            description: '查看玩家随身设备里有什么。返回设备中条目的名字列表，可能是联系人、应用、助手、模拟器、工具、资料等。当角色想看玩家的手机、终端、通讯器或随身设备里有什么时调用。只返回名字，不含具体设定、头像或聊天内容；玩家设为不给看的条目不会出现；每次回复调用一次就够，拿到结果后直接继续写，不要重复调用；没有这种意图时不要调用。',
             parameters: {
                 $schema: 'http://json-schema.org/draft-04/schema#',
                 type: 'object',
@@ -94,6 +94,7 @@ export const PhoneContactsModule = {
                 return JSON.stringify({ count: items.length, items });
             },
             formatMessage: () => '正在翻看玩家的随身设备…',
+            shouldRegister: () => !this.hasCalledInCurrentTurn(),
         });
 
         this.applyHint();
@@ -101,6 +102,29 @@ export const PhoneContactsModule = {
             this._chatHandler = () => this.applyHint();
             script.eventSource?.on?.(script.event_types.CHAT_CHANGED, this._chatHandler);
         }
+    },
+
+    /**
+     * 当前这一轮用户发言之后，是否已经调用过这个工具。
+     * 用于在工具结果回传后的续写请求里不再提供它，避免模型反复调用（例如在
+     * 1.19.1 的 5 轮回环里连调两次、把同一份名单塞两遍）。
+     */
+    hasCalledInCurrentTurn() {
+        try {
+            const chat = globalThis.SillyTavern?.getContext?.()?.chat;
+            if (!Array.isArray(chat)) return false;
+            for (let i = chat.length - 1; i >= 0; i--) {
+                const message = chat[i];
+                if (message?.is_user) break;
+                const invocations = message?.extra?.tool_invocations;
+                if (Array.isArray(invocations) && invocations.some(invocation => invocation?.name === TOOL_NAME)) {
+                    return true;
+                }
+            }
+        } catch (error) {
+            debug('[翻设备] 检查当前轮工具调用失败', error);
+        }
+        return false;
     },
 
     unmount() {
@@ -148,7 +172,8 @@ export const PhoneContactsModule = {
                 script.extension_prompt_roles.SYSTEM,
                 () => {
                     try {
-                        return !!globalThis.SillyTavern?.getContext?.().isToolCallingSupported();
+                        return !!globalThis.SillyTavern?.getContext?.().isToolCallingSupported()
+                            && !this.hasCalledInCurrentTurn();
                     } catch {
                         return false;
                     }
