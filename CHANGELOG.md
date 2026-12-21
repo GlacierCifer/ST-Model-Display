@@ -1,3 +1,19 @@
+## 1.19.46 — 2026-12-21
+
+### 修复：新建 / 删除 / 导入世界书后 `world_names` 被设置缓存挡住（配合 1.19.45）
+
+- `SettingsCache` 的 `/api/settings/get` 会复用 20 秒；`/api/worldinfo/edit|delete|import` 成功后现在立即清掉这份缓存（同时丢掉 settings-payload-cache 放在 globalThis 的短缓存）。否则 `deleteWorldInfo()` 末尾的 `updateWorldInfoList()` 会拿到旧名单：新建的世界书看不到、刚删的还在（验证 1.19.45 时发现）。
+- 后端 0.8.99 同步修了 `world-info-reuse` 物化后 `updateWorldInfoList()` 里残留 `const data = await result.json();` → 抛 `ReferenceError: result is not defined` 的旧 bug（否则新建/删除/导入世界书后的列表刷新中断，`deleteWorldInfo()` 也不返回 true）。
+- 「删除角色时提示关联世界书」的开关、文案和行为见 1.19.45；默认开启。
+
+## 1.19.45 — 2026-12-21
+
+### 新增：删除角色时提示是否一起删除关联世界书
+
+- 删除角色后（角色列表删除、批量删除、`/deletechar` 等走酒馆 `deleteCharacter` 的路径），如果角色卡主世界书字段有值，就弹窗：**「一起删除」/「保留世界书」**。选一起删除会走酒馆自己的 `deleteWorldInfo()`；选保留什么都不删。
+- 同一本世界书还有别的角色卡关联时，弹窗会提醒：**另有 N 张卡也关联这本世界书：xxx、xxx。删除后它们会失去这个关联。**（同名卡按卡数照列；不会自动改其它卡的世界书关联。）
+- 只认角色卡自己的主世界书（`character.data.extensions.world`，即角色编辑里的「世界书」下拉），不碰额外世界书 charLore。默认开启；位置在「小优化集 → 显示优化 → 世界书」，关掉会直接摘掉监听器。
+
 ## 1.19.44 — 2026-12-21
 
 ### 启动提速：世界书「推荐全局设置」值没变时不再重放 13 个事件

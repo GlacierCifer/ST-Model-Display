@@ -48,6 +48,7 @@
 | `PrivacyMask.js` | 打码：替换 `***` / 黑框 `█` / 模糊；名字、头像、正文 |
 | `PersonaBranch.js` | 原生人设面板里的分支（建立/成为/移除/切换、文件夹收拢、排序、分页） |
 | `RecentFolders.js` | 主页「最近聊天」按角色分组文件夹 |
+| `CharacterDeleteWorldbook.js` | 删除角色后提示是否一起删除它关联的主世界书；还有别的卡也关联时列出名字提醒 |
 | `Renderer.js` | Apple 专研渲染器（前端卡、流式卡渲染、iframe 挂载/回收） |
 | `RendererTakeover.js` | 与其它渲染器（酒馆助手等）的接管/恢复 |
 | `Platform.js` | 平台检测（苹果渲染器用） |

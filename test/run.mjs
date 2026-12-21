@@ -30,6 +30,7 @@ import { ChatRecordsModule } from '../modules/ChatRecords.js';
 import { isCooldownSatisfied } from '../modules/shared/tool-cadence.js';
 import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
 import { findMatchingMessageIndex, GlobalChatSearch } from '../modules/GlobalChatSearch.js';
+import { worldBookOf, otherCardsLinkedToWorld } from '../modules/shared/worldbook-links.js';
 
 let passed = 0;
 const queue = [];
@@ -1607,6 +1608,48 @@ test('保存去重：保存成功后拉取缓存立即失效（不读过期的�
     assert.equal(saves, 1);
 });
 
+test('设置复用：新建 / 删除 / 导入世界书成功后 settings/get 缓存立即失效（world_names 不拿旧名单）', async () => {
+    let gets = 0;
+    const writes = [];
+    const fetch = reuseFetch(async (url) => {
+        if (url.includes('/api/settings/get')) {
+            gets += 1;
+            return jsonOut({ v: gets });
+        }
+        writes.push(url);
+        return jsonOut({ ok: true });
+    });
+    const get = async () => (await fetch('/api/settings/get', { method: 'POST', body: '{}' })).json();
+    await get();
+    await get();
+    assert.equal(gets, 1, '同样的 get 仍然命中缓存');
+    for (const path of ['/api/worldinfo/edit', '/api/worldinfo/delete', '/api/worldinfo/import']) {
+        await fetch(path, { method: 'POST', body: '{}' });
+        assert.equal((await get()).v, gets, path + ' 成功后必须重新拉取');
+    }
+    assert.equal(gets, 4);
+    assert.equal(writes.length, 3);
+    await fetch('/api/worldinfo/get', { method: 'POST', body: '{}' });
+    await get();
+    assert.equal(gets, 4, '只读的 worldinfo/get 不该清缓存');
+});
+
+test('设置复用：世界书写接口失败（非 2xx）不清缓存', async () => {
+    let gets = 0;
+    const fetch = reuseFetch(async (url) => {
+        if (url.includes('/api/settings/get')) {
+            gets += 1;
+            return jsonOut({ v: gets });
+        }
+        return new Response('nope', { status: 500 });
+    });
+    const get = async () => (await fetch('/api/settings/get', { method: 'POST', body: '{}' })).json();
+    await get();
+    await fetch('/api/worldinfo/edit', { method: 'POST', body: '{}' });
+    await get();
+    assert.equal(gets, 1, '写失败不能把旧名单清到需要重拉（本来就还准）');
+});
+
 test('保存去重：酒馆自己 gzip 后的 Uint8Array 同样内容也要跳过', async () => {
     let saves = 0;
     const fetch = reuseFetch(async () => { saves += 1; return jsonOut({ ok: true }); });
@@ -1797,17 +1840,20 @@ test('后端功能分类：显示优化里除了需要后端的 Logo 替换，�
     }
 });
 
-test('显示优化按面板分组：Logo 1、世界书 7、预设 11、正则 2、渲染 3；移动端防溢出收进 iOS 修复', () => {
+test('显示优化按面板分组：Logo 1、世界书 8、预设 11、正则 2、渲染 3；移动端防溢出收进 iOS 修复', () => {
     const html = BetaModule.pageHtml('display');
     const groups = [...html.matchAll(/<details class="stmd-display-group" data-display-group="([^"]+)">/g)].map((m) => m[1]);
     assert.deepEqual(groups, ['Logo', '世界书', '预设', '正则', '渲染']);
     const counts = [...html.matchAll(/<summary class="stmd-display-group-head">.*?<small>(\d+) 项<\/small>/g)].map((m) => Number(m[1]));
-    assert.deepEqual(counts, [1, 7, 11, 2, 3]);
+    assert.deepEqual(counts, [1, 8, 11, 2, 3]);
     assert.doesNotMatch(html, /<details class="stmd-display-group"[^>]*\bopen\b/);
-    assert.equal((html.match(/data-beta=/g) || []).length, 24);
+    assert.equal((html.match(/data-beta=/g) || []).length, 25);
     const logoFeature = BETA_FEATURES.find((item) => item.id === 'logoPatches');
     assert.equal(logoFeature.title, '酒馆 Logo 替换', 'Logo 组改名但内部 title 不变');
     assert.equal(logoFeature.displayGroup, 'Logo');
+    const deleteWorldbookFeature = BETA_FEATURES.find((item) => item.id === 'deleteCharWorldbook');
+    assert.equal(deleteWorldbookFeature?.displayGroup, '世界书', '删除角色提示世界书放进世界书组');
+    assert.equal(deleteWorldbookFeature?.backend, false, '删除角色提示是纯前端功能');
     for (const id of ['chatLongRender', 'chatImageUnload', 'chatRenderWindow']) {
         assert.equal(BETA_FEATURES.find((item) => item.id === id)?.displayGroup, '渲染', id + ' 归到渲染组');
     }
@@ -1831,6 +1877,32 @@ test('显示优化按面板分组：Logo 1、世界书 7、预设 11、正则 2�
     assert.deepEqual(BetaModule.foldChildren('iosPatches').map((feature) => feature.id), ['wiMobileFit']);
     const memoryHtml = BetaModule.pageHtml('memory');
     assert.equal((memoryHtml.match(/data-beta="wiMobileFit"/g) || []).length, 0, '不应在内存页顶层单独再出现一次');
+});
+
+console.log('worldbook-links.js');
+
+test('删除角色提示：只认主世界书，列出其它也关联同一本的卡并排除已删的', () => {
+    const withWorld = (world) => ({ data: { extensions: world === undefined ? {} : { world } } });
+    const chars = [
+        { name: '甲', avatar: 'a.png', ...withWorld('共读') },
+        { name: '乙', avatar: 'b.png', ...withWorld('共读') },
+        { name: '丙', avatar: 'c.png', ...withWorld('另一本') },
+        { name: '丁', avatar: 'd.png', ...withWorld() },
+        { name: '乙', avatar: 'e.png', ...withWorld('共读') },
+        { name: '', avatar: 'f.png', ...withWorld('共读') },
+        { name: '带空格', avatar: 'g.png', ...withWorld(' 共读 ') },
+    ];
+    assert.equal(worldBookOf(chars[0]), '共读');
+    assert.equal(worldBookOf(chars[3]), '');
+    assert.equal(worldBookOf(null), '');
+    assert.deepEqual(
+        otherCardsLinkedToWorld(chars, '共读', ['a.png']).map((c) => c.name),
+        ['乙', '乙', 'f.png'],
+        '同名卡各自列出，不 trim 世界书名',
+    );
+    assert.deepEqual(otherCardsLinkedToWorld(chars, '共读', ['a.png', 'b.png', 'e.png', 'f.png']), []);
+    assert.deepEqual(otherCardsLinkedToWorld(chars, '不存在', ['a.png']), []);
+    assert.deepEqual(otherCardsLinkedToWorld(null, '共读'), []);
 });
 
 console.log('Backend.js');

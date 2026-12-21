@@ -36,6 +36,7 @@ import { WorldInfoGroups } from './modules/WorldInfoGroups.js';
 import { PresetGroups } from './modules/PresetGroups.js';
 import { PresetSafety } from './modules/PresetSafety.js';
 import { TavernOptimize } from './modules/TavernOptimize.js';
+import { CharacterDeleteWorldbook } from './modules/CharacterDeleteWorldbook.js';
 import { GlobalChatSearch } from './modules/GlobalChatSearch.js';
 import { PromptViewer } from './modules/PromptViewer.js';
 import { TavernAudio } from './modules/TavernAudio.js';
@@ -195,6 +196,7 @@ function runIncidentInits() {
     runModule('预设分组', () => PresetGroups.init());
     runModule('预设安全', () => PresetSafety.init());
     runModule('酒馆助手优化迁移', () => TavernOptimize.init());
+    runModule('删除角色提示世界书', () => CharacterDeleteWorldbook.init());
     runModule('预设附加能力', () => {
         SPresetExtras.init();
         // 默认开关 / 预设附加能力的默认值首次补进 display 后落盘，卸载酒馆助手也还在

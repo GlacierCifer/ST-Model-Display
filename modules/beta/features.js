@@ -903,4 +903,17 @@ export const BETA_FEATURES = [
         isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetDisableIncompatible')),
         onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetDisableIncompatible', enabled),
     },
+    {
+        id: 'deleteCharWorldbook',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        displayGroup: '世界书',
+        title: '世界书：删除角色时提示关联世界书',
+        benefit: '删角色后问一句是否一起删除它关联的世界书；还有别的卡也关联这本时，会列出名字提醒',
+        note: '只认角色卡自己的主世界书（角色编辑里的「世界书」下拉）；选「保留世界书」就什么都不删。'
+            + '关掉开关会直接摘掉监听，不再提示。',
+        isEnabled: () => Boolean(globalThis.__stmdCharacterDeleteWorldbook?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdCharacterDeleteWorldbook?.setEnabled(enabled),
+    },
 ];

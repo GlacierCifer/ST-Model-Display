@@ -25,6 +25,8 @@ import { Backend } from './Backend.js';
 
 const GET_RE = /\/api\/settings\/get(\?|$)/;
 const SAVE_RE = /\/api\/settings\/save(\?|$)/;
+/** 改 world_names 的接口：它们的成功响应也会让 settings/get 的缓存过期。 */
+const WORLDBOOK_WRITE_RE = /\/api\/worldinfo\/(?:edit|delete|import)(\?|$)/;
 const TTL_MS = 20 * 1000;
 
 let installed = false;
@@ -196,6 +198,18 @@ export function reuseFetch(original, {
             const method = String(init?.method || input?.method || 'GET').toUpperCase();
             if (!url || method !== 'POST') return original(input, init);
 
+            if (WORLDBOOK_WRITE_RE.test(url)) {
+                const response = await original(input, init);
+                if (response?.ok) {
+                    // 新建 / 删除 / 导入世界书后 world_names 变了：旧的 settings/get 缓存不能再用。
+                    // 顺手丢掉 settings-payload-cache 留在 globalThis 的那份（它只有 5 秒有效期，但足以让
+                    // deleteWorldInfo() 末尾的 updateWorldInfoList() 读到删除前的名单）。
+                    cache = null;
+                    try { delete globalThis.__stSettingsPayload; } catch { /* ignore */ }
+                }
+                return response;
+            }
+
             if (SAVE_RE.test(url)) {
                 if (localHost) return original(input, init);
                 // 没有后端时不要 defer：页面上已经回了 {"ok":true,"deferred":true}，
@@ -302,7 +316,6 @@ export const SettingsCache = {
         });
     },
 };
-
 
 
 
