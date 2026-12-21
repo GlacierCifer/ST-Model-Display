@@ -23,24 +23,26 @@ const STYLE_TEXT = `
     inset: 0;
     z-index: 10050;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: center;
-    padding: 6vh 16px 16px;
-    background: rgba(0, 0, 0, .46);
-    backdrop-filter: blur(2px);
+    padding: 16px;
+    background: rgba(0, 0, 0, .58);
+    backdrop-filter: blur(3px);
 }
 #${OVERLAY_ID} .stmd-gs-dialog {
     width: min(760px, 100%);
-    max-height: 84vh;
+    max-height: 86vh;
     display: flex;
     flex-direction: column;
     gap: 8px;
     padding: 14px;
     border-radius: 12px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(127,127,127,.35));
-    background: var(--SmartThemeBlurTintColor, #1f1f22);
-    color: var(--SmartThemeBodyColor, #eee);
-    box-shadow: 0 18px 60px rgba(0, 0, 0, .4);
+    border: 1px solid rgba(236, 242, 239, .22);
+    /* 不跟主题的 BlurTint 走：iOS 玻璃主题把它设成 rgba(255,255,255,0) /
+       rgba(247,250,247,.35)，底板会透明到看不清。这里给足不透明底色。 */
+    background: #1e2327;
+    color: #eef2ef;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, .55);
 }
 #${OVERLAY_ID} .stmd-gs-head,
 #${OVERLAY_ID} .stmd-gs-searchrow {
@@ -53,7 +55,7 @@ const STYLE_TEXT = `
 #${OVERLAY_ID} .stmd-gs-close {
     border: 0;
     background: transparent;
-    color: inherit;
+    color: #eef2ef;
     cursor: pointer;
     font-size: 1.3em;
     line-height: 1;
@@ -63,6 +65,17 @@ const STYLE_TEXT = `
     flex: 1;
     min-width: 0;
     box-sizing: border-box;
+    background-color: #2a3036 !important;
+    color: #f3f6f4 !important;
+    border-color: rgba(236, 242, 239, .26) !important;
+}
+#${OVERLAY_ID} #stmd-global-search-input::placeholder {
+    color: rgba(233, 240, 235, .58) !important;
+}
+#${OVERLAY_ID} #stmd-global-search-go {
+    background-color: #2a3036;
+    color: #eef2ef;
+    border-color: rgba(236, 242, 239, .26);
 }
 #${OVERLAY_ID} .stmd-gs-status { min-height: 1.3em; font-size: .92em; opacity: .8; }
 #${OVERLAY_ID} .stmd-gs-results {
@@ -76,16 +89,16 @@ const STYLE_TEXT = `
     display: block;
     width: 100%;
     text-align: left;
-    color: inherit;
+    color: #eef2ef;
     cursor: pointer;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(127,127,127,.35));
+    border: 1px solid rgba(236, 242, 239, .16);
     border-radius: 8px;
-    background: transparent;
+    background: #242a2f;
     padding: 8px 10px;
 }
 #${OVERLAY_ID} .stmd-gs-result:hover,
 #${OVERLAY_ID} .stmd-gs-result:focus-visible {
-    background: var(--SmartThemeQuoteColor, rgba(127,127,127,.16));
+    background: #2e4541;
     outline: none;
 }
 #${OVERLAY_ID} .stmd-gs-title { font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
