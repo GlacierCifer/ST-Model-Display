@@ -12,7 +12,9 @@
  */
 
 const ATTRS = ['title', 'placeholder', 'aria-label'];
-const SKIP_TAGS = 'script, style, noscript, textarea, code, pre, [contenteditable="true"]';
+// 注意：textarea / contenteditable 的初始文本也是我们界面的一部分（滚动条示例、占位词）；
+// 词典只含我们自己的固定文案，用户输入的数据不会撞上，所以这里只跳过脚本与代码块。
+const SKIP_TAGS = 'script, style, noscript, code, pre';
 
 let observer = null;
 let translateFn = null;
@@ -27,15 +29,91 @@ function getTranslate() {
     return translateFn;
 }
 
+/** 各种带数字/进度的动态句子：英文 locale 下用正则替换，原文是中文、输出的英文。
+ * @type {Array<[RegExp, string | ((...args: any[]) => string)]>}
+ */
+const PATTERN_RULES = [
+    [/^已隐藏 (\d+) \/ 共 (\d+) 个$/, 'Hidden $1 / $2'],
+    [/^前端 ([\d.]+)$/, 'Front-end $1'],
+    [/^已开启：(\d+) 个文件已物化（酒馆 (.+)）$/, 'On: $1 files materialized (SillyTavern $2)'],
+    [/^当前 ([\d.]+)（分支 (.+?) · ([0-9a-f]+)）· 官方最新 (.*)$/, 'Current $1 (branch $2 · $3) · Official latest $4'],
+    [/^([\d.]+)（最新）$/, '$1 (latest)'],
+    [/^逐项开关（(\d+)\/(\d+) 已启用）( · (\d+) 项官方修复)?$/, (m, a, b, _all, c) => `Individual switches (${a}/${b} enabled)` + (c ? ` · ${c} fixed upstream` : '')],
+    [/^完全稳定：等它安静下来…（已经 ([\d.]+) 秒）$/, 'Fully settled: waiting for it to go quiet… (already $1 s)'],
+    [/^完全稳定：([\d.]+) 秒$/, 'Fully settled: $1 s'],
+    [/^欢迎页稳定 ([\d.]+) 秒 · 扩展就绪 ([\d.]+) 秒$/, 'Welcome stable $1 s · Extensions ready $2 s'],
+    [/^导航 → 遮罩解除 · ([\d.]+) 秒$/, 'Navigation → splash gone · $1 s'],
+    [/^导航 → 输入框可用 · ([\d.]+) 秒$/, 'Navigation → input ready · $1 s'],
+    [/^导航 → 主页渲染 · ([\d.]+) 秒$/, 'Navigation → home rendered · $1 s'],
+    [/^设置请求完成 · ([\d.]+) 秒$/, 'Settings request done · $1 s'],
+    [/^角色列表完成 · ([\d.]+) 秒$/, 'Character list done · $1 s'],
+    [/^最近聊天完成 · ([\d.]+) 秒$/, 'Recent chats done · $1 s'],
+    [/^背景列表完成 · ([\d.]+) 秒$/, 'Background list done · $1 s'],
+    [/^扩展脚本 · (\d+) 个$/, 'Extension scripts · $1'],
+    [/^长任务 · (\d+) 个 \/ ([\d.]+) 秒（最长 ([\d.]+) 秒）$/, 'Long tasks · $1 / $2 s (longest $3 s)'],
+    [/^记录时间 · (.+)$/, 'Recorded · $1'],
+    [/^(\d+) 项$/, '$1 items'],
+    [/^(\d+) 个扩展$/, '$1 extensions'],
+    [/^(\d+) 张卡 · ([\d.]+) MB$/, '$1 cards · $2 MB'],
+    [/^(\d+) 张派生图 · 卡 (\d+) 张 · 派生 ([\d.]+) MB（大图 ([\d.]+) MB）$/, '$1 derived images · $2 cards · derived $3 MB (originals $4 MB)'],
+    [/^(\d+) 张超过上限 · 共 (\d+) 张 · ([\d.]+) MB$/, '$1 over limit · $2 total · $3 MB'],
+    [/^(\d+) 份备份 · 可清 (\d+) 份 · 省 ([\d.]+) MB$/, '$1 backups · $2 can be cleaned · save $3 MB'],
+    [/^效果：打开角色列表 \/ 进入角色 \/ 群聊头像这些位置，头像从卡内原图（均 ([\d.]+) MB）换成派生图（均 ([\d.]+) MB）；首屏 (\d+) 张大约少加载 ([\d.]+) MB，滚动时也更跟手。$/, 'Effect: in the character list, when entering a character and in group chat avatars, avatars switch from the in-card original (avg. $1 MB) to the derived image (avg. $2 MB); the first $3 avatars load about $4 MB less, and scrolling is smoother.'],
+    [/^效果：(\d+) 张全部 ≤ 1 MB（均 ([\d.]+) MB），换背景已经是最快的状态，压缩帮不上忙。$/, 'Effect: all $1 images are ≤ 1 MB (avg. $2 MB) — background switching is already as fast as it gets; compression cannot help.'],
+    [/^共 (\d+) 项；按总耗时排序（最近 (\d+) 天）。$/, '$1 items; sorted by total time (last $2 days).'],
+    [/^贴右 · 偏移 (-?\d+)$/, 'Right · offset $1'],
+    [/^贴左 · 偏移 (-?\d+)$/, 'Left · offset $1'],
+    [/^现在生效：(#[0-9a-fA-F]+)（页面主色）$/, 'Now applied: $1 (page dominant color)'],
+    [/^当前版本：前端 ([\d.]+)(?:，后端 ([\d.]+))?$/, (...m) => `Current version: front-end ${m[1]}` + (m[2] ? `, backend ${m[2]}` : '')],
+    [/^当前 ([\d.]+)（分支 (.+?) · ([0-9a-f]+)）· 官方最新 (.*?)（刷新中…）$/, 'Current $1 (branch $2 · $3) · Official latest $4 (refreshing…)'],
+    [/^跟随设备 · 当前设备是(日间|夜间) · 壁纸已是「(.+)」 · 页面底色 → (#[0-9a-fA-F]+)$/, (...m) => `Follow device · currently ${m[1] === '日间' ? 'day' : 'night'} · wallpaper is "${m[2]}" · page background → ${m[3]}`],
+    [/^要一起删除关联的世界书「(.+)」吗？$/, 'Delete the linked World Info "$1" too?'],
+    [/^角色「(.+)」已删除。$/, 'Character "$1" has been deleted.'],
+    [/^另有 (\d+) 张卡也关联这本世界书：(.+?)。删除后它们会失去这个关联。$/, 'Note: $1 more card(s) also link this World Info: $2. They will lose that link after deletion.'],
+    [/^已删除世界书「(.+)」$/, 'Deleted World Info "$1"'],
+    [/^删除世界书「(.+)」失败$/, 'Failed to delete World Info "$1"'],
+    [/^确定要删除字体“(.+)”吗？$/, 'Delete the font "$1"?'],
+    [/^名为 "(.+)" 的字体已存在！$/, 'A font named "$1" already exists!'],
+    [/^未能从CSS中提取到字体名称，已自动命名为: "(.+)"$/, 'Could not extract a font name from the CSS; named it "$1" automatically.'],
+    [/^删除分组「(.+)」？组内条目会回到未分组，不会删提示词。$/, 'Delete group "$1"? Its entries return to ungrouped; prompts are not deleted.'],
+    [/^删除分组「(.+)」？组内脚本会回到未分组，不会删脚本。$/, 'Delete group "$1"? Its scripts return to ungrouped; scripts are not deleted.'],
+    [/^删除分组「(.+)」？组内条目会回到「未分组」，不会删条目。$/, 'Delete group "$1"? Its entries return to "Ungrouped"; entries are not deleted.'],
+    [/^确定要删除聊天「(.+)」吗？$/, 'Delete chat "$1"?'],
+    [/^确定删除选中的 (\d+) 个聊天吗？删除后无法恢复。$/, 'Delete the $1 selected chats? This cannot be undone.'],
+    [/^无法确认远端版本（(.+)）。 要直接从仓库更新一次吗？ （跳过版本比对，由服务器 git pull；有本地改动会失败，到时可以选重装）$/, 'Could not confirm the remote version ($1). Update directly from the repository once? (Skips version comparison and runs git pull on the server; local changes will fail — you can choose reinstall then.)'],
+    [/^显示已是最新（(.+)）。 要强制更新一次吗？ （跳过版本比对，由服务器 git pull）$/, 'Looks up to date ($1). Force an update once? (Skips version comparison and runs git pull on the server)'],
+];
+
+function patternTranslate(key) {
+    let locale = '';
+    try { locale = String(globalThis.SillyTavern?.getContext?.()?.getCurrentLocale?.() || '').toLowerCase(); } catch { /* ignore */ }
+    if (!locale.startsWith('en')) return '';
+    for (const [re, out] of PATTERN_RULES) {
+        if (!re.test(key)) continue;
+        if (typeof out === 'function') return out(...re.exec(key));
+        return key.replace(re, out);
+    }
+    return '';
+}
+
 /** 对一段文本查一次 ST 的词典；保留原文前后空白。 */
 export function translateText(raw) {
     const value = String(raw ?? '');
     if (!value.trim()) return value;
     let key = value.trim();
     if (!translateMap.has(key)) {
+        const pattern = patternTranslate(key);
+        if (pattern) translateMap.set(key, pattern);
+    }
+    if (!translateMap.has(key)) {
         // 多行 HTML 模板里的文本节点带换行/缩进；词典 key 是空白压成一个空格后的样子。
         const normalized = key.replace(/\s+/g, ' ');
         if (normalized !== key) {
+            const patNorm = patternTranslate(normalized);
+            if (patNorm) {
+                translateMap.set(normalized, patNorm);
+                return patNorm;
+            }
             const trTry = getTranslate();
             if (trTry) {
                 let outTry = normalized;
@@ -107,6 +185,18 @@ export function translateDom(root) {
  */
 export function setupI18nDom() {
     if (observer || typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    // 酒馆的原生 confirm / alert / prompt 用我们的词典翻一下（别的扩展的文案不在词典里，自然原样）。
+    try {
+        if (typeof window !== 'undefined' && !globalThis.__stmdI18nDialogs) {
+            const nativeConfirm = window.confirm;
+            const nativeAlert = window.alert;
+            const nativePrompt = window.prompt;
+            window.confirm = (message) => nativeConfirm.call(window, translateText(String(message)));
+            window.alert = (message) => nativeAlert.call(window, translateText(String(message)));
+            window.prompt = (message, value) => nativePrompt.call(window, translateText(String(message)), value);
+            globalThis.__stmdI18nDialogs = true;
+        }
+    } catch { /* ignore */ }
     const attach = () => {
         const root = document.getElementById('misc_beautify_settings');
         if (!root) { setTimeout(attach, 200); return; }
@@ -127,6 +217,22 @@ export function setupI18nDom() {
             subtree: true, childList: true, characterData: true,
             attributes: true, attributeFilter: ATTRS,
         });
+        // 我们自己 callGenericPopup 的弹窗也在 <dialog class="popup"> 里；挂上去时翻一次。
+        if (!observer._stmdDialogsObserved && document.body) {
+            observer._stmdDialogsObserved = true;
+            const dialogObserver = new MutationObserver((mutations) => {
+                for (const m of mutations) {
+                    for (const added of m.addedNodes) {
+                        if (added.nodeType !== 1) continue;
+                        const el = /** @type {HTMLElement} */ (added);
+                        const dlg = el.matches?.('dialog.popup') ? el : el.querySelector?.('dialog.popup');
+                        if (dlg) translateDom(dlg);
+                    }
+                }
+            });
+            dialogObserver.observe(document.body, { childList: true });
+            observer._stmdDialogObserver = dialogObserver;
+        }
     };
     attach();
 }
