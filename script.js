@@ -37,6 +37,8 @@ import { PresetGroups } from './modules/PresetGroups.js';
 import { PresetSafety } from './modules/PresetSafety.js';
 import { TavernOptimize } from './modules/TavernOptimize.js';
 import { GlobalChatSearch } from './modules/GlobalChatSearch.js';
+import { TavernAudio } from './modules/TavernAudio.js';
+import { SPresetExtras } from './modules/SPresetExtras.js';
 import { PresetCollapse } from './modules/PresetCollapse.js';
 import { PresetDrag } from './modules/PresetDrag.js';
 import { RegexDrag } from './modules/RegexDrag.js';
@@ -192,7 +194,18 @@ function runIncidentInits() {
     runModule('预设分组', () => PresetGroups.init());
     runModule('预设安全', () => PresetSafety.init());
     runModule('酒馆助手优化迁移', () => TavernOptimize.init());
+    runModule('预设附加能力', () => {
+        SPresetExtras.init();
+        // 默认开关 / 预设附加能力的默认值首次补进 display 后落盘，卸载酒馆助手也还在
+        script.saveSettingsDebounced?.();
+    });
     runModule('全局查找', () => GlobalChatSearch.init());
+    runModule('音频播放器', () => {
+        TavernAudio.init();
+        TavernAudio.bindSettingsEvents(document);
+        // 从 tavern_helper.audio 克隆过来的新配置落盘，以后不再依赖旧扩展的字段
+        script.saveSettingsDebounced?.();
+    });
     runModule('预设折叠', () => PresetCollapse.init());
     runModule('预设拖拽', () => PresetDrag.init());
     runModule('正则拖拽', () => RegexDrag.init());
@@ -309,6 +322,17 @@ function renderPanelContent() {
                         toggleId: 'misc_placeholder_toggle',
                         panelId: 'placeholder_settings_panel',
                         panelHtml: PlaceholderModule.renderSettingsHtml(),
+                    })}
+
+                    ${renderFeatureCard({
+                        key: 'tavernAudio',
+                        title: 'BGM / 环境音播放器',
+                        search: '音频 bgm 环境音 音乐 播放 播放列表 ambient music playlist audio',
+                        tabs: 'common chat',
+                        checked: TavernAudio.isEnabled(),
+                        toggleId: 'misc_tavern_audio_toggle',
+                        panelId: 'tavern_audio_settings_panel',
+                        panelHtml: TavernAudio.renderSettingsHtml({ showGlobal: false }),
                     })}
 
                     ${renderFeatureCard({
@@ -618,6 +642,10 @@ function bindMainSettingsEvents() {
         script.saveSettingsDebounced();
     });
 
+    $(document).on('change.miscBeautify', '#misc_tavern_audio_toggle', (event) => {
+        TavernAudio.setEnabled(!!event.currentTarget.checked);
+    });
+
     $(document).on('change.miscBeautify', '#misc_details_fold_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
 
@@ -837,6 +865,8 @@ function bindMainSettingsEvents() {
                 return on('misc_model_display_toggle') ? '开 · 模型名与图标映射' : '关';
             case 'placeholder':
                 return on('misc_placeholder_toggle') ? '开 · 输入框文案替换' : '关';
+            case 'tavernAudio':
+                return on('misc_tavern_audio_toggle') ? '开 · 背景音乐 / 环境音' : '关';
             case 'detailsFold':
                 return on('misc_details_fold_toggle') ? '开 · 消息底部收起' : '关';
             case 'phoneContacts':

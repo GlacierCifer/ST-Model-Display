@@ -1,3 +1,18 @@
+## 1.19.36 — 2026-12-21
+
+### 迁移后的新默认设置立即落盘
+
+- `SPresetExtras` 与 `TavernAudio.init()` 后各补一次 `saveSettingsDebounced()`：`presetChatSquash/presetMacroNest` 默认值、从 `tavern_helper.audio` 克隆的 `misc_beautify.audio` 不再只存在内存里，刷新/卸载酒馆助手后仍是我们的配置。
+
+## 1.19.35 — 2026-12-21
+
+### 完整迁入酒馆助手「音频」+ ChatSquash / MacroNest
+
+- **音频播放器**：新增设置卡片「BGM / 环境音播放器」（常用 / 聊天）。完整迁入 BGM / 环境音两个通道：开关、音量、静音、进度、播放/暂停、当前曲目、模式（单曲循环 / 列表循环 / 随机 / 播完停止）、播放列表增删改排序 / 批量导入；`/audioenable`、`/audioplay`、`/audioselect`、`/audioimport`、`/audiomode` 五条斜杠命令。新数据在 `extension_settings.misc_beautify.audio` 与 `chat_metadata.misc_beautify_audio`；旧 `tavern_helper.audio` / `tavern_helper.bgm|ambient` 首次读取时自动克隆迁移（不改旧数据）。顺手修了酒馆助手 `play=false` 被当 true 的旧 bug。
+- **ChatSquash（聊天记录合并与后处理）**：新增开关「预设：聊天记录合并与后处理」，读当前预设的 `extensions.SPreset.ChatSquash`；覆盖合并角色/前后缀/分隔符/post script/stop string/re_split/条件标签等。关掉本项 = 完全绕过；小猫之神 3.75 的 1686 字后处理脚本已做逐字节对比，结果一致。没有照抄 v2 的 `eventSource.on` 劫持（ST 1.20.1 不需要）。
+- **MacroNest（宏嵌套解析）**：新增开关「预设：宏嵌套解析」，只在当前预设 `MacroNest=true` 且本项开启时临时包装 `promptManager.preparePrompt`，保留结构化 content，关掉即恢复原函数。
+- 这两项来自「预设内置正则 v2」的附带功能，只迁这两项（小猫之神 3.75 只用到它们）；`ToolBindings / MessageInjections / OutputPreprocessing` 等仍未迁、该预设也没开。
+
 ## 1.19.34 — 2026-12-21
 
 ### 全局查找：搜所有聊天记录（酒馆 1.20.1 /api/chats/search）

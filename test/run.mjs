@@ -1774,15 +1774,15 @@ test('后端功能分类：显示优化里除了需要后端的 Logo 替换，�
     }
 });
 
-test('显示优化按面板分组：Logo 1、世界书 7、预设 6、正则 2、聊天 2；移动端防溢出收进 iOS 修复', () => {
+test('显示优化按面板分组：Logo 1、世界书 7、预设 8、正则 2、聊天 2；移动端防溢出收进 iOS 修复', () => {
     const html = BetaModule.pageHtml('display');
     const groups = [...html.matchAll(/<details class="stmd-display-group" data-display-group="([^"]+)">/g)].map((m) => m[1]);
     assert.deepEqual(groups, ['酒馆 Logo 替换', '世界书', '预设', '正则', '聊天']);
     const counts = [...html.matchAll(/<summary class="stmd-display-group-head">.*?<small>(\d+) 项<\/small>/g)].map((m) => Number(m[1]));
-    assert.deepEqual(counts, [1, 7, 6, 2, 2]);
+    assert.deepEqual(counts, [1, 7, 8, 2, 2]);
     assert.doesNotMatch(html, /<details class="stmd-display-group"[^>]*\bopen\b/);
-    assert.equal((html.match(/data-beta=/g) || []).length, 18);
-    for (const id of ['presetSaveWithEntry', 'presetLock', 'presetRegex']) {
+    assert.equal((html.match(/data-beta=/g) || []).length, 20);
+    for (const id of ['presetSaveWithEntry', 'presetLock', 'presetRegex', 'presetChatSquash', 'presetMacroNest']) {
         const feature = BETA_FEATURES.find((item) => item.id === id);
         assert.equal(feature?.page, 'display', id + ' 应归到预设的显示优化组');
         assert.equal(feature?.backend, false, id + ' 是纯前端功能');

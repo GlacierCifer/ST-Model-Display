@@ -845,6 +845,31 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdPresetSafety?.setEnabled('presetRegex', enabled),
     },
     {
+        id: 'presetChatSquash',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：聊天记录合并与后处理',
+        benefit: '按预设里的 ChatSquash 配置合并连续聊天记录、跑后处理脚本（小猫之神 3.75 在用）',
+        note: '对应酒馆助手「预设内置正则 v2」的 ChatSquash。读当前预设的 extensions.SPreset.ChatSquash；'
+            + '只有预设自己 enabled=true 才生效，本项关掉 = 完全绕过、等同没打这段代码。只改本次生成发出的消息，'
+            + '不改聊天记录 / 预设 / 提示词；不照抄 v2 的 eventSource.on 劫持，ST1.20.1 不需要 Final Message Structure hack。',
+        isEnabled: () => Boolean(globalThis.__stmdSPresetExtras?.isEnabled('chatSquash')),
+        onToggle: (enabled) => globalThis.__stmdSPresetExtras?.setEnabled('chatSquash', enabled),
+    },
+    {
+        id: 'presetMacroNest',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：宏嵌套解析',
+        benefit: '让 {{getvar::{{char}}}} 这类宏里套宏先解析内层再解析外层（小猫之神 3.75 在用）',
+        note: '对应 v2 的 MacroNest。读当前预设的 extensions.SPreset.MacroNest；只在预设开启且本项开启时临时包一层 '
+            + 'promptManager.preparePrompt；关掉立即恢复原函数。保留结构化 content 的文本/图片部分，递归有步数上限。',
+        isEnabled: () => Boolean(globalThis.__stmdSPresetExtras?.isEnabled('macroNest')),
+        onToggle: (enabled) => globalThis.__stmdSPresetExtras?.setEnabled('macroNest', enabled),
+    },
+    {
         id: 'regexDrag',
         backend: false,
         directToggle: true,
