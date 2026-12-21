@@ -313,6 +313,11 @@ export const PresetGroups = {
         });
 
         const items = directPromptItems(list);
+        // 切预设 / 页面刚开 / Prompt Manager 懒渲染时，prompt 列表可能还是空的。
+        // 空列表不能当成「所有 prompt 都删了」去修剪 groups/map，否则下一次 persist
+        // 会把整本预设分组数据写空（2026-12-21 用户数据被清空的根因）。等列表渲染后
+        // MutationObserver 会再调 decorate。
+        if (!items.length) return;
         const ordered = state.groups
             .map((group) => ({
                 group,
@@ -771,4 +776,3 @@ document.addEventListener('click', (event) => {
     if (!/** @type {Element} */ (event.target).closest(`.${HEAD_CLASS}`)) return;
     globalThis.__stmdPresetGroups.onClick(event);
 });
-

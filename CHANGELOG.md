@@ -1,3 +1,11 @@
+## 1.19.31 — 2026-12-21
+
+### 修复：预设分组数据被清空
+
+- 根因在 `PresetGroups.decorate()`：当 `directPromptItems(list)` 暂时为空（切预设 / 页面刚开 / Prompt Manager 懒渲染）时，它仍把 `state.groups` 裁成空、把 `state.map` 全删，然后 `persist()` 把 `presetGroupsStore` 写成 `{groups:[],map:{}}`。所以只有预设分组丢了，世界书 / 正则分组正常。
+- 现在 `items.length === 0` 时直接 return，不修剪也不 persist；等 prompt 列表渲染后由 MutationObserver 再调用 decorate。
+- 已从云端备份 `settings_default-user_20261220-184938.json` 恢复当前预设「「自定义」起源」的 **12 组 / 158 条映射**；恢复前的 settings 另存到 `/root/stmd-backups/settings-before-preset-restore-20261221-0940.json`。
+
 ## 1.19.30 — 2026-12-21
 
 ### 人设头像的放大图不再被缩图接管（修 user 头像大图闪动的另一半）
