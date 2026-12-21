@@ -283,11 +283,13 @@ function renderSplashCustomPanel(body) {
                             <div class="stmd-beta-note">齿轮原本是 Font Awesome 的 fa-gear 字形，靠 CSS 的 fa-spin（2 秒线性转一圈，不是 GIF）旋转。上传 PNG / JPG / WebP / GIF：静态图仍用这个 CSS 旋转；GIF / 动画 WebP 会保留自己的动画，这时可以取消上面的勾选，别让两层动画叠在一起。</div>
 
                             <div class="stmd-beta-line" style="margin-top:10px;"><b>初始化文字</b></div>
-                            <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;">
+                            <div style="display:flex;flex-direction:column;gap:6px;align-items:stretch;">
                                 <textarea id="stmd_splash_text_input" class="text_pole" maxlength="120" rows="2"
-                                    placeholder="输入启动文字（留空 = 默认；可换行）" style="min-width:min(360px,100%);flex:1;resize:vertical;">${escapeHtml(text)}</textarea>
-                                <button type="button" id="stmd_splash_text_save">保存文字</button>
-                                <button type="button" id="stmd_splash_text_reset">恢复默认文字</button>
+                                    placeholder="输入启动文字（留空 = 默认；可换行）" style="width:100%;min-width:0;resize:vertical;">${escapeHtml(text)}</textarea>
+                                <div class="stmd-beta-actions">
+                                    <button type="button" id="stmd_splash_text_save">保存文字</button>
+                                    <button type="button" id="stmd_splash_text_reset">恢复默认文字</button>
+                                </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_splash_text_line"></div>
                             <div class="stmd-beta-note">只改打开酒馆时启动遮罩上的那行字（酒馆自己的默认是 Initializing…，会跟随语言）。可以换行（每行居中）；最多 120 个字符（换行也占一个），纯文本，不会当作 HTML。留空保存 = 恢复默认。</div>`;
