@@ -646,6 +646,18 @@ ${rows}
         const input = document.getElementById(`stmd_beta_${feature.id}_toggle`);
         if (!input || input.dataset.bound === '1') return;
         input.dataset.bound = '1';
+        // 折叠子项（保存压缩 / 设置复用 / 世界书移动端防溢出）用和源码补丁一样的「两按钮」样式：
+        // 背后仍是同一个 checkbox + change 处理，这里只把按钮的点击转给它，既有状态逻辑不动。
+        for (const button of document.querySelectorAll?.(`[data-fold-toggle-id="${feature.id}"]`) || []) {
+            if (button.dataset.bound === '1') continue;
+            button.dataset.bound = '1';
+            button.addEventListener('click', () => {
+                const want = button.dataset.foldToggle === 'on';
+                if (input.disabled || input.checked === want) return;
+                input.checked = want;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        }
         input.addEventListener('change', async (event) => {
             const target = /** @type {HTMLInputElement} */ (event.target);
             const current = Boolean(target.checked);
@@ -1235,6 +1247,11 @@ ${rows}
             // 折叠里的子项和补丁条目一样，用「已启用 / 已关闭」而不是「开启」
             const label = toggle.closest('.stmd-patch-toggle')?.querySelector('span');
             if (label) label.textContent = toggle.checked ? '已启用' : '已关闭';
+            // 两按钮与当前状态互斥：已启用时「启用」置灰、已关闭时「关闭」置灰；不可用时两个都置灰。
+            for (const button of document.querySelectorAll?.(`[data-fold-toggle-id="${feature.id}"]`) || []) {
+                const want = button.dataset.foldToggle === 'on';
+                button.disabled = toggle.disabled || toggle.checked === want;
+            }
         }
 
         if (!ready) {

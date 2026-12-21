@@ -29,10 +29,9 @@ export function featureRowHtml(feature) {
                                     <div class="stmd-beta-line stmd-beta-reason" id="stmd_beta_${feature.id}_reason" style="display: none;"></div>
                                     <div class="stmd-beta-note" id="stmd_beta_${feature.id}_note" style="display: none;">${feature.note || ''}</div>
                                     <div class="stmd-beta-actions">
-                                        <label class="checkbox_label stmd-patch-toggle">
-                                            <input type="checkbox" id="stmd_beta_${feature.id}_toggle">
-                                            <span>开启</span>
-                                        </label>
+                                        <input type="checkbox" id="stmd_beta_${feature.id}_toggle" hidden>
+                                        <button type="button" data-fold-toggle-id="${feature.id}" data-fold-toggle="on">启用</button>
+                                        <button type="button" data-fold-toggle-id="${feature.id}" data-fold-toggle="off">关闭</button>
                                     </div>
                                 </div>`;
     }

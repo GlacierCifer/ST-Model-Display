@@ -13,6 +13,7 @@ import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveW
 import { rootOf, nextIndex, nextTreeIndex, descendantsOf, withoutSubtree, sortPersonaIds, siblingsOf, depthOf, withBranch, pruneRecords, branchLabel, BRANCH_TITLE } from '../modules/shared/persona-branch.js';
 import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule, blockedByEnv } from '../modules/Beta.js';
 import { renderTavernUpdatePanel } from '../modules/beta/panels.js';
+import { featureRowHtml } from '../modules/beta/render.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
 import { ResumeGen, installFetchWrapper, unmountFetchWrapper } from '../modules/ResumeGen.js';
 import {
@@ -1906,6 +1907,14 @@ test('删除角色提示：只认主世界书，列出其它也关联同一本�
 });
 
 console.log('Backend.js');
+
+test('逐项开关的折叠子项与源码补丁行同款：两按钮「启用 / 关闭」，不再是 checkbox 标签', () => {
+    const html = featureRowHtml({ id: 'x', title: '测试子项', note: '说明', inFold: 'someParent' });
+    assert.match(html, /<button type="button" data-fold-toggle-id="x" data-fold-toggle="on">启用<\/button>/);
+    assert.match(html, /<button type="button" data-fold-toggle-id="x" data-fold-toggle="off">关闭<\/button>/);
+    assert.doesNotMatch(html, /checkbox_label stmd-patch-toggle/);
+    assert.match(html, /<input type="checkbox" id="stmd_beta_x_toggle" hidden>/);
+});
 
 test('后端记忆：没探测到 = 不可用，不猜', async () => {
     await withGlobals({ localStorage: fakeStorage() }, () => {
