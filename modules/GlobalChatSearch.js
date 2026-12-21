@@ -35,6 +35,7 @@ const STYLE_TEXT = `
     display: flex;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
     padding: 16px;
     background: transparent;
     backdrop-filter: blur(3px);
@@ -43,7 +44,9 @@ const STYLE_TEXT = `
 }
 #${OVERLAY_ID} .stmd-gs-dialog {
     width: min(760px, 100%);
-    max-height: 86vh;
+    /* 遮罩会被 JS 缩到 visualViewport 的大小（手机键盘会占掉一截），
+       所以这里用 100% 而不是 vh。 */
+    max-height: 100%;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -212,6 +215,7 @@ export const GlobalChatSearch = {
     _results: [],
     _searching: false,
     _keyHandler: null,
+    _viewportHandler: null,
 
     init() {
         globalThis.__stmdGlobalChatSearch = this;
@@ -302,7 +306,29 @@ export const GlobalChatSearch = {
             const result = this._results[Number(button.dataset.gsIndex)];
             if (result) void this.openResult(result);
         });
+        this._syncToVisualViewport();
+        this._viewportHandler = () => this._syncToVisualViewport();
+        globalThis.visualViewport?.addEventListener('resize', this._viewportHandler);
+        globalThis.visualViewport?.addEventListener('scroll', this._viewportHandler);
+        globalThis.addEventListener?.('resize', this._viewportHandler);
         this._input?.focus();
+    },
+
+    /**
+     * 手机键盘弹出时 iOS 的布局视口不会缩，只是 visualViewport 变小。
+     * 把 fixed 遮罩限制到「真正看得见的区域」，align-items:center 才会在
+     * 键盘上方的可见区域里居中，而不是留在整屏中心看起来贴到顶部。
+     */
+    _syncToVisualViewport() {
+        const overlay = this._overlay;
+        const vv = globalThis.visualViewport;
+        if (!overlay || !vv) return;
+        overlay.style.top = `${vv.offsetTop}px`;
+        overlay.style.left = `${vv.offsetLeft}px`;
+        overlay.style.width = `${vv.width}px`;
+        overlay.style.height = `${vv.height}px`;
+        overlay.style.right = 'auto';
+        overlay.style.bottom = 'auto';
     },
 
     close() {
@@ -311,6 +337,12 @@ export const GlobalChatSearch = {
         try { this._controller?.abort(); } catch { /* ignore */ }
         this._controller = null;
         this._searching = false;
+        if (this._viewportHandler) {
+            globalThis.visualViewport?.removeEventListener('resize', this._viewportHandler);
+            globalThis.visualViewport?.removeEventListener('scroll', this._viewportHandler);
+            globalThis.removeEventListener?.('resize', this._viewportHandler);
+            this._viewportHandler = null;
+        }
         this._overlay?.remove();
         this._overlay = null;
         this._input = null;

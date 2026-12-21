@@ -29,7 +29,7 @@ import { PhoneContactsModule } from '../modules/PhoneContacts.js';
 import { ChatRecordsModule } from '../modules/ChatRecords.js';
 import { isCooldownSatisfied } from '../modules/shared/tool-cadence.js';
 import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
-import { findMatchingMessageIndex } from '../modules/GlobalChatSearch.js';
+import { findMatchingMessageIndex, GlobalChatSearch } from '../modules/GlobalChatSearch.js';
 
 let passed = 0;
 const queue = [];
@@ -1749,6 +1749,29 @@ test('全局查找：在已打开聊天里定位命中楼层（同条命中 / �
     assert.equal(findMatchingMessageIndex(chat, 'hello nothing'), 1, '关键词跨多条消息时定位到补齐最后一个词的那条');
     assert.equal(findMatchingMessageIndex(chat, '不存在的词'), -1);
     assert.equal(findMatchingMessageIndex([], 'x'), -1);
+});
+
+test('全局查找：手机键盘弹出（visualViewport 缩小）后，遮罩跟着可见区域收小，弹窗仍在可见区域居中', () => {
+    const had = Object.prototype.hasOwnProperty.call(globalThis, 'visualViewport');
+    const old = globalThis.visualViewport;
+    try {
+        const fake = { style: {} };
+        globalThis.visualViewport = { offsetTop: 40, offsetLeft: 0, width: 390, height: 500 };
+        GlobalChatSearch._syncToVisualViewport.call({ _overlay: fake });
+        assert.equal(fake.style.top, '40px');
+        assert.equal(fake.style.height, '500px');
+        assert.equal(fake.style.width, '390px');
+        assert.equal(fake.style.right, 'auto');
+        assert.equal(fake.style.bottom, 'auto');
+        // 没有 visualViewport 的环境不能报错，保底 CSS inset:0 + align-items:center 仍然生效
+        delete globalThis.visualViewport;
+        const fallback = { style: {} };
+        GlobalChatSearch._syncToVisualViewport.call({ _overlay: fallback });
+        assert.deepEqual(fallback.style, {});
+    } finally {
+        if (had) globalThis.visualViewport = old;
+        else delete globalThis.visualViewport;
+    }
 });
 
 test('后端功能分类：显示优化里除了需要后端的 Logo 替换，其余是纯前端', () => {

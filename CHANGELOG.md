@@ -1,3 +1,11 @@
+## 1.19.41 — 2026-12-21
+
+### 手机键盘弹出时全局查找弹窗不再贴顶
+
+- iOS 弹键盘时布局视口不缩、只有 `visualViewport` 变矮；原来的 fixed 遮罩 `inset:0` 还是整屏高，`align-items:center` 居中在整屏中心，于是可见部分看起来跑到顶部。
+- 打开全局查找后把遮罩的 top/left/width/height 同步到 `window.visualViewport`，并监听它的 resize/scroll 与 window resize；键盘弹出/收起时实时重算，弹窗在键盘上方的可见区域里继续居中。
+- 遮罩改 `box-sizing:border-box`，弹窗 `max-height` 改用 `100%`（不再依赖 `86vh`，因为 `vh` 不会跟着手机键盘缩）；无 `visualViewport` 的环境保留原 CSS 兜底。新增一条测试。
+
 ## 1.19.40 — 2026-12-21
 
 ### 全局查找弹窗改回纯主题配色：不再写死任何色值
