@@ -1,3 +1,11 @@
+## 1.19.40 — 2026-12-21
+
+### 全局查找弹窗改回纯主题配色：不再写死任何色值
+
+- 1.19.39 的固定深色底（`#1e2327` 等）全部撤掉。现在底板用 `rgb(from var(--SmartThemeChatTintColor) r g b / 1)`：只取主题 tint 的 RGB、强制 alpha=1（有些主题把它的 alpha 设成 0，直接拿会透明），所以白天是浅色底、晚上是深色底；文字用 `--SmartThemeBodyColor`。
+- 输入框 / 按钮 / 结果项用 `color-mix(in srgb, var(--SmartThemeBodyColor) 7~16%, 底板)` 做同主题的浅深层次；边框、悬停、命中高亮全部用 `--SmartThemeBorderColor` / `--SmartThemeQuoteColor` 等主题变量。遮罩只留 `backdrop-filter: blur()`，不再画黑色半透明层。
+- 没有固定 hex / rgba 配色；配色随当前主题和昼夜切换。
+
 ## 1.19.39 — 2026-12-21
 
 ### 全局查找弹窗：实色底板 + 页面正中

@@ -1,4 +1,4 @@
-globalThis.__STMD_VERSION__ = "1.19.39";
+globalThis.__STMD_VERSION__ = "1.19.40";
 globalThis.__STMD_EXT_ROOT__ = new URL('.', import.meta.url).href;
 import*as Pt from"../../../../script.js";import{extension_settings as Ot}from"../../../../scripts/extensions.js";import*as Le from"../../../../script.js";import{extension_settings as to}from"../../../../scripts/extensions.js";var q=t=>String(t??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;"),b=(...t)=>{globalThis.__stmdDebug&&console.log("[小美化集]",...t)};function xs(){let t=globalThis.__STMD_EXT_ROOT__;return typeof t=="string"&&t?new URL(t):new URL("../../",import.meta.url)}function fa(){let t=globalThis.__STMD_VERSION__;return typeof t=="string"&&t?t:""}var At={name:"model_display",CURRENT_SCRIPT_VERSION:"1.6.0",_manifestVersion:null,modelHistory:{},chatContentObserver:null,chatContainerObserver:null,processingMessages:new Set,pendingProcessing:new Map,iconCache:new Map,failedAutoIcons:new Set,_rerenderTimer:null,_restoreTimer:null,knownBrands:["claude","deepseek","doubao","gemini","glm","gpt","grok","kimi","qwen"],defaultSettings:Object.freeze({enabled:!0,fontSize:"0.85em",prefix:"",suffix:"",modelNameOverrides:{},enableIconSystem:!1,autoMatchOfficial:!0,officialColorMode:"original",matchDisplayMode:"normal",iconRules:[]}),escapeHTML(t){return q(t)},init(){this.getSettings().enabled&&(this.startObservers(),this.restoreAllFromHistory(),this.scheduleRestores(),this.bindChatEvents()),this.checkForUpdates(),b("[模块-模型显示] 初始化成功。")},getSettings(){to[this.name]||(to[this.name]={...this.defaultSettings});let t=to[this.name];for(let e of Object.keys(this.defaultSettings))Object.hasOwnProperty.call(t,e)||(t[e]=this.defaultSettings[e]);return(typeof t.modelNameOverrides!="object"||t.modelNameOverrides===null)&&(t.modelNameOverrides={}),Array.isArray(t.iconRules)||(t.iconRules=[]),t},saveSettings(){Le.saveSettingsDebounced(),clearTimeout(this._rerenderTimer),this._rerenderTimer=setTimeout(()=>{this._rerenderTimer=null,this.rerenderAllModelNames()},250)},renderSettingsHtml(){let t=this.getSettings(),e=Object.entries(t.modelNameOverrides).map(([n,r],o)=>this.renderOverrideRow(n,r,o)).join(""),s=(t.iconRules||[]).map((n,r)=>this.renderIconRuleRow(n,r)).join("");return`
         <div id="model_display_options_wrapper">
@@ -1622,6 +1622,16 @@ ${i}`),!window.confirm(`${a}
 
 仍要现在开启「${t}」吗？`;try{return globalThis.confirm(e)}catch{return!1}}var su=["presetSaveWithEntry","presetLock","presetRegex"],ag={presetSaveWithEntry:"预设：保存条目时同步保存预设",presetLock:"预设：防误触锁定",presetRegex:"预设：内置正则随预设生效"},lg=Object.fromEntries(su.map(t=>[t,!1])),cg="completion_prompt_manager_popup_entry_form_save",Cr="stmd_preset_lock_btn",dg="#openai_settings input, #openai_settings select, #openai_settings textarea",ug=new Set(["stream_toggle","openai_show_thoughts"]);function $r(){let t=Xd.misc_beautify||(Xd.misc_beautify={});t.display||(t.display={});for(let[e,s]of Object.entries(lg))t.display[e]===void 0&&(t.display[e]=s);return t.display}function mg(){try{ds.saveSettingsDebounced?.()}catch(t){b("[显示优化] 预设安全设置保存失败",t)}}var nu={name:"preset_safety",_originalRegexOrder:null,_lockMap:new Map,_lockObserver:null,_lockButton:null,_lockButtonClick:null,_saveClick:null,_presetChanged:null,init(){if($r(),globalThis.__stmdPresetSafety=this,this._originalRegexOrder||(this._originalRegexOrder=Object.keys(cs)),this._saveClick||(this._saveClick=t=>this.handleDocumentClick(t),document.addEventListener("click",this._saveClick)),!this._presetChanged){let t=ds.eventSource,e=ds.event_types?.OAI_PRESET_CHANGED_AFTER||"oai_preset_changed_after";t?.on&&(this._presetChanged=()=>{this.applyRegex(),setTimeout(()=>this.applyLock(),0)},t.on(e,this._presetChanged))}this.applyRegex(),this.applyLock()},isEnabled(t){return!!$r()[t]},setEnabled(t,e){su.includes(t)&&(e&&!ce(ag[t])||($r()[t]=!!e,mg(),t==="presetLock"&&this.applyLock(),t==="presetRegex"&&this.applyRegex()))},refreshFeatureBadge(t){let e=X.find(n=>n.id===t);if(!e)return;let s=ye.stateOf(t);ye.setState(e,s.state==="ready"?s:{state:"ready",detail:"前端功能（不依赖后端）"})},handleDocumentClick(t){!this.isEnabled("presetSaveWithEntry")||!(t.target instanceof Element&&t.target.closest(`#${cg}`))||setTimeout(()=>{if(!this.isEnabled("presetSaveWithEntry"))return;let s=document.getElementById("update_oai_preset");if(!s){b("[显示优化] 找不到「更新当前预设」按钮，无法同步保存预设");return}s.click()},0)},shouldLock(t){return!(!t||ug.has(t.id)||t.closest("#completion_prompt_manager, #completion_prompt_manager_popup")||t.closest(`#${Cr}`))},applyLock(){if(this.ensureLockButton(),!this.isEnabled("presetLock")){this._lockObserver?.disconnect(),this._lockObserver=null,this.unlockFields(),this.syncLockButton();return}let e=document.getElementById("openai_settings");e&&(this._lockObserver||(this._lockObserver=new MutationObserver(()=>{this.isEnabled("presetLock")&&this.lockFields()}),this._lockObserver.observe(e,{childList:!0,subtree:!0})),this.lockFields(),this.syncLockButton())},lockFields(){for(let t of document.querySelectorAll(dg))(t instanceof HTMLInputElement||t instanceof HTMLSelectElement||t instanceof HTMLTextAreaElement)&&(!this.shouldLock(t)||this._lockMap.has(t)||t.disabled||(this._lockMap.set(t,!0),t.disabled=!0))},unlockFields(){for(let t of this._lockMap.keys())t.isConnected&&(t.disabled=!1);this._lockMap.clear()},ensureLockButton(){let t=document.getElementById("import_oai_preset")?.parentElement;if(!t)return;let e=document.getElementById(Cr);e||(e=document.createElement("div"),e.id=Cr,e.className="margin0 menu_button menu_button_icon interactable",e.tabIndex=0,e.setAttribute("role","button"),this._lockButtonClick=()=>{let s=!this.isEnabled("presetLock");this.setEnabled("presetLock",s),this.refreshFeatureBadge("presetLock")},e.addEventListener("click",this._lockButtonClick),e.addEventListener("keydown",s=>{s.key!=="Enter"&&s.key!==" "||(s.preventDefault(),this._lockButtonClick())})),e.parentElement!==t&&t.prepend(e),this._lockButton=e,this.syncLockButton()},syncLockButton(){let t=this._lockButton;if(!t)return;let e=this.isEnabled("presetLock");t.innerHTML=e?'<i class="fa-fw fa-solid fa-lock"></i>':'<i class="fa-fw fa-solid fa-unlock"></i>',t.title=e?"预设防误触：已锁定（点击解锁）":"预设防误触：未锁定（点击锁定）",t.setAttribute("aria-pressed",String(e)),t.style.color=e?"var(--active)":""},setRegexOrder(t){let e=Object.keys(cs);if(e.join("|")===t.join("|"))return;let s=Object.fromEntries(e.map(n=>[n,cs[n]]));for(let n of e)delete cs[n];for(let n of t)n in s&&(cs[n]=s[n])},applyRegex(){let t=this._originalRegexOrder||["GLOBAL","PRESET","SCOPED"];if(!this.isEnabled("presetRegex")){this.setRegexOrder(t);return}this.setRegexOrder(["PRESET",...t.filter(e=>e!=="PRESET")]);try{let e=globalThis.SillyTavern?.getContext?.(),s=e?.chatCompletionSettings?.extensions?.regex_scripts;if(!Array.isArray(s)||s.length===0)return;let n=typeof Zd=="function"?Zd():"openai",r=e?.chatCompletionSettings?.preset_settings_openai||(typeof tu=="function"?tu():"");if(!n||!r||typeof eu=="function"&&eu(n,r))return;typeof Qd=="function"&&Qd(n,r),e?.reloadCurrentChat?.()}catch(e){b("[显示优化] 预设正则自动放行失败",e)}},debugInfo(){return{settings:{...$r()},regexOrder:Object.keys(cs),lockedCount:this._lockMap.size,lockButton:!!document.getElementById(Cr)}}};import*as at from"../../../../script.js";import{extension_settings as ru}from"../../../../scripts/extensions.js";import{oai_settings as us}from"../../../../scripts/openai.js";import{power_user as Js}from"../../../../scripts/power-user.js";var Oi={chatRenderWindow:!1,presetMaxContext:!1,presetLorebookRecommended:!1,presetDisableIncompatible:!1},hg={chatRenderWindow:"聊天：只渲染最近 N 条消息",presetMaxContext:"预设：最大化上下文长度",presetLorebookRecommended:"预设：世界书推荐全局设置",presetDisableIncompatible:"预设：禁用不兼容选项"},Ar=2e6,pg={scan_depth:2,context_percentage:100,budget_cap:0,min_activations:0,max_depth:0,max_recursion_steps:0,insertion_strategy:"character_first",include_names:!1,recursive:!0,case_sensitive:!1,match_whole_words:!1,use_group_scoring:!1,overflow_alert:!1},fg={auto_fix_generated_markdown:!1,trim_sentences:!1,forbid_external_media:!1,encode_tags:!1,allow_name1_display:!0,allow_name2_display:!0};function Pi(){let t=ru.misc_beautify||(ru.misc_beautify={});t.display||(t.display={});for(let[e,s]of Object.entries(Oi))t.display[e]===void 0&&(t.display[e]=s);return t.display}function gg(){try{at.saveSettingsDebounced?.()}catch(t){b("[性能优化] 设置保存失败",t)}}var ou={name:"tavern_optimize",_bound:!1,_presetChanged:null,_messageHandler:null,_deleteHandler:null,init(){Pi(),globalThis.__stmdTavernOptimize=this,this.bindEvents(),this.applyChatRenderWindow(),this.applyPresetMaxContext(),this.isEnabled("presetLorebookRecommended")&&this.applyRecommendedLorebook(),this.isEnabled("presetDisableIncompatible")&&this.applyIncompatibleOptions()},isEnabled(t){return!!Pi()[t]},setEnabled(t,e){t in Oi&&(e&&!ce(hg[t])||(Pi()[t]=!!e,gg(),t==="chatRenderWindow"&&this.applyChatRenderWindow(),t==="presetMaxContext"&&this.applyPresetMaxContext(),t==="presetLorebookRecommended"&&e&&this.applyRecommendedLorebook(),t==="presetDisableIncompatible"&&e&&this.applyIncompatibleOptions()))},bindEvents(){if(this._bound)return;this._bound=!0;let t=at.eventSource,e=at.event_types||{};this._messageHandler=n=>{if(!this.isEnabled("chatRenderWindow"))return;let r=at.chat||[];Number(n)>=r.length-1&&this.trimRenderedMessages()};for(let n of[e.CHARACTER_MESSAGE_RENDERED,e.USER_MESSAGE_RENDERED])n&&t?.on?.(n,this._messageHandler);this._deleteHandler=()=>{this.isEnabled("chatRenderWindow")&&this.auditChatMessages()},e.MESSAGE_DELETED&&t?.on?.(e.MESSAGE_DELETED,this._deleteHandler),this._presetChanged=()=>this.applyPresetMaxContext();let s=e.OAI_PRESET_CHANGED_AFTER||"oai_preset_changed_after";t?.on&&t.on(s,this._presetChanged)},applyChatRenderWindow(){let t=this.isEnabled("chatRenderWindow"),e=$("#chat_truncation, #chat_truncation_counter"),s=e.parent().find('[data-i18n="# Messages to Load"]');if(t){let r=s.text();r&&(s.attr("data-stmd-original-text",r),r==="# Msg. to Load"?s.text("# Msg. to Render"):r==="要加载 # 条消息"?s.text("要渲染 # 条消息"):r==="每頁載入的訊息數"&&s.text("每頁渲染的訊息數")),e.attr("step",1);return}let n=s.attr("data-stmd-original-text");n&&s.text(n),e.attr("step",5)},trimRenderedMessages(){let t=Number(Js.chat_truncation)||0;if(!(t>0))return;let e=$("#chat > .mes");if(e.length<=t)return;e.slice(0,e.length-t).remove(),e=$("#chat > .mes");let s=Number(e.first().attr("mesid")),n=$("#show_more_messages");s>0&&n.length===0?$("#chat").append('<div id="show_more_messages">Show more messages</div>'):s===0&&n.length>0&&n.remove()},async auditChatMessages(){let t=Number(Js.chat_truncation)||0;if(!(t>0))return;let e=at.chat||[],s=$("#chat > .mes").first().attr("mesid"),n=s?Number(s):void 0;if(n===void 0||e.length-t<n){let r=[];for(let o=Math.max(0,e.length-t);o<(n??e.length);o++)r.push(o);for(let o of r){let i=e[o];if(!i||typeof at.addOneMessage!="function")continue;at.addOneMessage(i,{insertBefore:n,forceId:o,scroll:!1});let a=i.is_user?at.event_types?.USER_MESSAGE_RENDERED:at.event_types?.CHARACTER_MESSAGE_RENDERED;a&&await at.eventSource?.emit?.(a,o)}at.scrollChatToBottom?.({waitForFrame:!0})}},applyPresetMaxContext(){if(this.isEnabled("presetMaxContext"))try{if(us.max_context_unlocked===!0&&us.openai_max_context===Ar)return;let t=$("#oai_max_context_unlocked"),e=$("#openai_max_context");if(!e.length)return;t.prop("checked",!0).trigger("input"),e.attr("max",Ar).val(Ar).trigger("input"),us.max_context_unlocked=!0,us.openai_max_context=Ar}catch(t){b("[性能优化] 最大化上下文失败",t)}},applyRecommendedLorebook(){try{let t=pg,e=(r,o)=>$(r).val(o);e("#world_info_depth",t.scan_depth),e("#world_info_budget",t.context_percentage),e("#world_info_budget_cap",t.budget_cap),e("#world_info_min_activations",t.min_activations),e("#world_info_min_activations_depth_max",t.max_depth),e("#world_info_max_recursion_steps",t.max_recursion_steps);let s={evenly:0,character_first:1,global_first:2}[t.insertion_strategy];$("#world_info_character_strategy").val(s);let n=(r,o)=>$(r).prop("checked",!!o);n("#world_info_include_names",t.include_names),n("#world_info_recursive",t.recursive),n("#world_info_case_sensitive",t.case_sensitive),n("#world_info_match_whole_words",t.match_whole_words),n("#world_info_use_group_scoring",t.use_group_scoring),n("#world_info_overflow_alert",t.overflow_alert),$("#world_info_depth, #world_info_budget, #world_info_budget_cap, #world_info_min_activations, #world_info_min_activations_depth_max, #world_info_max_recursion_steps, #world_info_include_names, #world_info_recursive, #world_info_case_sensitive, #world_info_match_whole_words").trigger("input"),$("#world_info_character_strategy, #world_info_use_group_scoring, #world_info_overflow_alert").trigger("change")}catch(t){b("[性能优化] 写入世界书推荐设置失败",t)}},applyIncompatibleOptions(){try{let t=!1;for(let[e,s]of Object.entries(fg)){if(Js[e]===s)continue;Js[e]=s;let n=document.getElementById(e);n instanceof HTMLInputElement&&(n.checked=s),t=!0}t&&at.saveSettingsDebounced?.()}catch(t){b("[性能优化] 禁用不兼容选项失败",t)}},debugInfo(){return{settings:Object.fromEntries(Object.keys(Oi).map(t=>[t,this.isEnabled(t)])),chatTruncation:Js.chat_truncation,renderedMessages:$("#chat > .mes").length,maxContextUnlocked:us.max_context_unlocked,openaiMaxContext:us.openai_max_context}}};import*as Qs from"../../../../script.js";var iu="stmd-global-chat-search-style",nt="stmd-global-chat-search",Di="stmd-global-search-hit",ms=100,bg="/scripts/group-chats.js",_g=`
 #${nt} {
+    /*
+     * 颜色全从主题变量派生，不写死：
+     *   --SmartThemeChatTintColor 在白天是浅色、夜间是深色，但主题常把 alpha 调成 0；
+     *   用 rgb(from ... / 1) 只取它的 RGB、强制不透明，就能得到随昼夜切换的实色底板。
+     */
+    --stmd-gs-surface: rgb(from var(--SmartThemeChatTintColor) r g b / 1);
+    --stmd-gs-raised: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, var(--stmd-gs-surface));
+    --stmd-gs-raised-hover: color-mix(in srgb, var(--SmartThemeBodyColor) 16%, var(--stmd-gs-surface));
+    --stmd-gs-line: color-mix(in srgb, var(--SmartThemeBodyColor) 24%, transparent);
+
     position: fixed;
     inset: 0;
     z-index: 10050;
@@ -1629,8 +1639,10 @@ ${i}`),!window.confirm(`${a}
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(0, 0, 0, .58);
+    background: transparent;
     backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    filter: none;
 }
 #${nt} .stmd-gs-dialog {
     width: min(760px, 100%);
@@ -1640,12 +1652,10 @@ ${i}`),!window.confirm(`${a}
     gap: 8px;
     padding: 14px;
     border-radius: 12px;
-    border: 1px solid rgba(236, 242, 239, .22);
-    /* 不跟主题的 BlurTint 走：iOS 玻璃主题把它设成 rgba(255,255,255,0) /
-       rgba(247,250,247,.35)，底板会透明到看不清。这里给足不透明底色。 */
-    background: #1e2327;
-    color: #eef2ef;
-    box-shadow: 0 18px 60px rgba(0, 0, 0, .55);
+    border: 1px solid var(--SmartThemeBorderColor);
+    background: var(--stmd-gs-surface);
+    color: var(--SmartThemeBodyColor);
+    box-shadow: 0 18px 60px color-mix(in srgb, var(--SmartThemeBodyColor) 30%, transparent);
 }
 #${nt} .stmd-gs-head,
 #${nt} .stmd-gs-searchrow {
@@ -1658,7 +1668,7 @@ ${i}`),!window.confirm(`${a}
 #${nt} .stmd-gs-close {
     border: 0;
     background: transparent;
-    color: #eef2ef;
+    color: inherit;
     cursor: pointer;
     font-size: 1.3em;
     line-height: 1;
@@ -1668,17 +1678,18 @@ ${i}`),!window.confirm(`${a}
     flex: 1;
     min-width: 0;
     box-sizing: border-box;
-    background-color: #2a3036 !important;
-    color: #f3f6f4 !important;
-    border-color: rgba(236, 242, 239, .26) !important;
+    background-color: var(--stmd-gs-raised) !important;
+    color: var(--SmartThemeBodyColor) !important;
+    border-color: var(--stmd-gs-line) !important;
 }
 #${nt} #stmd-global-search-input::placeholder {
-    color: rgba(233, 240, 235, .58) !important;
+    color: var(--SmartThemeBodyColor);
+    opacity: .56;
 }
 #${nt} #stmd-global-search-go {
-    background-color: #2a3036;
-    color: #eef2ef;
-    border-color: rgba(236, 242, 239, .26);
+    background-color: var(--stmd-gs-raised);
+    color: var(--SmartThemeBodyColor);
+    border-color: var(--stmd-gs-line);
 }
 #${nt} .stmd-gs-status { min-height: 1.3em; font-size: .92em; opacity: .8; }
 #${nt} .stmd-gs-results {
@@ -1692,16 +1703,16 @@ ${i}`),!window.confirm(`${a}
     display: block;
     width: 100%;
     text-align: left;
-    color: #eef2ef;
+    color: inherit;
     cursor: pointer;
-    border: 1px solid rgba(236, 242, 239, .16);
+    border: 1px solid var(--stmd-gs-line);
     border-radius: 8px;
-    background: #242a2f;
+    background: var(--stmd-gs-raised);
     padding: 8px 10px;
 }
 #${nt} .stmd-gs-result:hover,
 #${nt} .stmd-gs-result:focus-visible {
-    background: #2e4541;
+    background: var(--stmd-gs-raised-hover);
     outline: none;
 }
 #${nt} .stmd-gs-title { font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
@@ -1725,8 +1736,8 @@ ${i}`),!window.confirm(`${a}
     scroll-margin-top: 16px;
 }
 @keyframes stmd-global-search-flash {
-    0% { box-shadow: 0 0 0 3px rgba(127,179,159,.95); }
-    100% { box-shadow: 0 0 0 3px rgba(127,179,159,0); }
+    0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--SmartThemeQuoteColor) 95%, transparent); }
+    100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--SmartThemeQuoteColor) 0%, transparent); }
 }
 `;function au(){if(document.getElementById(iu))return;let t=document.createElement("style");t.id=iu,t.textContent=_g,(document.head||document.documentElement).appendChild(t)}function Mr(){return globalThis.SillyTavern?.getContext?.()}function Xs(t,e="info"){try{let s=globalThis.toastr?.[e]||globalThis.toastr?.info;s&&s(t,"全局查找")}catch{}}function yg(t){return String(t||"").trim().toLowerCase().split(/\s+/).filter(Boolean)}function vg(t,e){if(!Array.isArray(t)||!t.length)return-1;let s=yg(e);if(!s.length)return-1;let n=o=>[String(o?.mes??""),String(o?.name??"")].join(`
 `).toLowerCase();for(let o=0;o<t.length;o++){let i=n(t[o]);if(s.every(a=>i.includes(a)))return o}let r=[...s];for(let o=0;o<t.length;o++){let i=n(t[o]);if(r=r.filter(a=>!i.includes(a)),!r.length)return o}for(let o=0;o<t.length;o++){let i=n(t[o]);if(s.some(a=>i.includes(a)))return o}return-1}function Sg(t){if(!t)return"";let e=new Date(t);return Number.isNaN(e.getTime())?"":e.toLocaleString("zh-CN",{hour12:!1})}var lu={name:"global_chat_search",_bound:!1,_overlay:null,_input:null,_status:null,_resultsEl:null,_controller:null,_timer:0,_query:"",_results:[],_searching:!1,_keyHandler:null,init(){globalThis.__stmdGlobalChatSearch=this,au(),!this._bound&&(this._bound=!0,document.addEventListener("click",t=>{(t.target instanceof Element?t.target:null)?.closest?.("#stmd_global_search_open")&&(t.preventDefault(),this.open())}),this._keyHandler=t=>{!(t.ctrlKey||t.metaKey)||!t.shiftKey||String(t.key).toLowerCase()==="f"&&(t.preventDefault(),this._overlay?this.close():this.open())},document.addEventListener("keydown",this._keyHandler))},open(){if(this._overlay){this._input?.focus();return}au();let t=document.createElement("div");t.id=nt,t.setAttribute("role","dialog"),t.setAttribute("aria-modal","true"),t.setAttribute("aria-label","全局查找聊天记录"),t.innerHTML=`

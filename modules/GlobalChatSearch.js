@@ -19,6 +19,16 @@ const GROUP_CHATS_MODULE_URL = '/scripts/group-chats.js';
 
 const STYLE_TEXT = `
 #${OVERLAY_ID} {
+    /*
+     * 颜色全从主题变量派生，不写死：
+     *   --SmartThemeChatTintColor 在白天是浅色、夜间是深色，但主题常把 alpha 调成 0；
+     *   用 rgb(from ... / 1) 只取它的 RGB、强制不透明，就能得到随昼夜切换的实色底板。
+     */
+    --stmd-gs-surface: rgb(from var(--SmartThemeChatTintColor) r g b / 1);
+    --stmd-gs-raised: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, var(--stmd-gs-surface));
+    --stmd-gs-raised-hover: color-mix(in srgb, var(--SmartThemeBodyColor) 16%, var(--stmd-gs-surface));
+    --stmd-gs-line: color-mix(in srgb, var(--SmartThemeBodyColor) 24%, transparent);
+
     position: fixed;
     inset: 0;
     z-index: 10050;
@@ -26,8 +36,10 @@ const STYLE_TEXT = `
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(0, 0, 0, .58);
+    background: transparent;
     backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    filter: none;
 }
 #${OVERLAY_ID} .stmd-gs-dialog {
     width: min(760px, 100%);
@@ -37,12 +49,10 @@ const STYLE_TEXT = `
     gap: 8px;
     padding: 14px;
     border-radius: 12px;
-    border: 1px solid rgba(236, 242, 239, .22);
-    /* 不跟主题的 BlurTint 走：iOS 玻璃主题把它设成 rgba(255,255,255,0) /
-       rgba(247,250,247,.35)，底板会透明到看不清。这里给足不透明底色。 */
-    background: #1e2327;
-    color: #eef2ef;
-    box-shadow: 0 18px 60px rgba(0, 0, 0, .55);
+    border: 1px solid var(--SmartThemeBorderColor);
+    background: var(--stmd-gs-surface);
+    color: var(--SmartThemeBodyColor);
+    box-shadow: 0 18px 60px color-mix(in srgb, var(--SmartThemeBodyColor) 30%, transparent);
 }
 #${OVERLAY_ID} .stmd-gs-head,
 #${OVERLAY_ID} .stmd-gs-searchrow {
@@ -55,7 +65,7 @@ const STYLE_TEXT = `
 #${OVERLAY_ID} .stmd-gs-close {
     border: 0;
     background: transparent;
-    color: #eef2ef;
+    color: inherit;
     cursor: pointer;
     font-size: 1.3em;
     line-height: 1;
@@ -65,17 +75,18 @@ const STYLE_TEXT = `
     flex: 1;
     min-width: 0;
     box-sizing: border-box;
-    background-color: #2a3036 !important;
-    color: #f3f6f4 !important;
-    border-color: rgba(236, 242, 239, .26) !important;
+    background-color: var(--stmd-gs-raised) !important;
+    color: var(--SmartThemeBodyColor) !important;
+    border-color: var(--stmd-gs-line) !important;
 }
 #${OVERLAY_ID} #stmd-global-search-input::placeholder {
-    color: rgba(233, 240, 235, .58) !important;
+    color: var(--SmartThemeBodyColor);
+    opacity: .56;
 }
 #${OVERLAY_ID} #stmd-global-search-go {
-    background-color: #2a3036;
-    color: #eef2ef;
-    border-color: rgba(236, 242, 239, .26);
+    background-color: var(--stmd-gs-raised);
+    color: var(--SmartThemeBodyColor);
+    border-color: var(--stmd-gs-line);
 }
 #${OVERLAY_ID} .stmd-gs-status { min-height: 1.3em; font-size: .92em; opacity: .8; }
 #${OVERLAY_ID} .stmd-gs-results {
@@ -89,16 +100,16 @@ const STYLE_TEXT = `
     display: block;
     width: 100%;
     text-align: left;
-    color: #eef2ef;
+    color: inherit;
     cursor: pointer;
-    border: 1px solid rgba(236, 242, 239, .16);
+    border: 1px solid var(--stmd-gs-line);
     border-radius: 8px;
-    background: #242a2f;
+    background: var(--stmd-gs-raised);
     padding: 8px 10px;
 }
 #${OVERLAY_ID} .stmd-gs-result:hover,
 #${OVERLAY_ID} .stmd-gs-result:focus-visible {
-    background: #2e4541;
+    background: var(--stmd-gs-raised-hover);
     outline: none;
 }
 #${OVERLAY_ID} .stmd-gs-title { font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
@@ -122,8 +133,8 @@ const STYLE_TEXT = `
     scroll-margin-top: 16px;
 }
 @keyframes stmd-global-search-flash {
-    0% { box-shadow: 0 0 0 3px rgba(127,179,159,.95); }
-    100% { box-shadow: 0 0 0 3px rgba(127,179,159,0); }
+    0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--SmartThemeQuoteColor) 95%, transparent); }
+    100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--SmartThemeQuoteColor) 0%, transparent); }
 }
 `;
 
