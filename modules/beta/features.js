@@ -752,6 +752,46 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdPresetDrag?.setEnabled(enabled),
     },
     {
+        id: 'presetSaveWithEntry',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：保存条目时同步保存预设',
+        benefit: '提示词条目弹窗里点保存，顺手把整个预设写回磁盘；切预设不再丢刚才改的条目',
+        note: '监听提示词条目弹窗的「保存」按钮（completion_prompt_manager_popup_entry_form_save）；'
+            + '保存完提示词后触发酒馆原生的「更新当前预设」，和酒馆助手「保存提示词时保存预设」同款但不用它的脚本。'
+            + '只改保存时机，不改条目内容 / 顺序；关掉后恢复酒馆原生行为（只保存到当前页面内存，不写预设文件）。',
+        isEnabled: () => Boolean(globalThis.__stmdPresetSafety?.isEnabled('presetSaveWithEntry')),
+        onToggle: (enabled) => globalThis.__stmdPresetSafety?.setEnabled('presetSaveWithEntry', enabled),
+    },
+    {
+        id: 'presetLock',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：防误触锁定',
+        benefit: '温度 / 上下文 / 采样等预设输入全部锁住，只留流式传输、展示思考、提示词条目和提示词弹窗可改',
+        note: '点预设面板「导入预设」旁的锁头切换；锁着时别点旁边参数，手滑不会改预设。'
+            + '只禁用界面输入、不改数值和预设文件；锁状态会保存。'
+            + '参考酒馆助手「预设防误触」，但修正了它在「预设界面折叠」开启后只锁到一半、解锁又会把原生禁用字段强行打开的问题。',
+        isEnabled: () => Boolean(globalThis.__stmdPresetSafety?.isEnabled('presetLock')),
+        onToggle: (enabled) => globalThis.__stmdPresetSafety?.setEnabled('presetLock', enabled),
+    },
+    {
+        id: 'presetRegex',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：内置正则随预设生效',
+        benefit: '切到带预设正则的预设就自动放行并先于全局正则执行；换掉预设，正则跟着换',
+        note: '用酒馆 1.20.1 原生「预设脚本」数据（extensions.regex_scripts）和原生「允许使用预设正则」开关，'
+            + '不另存、不复制。新增 / 编辑仍用酒馆原生 +Preset 按钮；本项只负责切换预设时自动放行，'
+            + '并保留酒馆助手「预设内置正则」的 预设→全局→角色 执行顺序（不劫持 Object.values，只重排类型枚举）。'
+            + '关掉后恢复酒馆默认顺序；已放行的预设不会撤销。',
+        isEnabled: () => Boolean(globalThis.__stmdPresetSafety?.isEnabled('presetRegex')),
+        onToggle: (enabled) => globalThis.__stmdPresetSafety?.setEnabled('presetRegex', enabled),
+    },
+    {
         id: 'regexDrag',
         backend: false,
         directToggle: true,
