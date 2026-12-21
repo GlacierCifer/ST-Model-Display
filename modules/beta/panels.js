@@ -292,7 +292,13 @@ function renderSplashCustomPanel(body) {
                                 </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_splash_text_line"></div>
-                            <div class="stmd-beta-note">只改打开酒馆时启动遮罩上的那行字（酒馆自己的默认是 Initializing…，会跟随语言）。可以换行（每行居中）；最多 120 个字符（换行也占一个），纯文本，不会当作 HTML。留空保存 = 恢复默认。</div>`;
+                            <div class="stmd-beta-note">只改打开酒馆时启动遮罩上的那行字（酒馆自己的默认是 Initializing…，会跟随语言）。可以换行（每行居中）；最多 120 个字符（换行也占一个），纯文本，不会当作 HTML。留空保存 = 恢复默认。</div>
+                            <div class="stmd-beta-note" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                想错落？点这个小方块复制一个全角空格（U+3000），粘贴到某一行行首即可：
+                                <button type="button" id="stmd_copy_fullwidth_space" title="点击复制全角空格（U+3000）" aria-label="复制全角空格"
+                                    style="font-family:monospace;line-height:1.25;padding:1px 8px;border-radius:4px;border:1px dashed currentColor;background:transparent;color:inherit;cursor:pointer;">&#12288;</button>
+                                <span id="stmd_copy_fullwidth_space_line" aria-live="polite"></span>
+                            </div>`;
 }
 
 /** 读用户选的图片文件成 data URL。 */
@@ -402,6 +408,7 @@ function bindSplashCustomPanel(feature, module, panel) {
     const gearInput = panel.querySelector('#stmd_gear_file');
     const gearSpin = panel.querySelector('#stmd_gear_spin');
     const textInput = panel.querySelector('#stmd_splash_text_input');
+    const copySpace = panel.querySelector('#stmd_copy_fullwidth_space');
     if (!gearPick && !gearReset && !gearSpin && !textInput) return;
     const lineOf = (id) => panel.querySelector('#' + id);
     const setGearLine = (text) => { const el = lineOf('stmd_gear_line'); if (el) el.textContent = text; };
@@ -485,6 +492,28 @@ function bindSplashCustomPanel(feature, module, panel) {
     panel.querySelector('#stmd_splash_text_reset')?.addEventListener('click', async () => {
         setTextLine('正在恢复默认文字…');
         await saveSplashSettings({ text: '' }, setTextLine, '已恢复酒馆默认文字。');
+    });
+    copySpace?.addEventListener('click', async () => {
+        const status = lineOf('stmd_copy_fullwidth_space_line');
+        const show = (text) => { if (status) status.textContent = text; };
+        try {
+            await navigator.clipboard.writeText('\u3000');
+            show('已复制，粘贴到行首即可');
+        } catch {
+            try {
+                const helper = document.createElement('textarea');
+                helper.value = '\u3000';
+                helper.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+                document.body.appendChild(helper);
+                helper.focus();
+                helper.select();
+                const ok = document.execCommand('copy');
+                helper.remove();
+                show(ok ? '已复制，粘贴到行首即可' : '复制失败，请手动输入全角空格');
+            } catch {
+                show('复制失败，请手动输入全角空格');
+            }
+        }
     });
 }
 
