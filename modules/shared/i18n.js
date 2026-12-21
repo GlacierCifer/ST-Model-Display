@@ -11,10 +11,13 @@
  * 关掉 / 非英文 locale：translate() 原样返回中文，等于没装。
  */
 
-const ATTRS = ['title', 'placeholder', 'aria-label'];
+const ATTRS = ['title', 'placeholder', 'aria-label', 'label'];
+const ATTR_SELECTOR = ATTRS.map((name) => `[${name}]`).join(', ');
 // 注意：textarea / contenteditable 的初始文本也是我们界面的一部分（滚动条示例、占位词）；
 // 词典只含我们自己的固定文案，用户输入的数据不会撞上，所以这里只跳过脚本与代码块。
 const SKIP_TAGS = 'script, style, noscript, code, pre';
+// 我们自己的 UI：设置面板、弹窗，以及所有 stmd- 前缀元素（例如人设面板里的分支条、世界书工具条）。
+const OWNED_SELECTOR = '#misc_beautify_settings, dialog.popup, [class*="stmd-"], [id^="stmd_"]';
 
 let observer = null;
 let translateFn = null;
@@ -35,6 +38,7 @@ function getTranslate() {
 const PATTERN_RULES = [
     [/^已隐藏 (\d+) \/ 共 (\d+) 个$/, 'Hidden $1 / $2'],
     [/^前端 ([\d.]+)$/, 'Front-end $1'],
+    [/^前端 ([\d.]+) · 后端 ([\d.]+)$/, 'Front-end $1 · Backend $2'],
     [/^已开启：(\d+) 个文件已物化（酒馆 (.+)）$/, 'On: $1 files materialized (SillyTavern $2)'],
     [/^当前 ([\d.]+)（分支 (.+?) · ([0-9a-f]+)）· 官方最新 (.*)$/, 'Current $1 (branch $2 · $3) · Official latest $4'],
     [/^([\d.]+)（最新）$/, '$1 (latest)'],
@@ -66,6 +70,7 @@ const PATTERN_RULES = [
     [/^现在生效：(#[0-9a-fA-F]+)（页面主色）$/, 'Now applied: $1 (page dominant color)'],
     [/^当前版本：前端 ([\d.]+)(?:，后端 ([\d.]+))?$/, (...m) => `Current version: front-end ${m[1]}` + (m[2] ? `, backend ${m[2]}` : '')],
     [/^当前 ([\d.]+)（分支 (.+?) · ([0-9a-f]+)）· 官方最新 (.*?)（刷新中…）$/, 'Current $1 (branch $2 · $3) · Official latest $4 (refreshing…)'],
+    [/^Current (.+) · Official latest (.+)（刷新中…）$/, 'Current $1 · Official latest $2 (refreshing…)'],
     [/^跟随设备 · 当前设备是(日间|夜间) · 壁纸已是「(.+)」 · 页面底色 → (#[0-9a-fA-F]+)$/, (...m) => `Follow device · currently ${m[1] === '日间' ? 'day' : 'night'} · wallpaper is "${m[2]}" · page background → ${m[3]}`],
     [/^要一起删除关联的世界书「(.+)」吗？$/, 'Delete the linked World Info "$1" too?'],
     [/^角色「(.+)」已删除。$/, 'Character "$1" has been deleted.'],
@@ -82,6 +87,25 @@ const PATTERN_RULES = [
     [/^确定删除选中的 (\d+) 个聊天吗？删除后无法恢复。$/, 'Delete the $1 selected chats? This cannot be undone.'],
     [/^无法确认远端版本（(.+)）。 要直接从仓库更新一次吗？ （跳过版本比对，由服务器 git pull；有本地改动会失败，到时可以选重装）$/, 'Could not confirm the remote version ($1). Update directly from the repository once? (Skips version comparison and runs git pull on the server; local changes will fail — you can choose reinstall then.)'],
     [/^显示已是最新（(.+)）。 要强制更新一次吗？ （跳过版本比对，由服务器 git pull）$/, 'Looks up to date ($1). Force an update once? (Skips version comparison and runs git pull on the server)'],
+    [/^(.+) · 专研可用$/, '$1 · Apple optimizations available'],
+    [/^读取原头像失败（HTTP (\d+)）$/, 'Failed to read the original avatar (HTTP $1)'],
+    [/^上传新头像失败（HTTP (\d+)）$/, 'Failed to upload the new avatar (HTTP $1)'],
+    [/^上传头像失败（HTTP (\d+)）$/, 'Avatar upload failed (HTTP $1)'],
+    [/^已建立分支：(.+)$/, 'Branch created: $1'],
+    [/^建立分支失败：(.+)$/, 'Failed to create branch: $1'],
+    [/^已成为「(.+?)」的分支(.*)$/, 'Now a branch under "$1"$2'],
+    [/^成为分支失败：(.+)$/, 'Failed to join branch: $1'],
+    [/^「(.+?)」是这棵分支树的主角色。移除后，其下的 (\d+) 个角色会全部解组为独立人设；主角色本身保留。$/, '"$1" is the root of this branch tree. Removing it ungroups all $2 personas below as independent personas; the root itself remains.'],
+    [/^「(.+?)」下面还有 (\d+) 个角色。移除后，它和其下的角色都会解组为独立人设。$/, '"$1" has $2 personas below it. Removing it ungroups it and the personas beneath it as independent personas.'],
+    [/^已移除分支：(.+?)，其下 (\d+) 个角色已解组$/, 'Branch removed: $1; $2 personas below were ungrouped'],
+    [/^已移除分支：(.+?)（现在是独立人设）$/, 'Branch removed: $1 (now an independent persona)'],
+    [/^已移除分支：其下 (\d+) 个角色已解组$/, 'Branch removed: $1 personas below were ungrouped'],
+    [/^移除分支失败：(.+)$/, 'Failed to remove branch: $1'],
+    [/^已经在第 (\d+) 位$/, 'Already at position $1'],
+    [/^已移动到第 (\d+) 位$/, 'Moved to position $1'],
+    [/^共 (\d+) 个$/, '$1 total'],
+    [/^同一棵树共 (\d+) 个$/, '$1 in this tree'],
+    [/^当前第 (\d+) 位，移动到第$/, 'Currently #$1, move to #'],
 ];
 
 function patternTranslate(key) {
@@ -166,10 +190,10 @@ export function translateDom(root) {
     if (root.nodeType === 3) { localizeNode(root); return; }
     if (root.nodeType !== 1) return;
 
-    if (root.matches?.('[title], [placeholder], [aria-label]')) {
+    if (root.matches?.(ATTR_SELECTOR)) {
         for (const name of ATTRS) localizeAttr(root, name);
     }
-    for (const el of root.querySelectorAll?.('[title], [placeholder], [aria-label]') || []) {
+    for (const el of root.querySelectorAll?.(ATTR_SELECTOR) || []) {
         for (const name of ATTRS) localizeAttr(el, name);
     }
 
@@ -217,21 +241,34 @@ export function setupI18nDom() {
             subtree: true, childList: true, characterData: true,
             attributes: true, attributeFilter: ATTRS,
         });
-        // 我们自己 callGenericPopup 的弹窗也在 <dialog class="popup"> 里；挂上去时翻一次。
-        if (!observer._stmdDialogsObserved && document.body) {
-            observer._stmdDialogsObserved = true;
-            const dialogObserver = new MutationObserver((mutations) => {
+        // 设置面板之外还有我们注入的 UI（人设分支条、世界书工具条）和 callGenericPopup 的弹窗。
+        // 只翻带 stmd 前缀的元素 / 我们自己的弹窗，不扫聊天正文。
+        if (!observer._stmdGlobalObserved && document.body) {
+            observer._stmdGlobalObserved = true;
+            const ownedObserver = new MutationObserver((mutations) => {
                 for (const m of mutations) {
-                    for (const added of m.addedNodes) {
-                        if (added.nodeType !== 1) continue;
-                        const el = /** @type {HTMLElement} */ (added);
-                        const dlg = el.matches?.('dialog.popup') ? el : el.querySelector?.('dialog.popup');
-                        if (dlg) translateDom(dlg);
+                    if (m.type === 'characterData') {
+                        if (m.target.parentElement?.closest?.(OWNED_SELECTOR)) localizeNode(m.target);
+                    } else if (m.type === 'attributes') {
+                        const el = /** @type {HTMLElement} */ (m.target);
+                        if (el.closest?.(OWNED_SELECTOR)) localizeAttr(el, m.attributeName);
+                    } else {
+                        for (const added of m.addedNodes) {
+                            if (added.nodeType === 3) {
+                                if (added.parentElement?.closest?.(OWNED_SELECTOR)) localizeNode(added);
+                            } else if (added.nodeType === 1) {
+                                const el = /** @type {HTMLElement} */ (added);
+                                if (el.matches?.(OWNED_SELECTOR) || el.closest?.(OWNED_SELECTOR) || el.querySelector?.(OWNED_SELECTOR)) translateDom(el);
+                            }
+                        }
                     }
                 }
             });
-            dialogObserver.observe(document.body, { childList: true });
-            observer._stmdDialogObserver = dialogObserver;
+            ownedObserver.observe(document.body, {
+                subtree: true, childList: true, characterData: true,
+                attributes: true, attributeFilter: ATTRS,
+            });
+            observer._stmdOwnedObserver = ownedObserver;
         }
     };
     attach();
@@ -240,6 +277,7 @@ export function setupI18nDom() {
 /** 测试用：清掉缓存/观察器。 */
 export function resetI18nForTests() {
     try { observer?.disconnect(); } catch { /* ignore */ }
+    try { observer?._stmdOwnedObserver?.disconnect(); } catch { /* ignore */ }
     observer = null;
     translateFn = null;
     translateMap = new Map();
