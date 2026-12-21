@@ -775,8 +775,8 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     // 启动加速补丁归性能页，iOS 修复归内存页
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'perf').map((feature) => feature.id),
-        ['perfPatches', 'saveGzip', 'settingsPersist', 'chatRenderWindow', 'presetMaxContext', 'presetLorebookRecommended', 'presetDisableIncompatible'],
-        '性能页逐项开关顺序：启动加速补丁 → 保存设置压缩 → 设置跨会话复用 → 酒馆助手优化迁移四项',
+        ['perfPatches', 'saveGzip', 'settingsPersist'],
+        '性能页逐项开关顺序：启动加速补丁 → 保存设置压缩 → 设置跨会话复用',
     );
     // 保存压缩 / 设置复用：只保留一个开关，真实状态来自模块本身
     for (const id of ['saveGzip', 'settingsPersist', 'avatarOptimize']) {
@@ -1774,15 +1774,16 @@ test('后端功能分类：显示优化里除了需要后端的 Logo 替换，�
     }
 });
 
-test('显示优化按面板分组：Logo 1、世界书 7、预设 8、正则 2、聊天 2；移动端防溢出收进 iOS 修复', () => {
+test('显示优化按面板分组：Logo 1、世界书 7、预设 11、正则 2、聊天 3；移动端防溢出收进 iOS 修复', () => {
     const html = BetaModule.pageHtml('display');
     const groups = [...html.matchAll(/<details class="stmd-display-group" data-display-group="([^"]+)">/g)].map((m) => m[1]);
     assert.deepEqual(groups, ['酒馆 Logo 替换', '世界书', '预设', '正则', '聊天']);
     const counts = [...html.matchAll(/<summary class="stmd-display-group-head">.*?<small>(\d+) 项<\/small>/g)].map((m) => Number(m[1]));
-    assert.deepEqual(counts, [1, 7, 8, 2, 2]);
+    assert.deepEqual(counts, [1, 7, 11, 2, 3]);
     assert.doesNotMatch(html, /<details class="stmd-display-group"[^>]*\bopen\b/);
-    assert.equal((html.match(/data-beta=/g) || []).length, 20);
-    for (const id of ['presetSaveWithEntry', 'presetLock', 'presetRegex', 'presetChatSquash', 'presetMacroNest']) {
+    assert.equal((html.match(/data-beta=/g) || []).length, 24);
+    for (const id of ['presetSaveWithEntry', 'presetLock', 'presetRegex', 'presetChatSquash', 'presetMacroNest',
+        'chatRenderWindow', 'presetMaxContext', 'presetLorebookRecommended', 'presetDisableIncompatible']) {
         const feature = BETA_FEATURES.find((item) => item.id === id);
         assert.equal(feature?.page, 'display', id + ' 应归到预设的显示优化组');
         assert.equal(feature?.backend, false, id + ' 是纯前端功能');

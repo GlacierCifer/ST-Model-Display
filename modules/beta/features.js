@@ -575,59 +575,6 @@ export const BETA_FEATURES = [
         },
         needsBackend: 'tavern-tools',
     },
-    // ── 从酒馆助手「优化」页迁来的四项（纯前端）──
-    {
-        id: 'chatRenderWindow',
-        backend: false,
-        directToggle: true,
-        page: 'perf',
-        title: '聊天：只渲染最近 N 条消息',
-        benefit: '「要加载 # 条消息」变成「最多渲染 # 条消息」：新回复后旧楼层自动从 DOM 移除，删楼自动补回',
-        note: '对应酒馆助手的 better_message_to_load。数字仍用酒馆原生的「聊天截断」设置（设置里现在是 10）；'
-            + '本项把它的步长改成 1，任何非负数都能填。只减少页面渲染，不删聊天记录；'
-            + '关掉后恢复酒馆原生只限制初始加载的行为（已移出的旧楼层刷新后回来）。',
-        isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('chatRenderWindow')),
-        onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('chatRenderWindow', enabled),
-    },
-    {
-        id: 'presetMaxContext',
-        backend: false,
-        directToggle: true,
-        page: 'perf',
-        title: '预设：最大化上下文长度',
-        benefit: '启动和切换预设时把上下文上限拉到 2,000,000 并解锁；酒馆助手这个优化项的替代',
-        note: '对应 maximize_preset_context_length。它只把上下文滑条 / 预设值改为 2,000,000，不会凭空发送这么多 token；'
-            + '实际能发多少仍由模型和预设决定。注意这是酒馆助手一直打开的行为；关掉本项不会再覆盖当前值。',
-        isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetMaxContext')),
-        onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetMaxContext', enabled),
-    },
-    {
-        id: 'presetLorebookRecommended',
-        backend: false,
-        directToggle: true,
-        page: 'perf',
-        title: '预设：世界书推荐全局设置',
-        benefit: '世界书扫描深度 2 / 预算 100% / 角色优先 / 递归开，对应酒馆助手的推荐值',
-        note: '对应 force_recommended_worldbook_global_settings。会把世界书全局设置写成：深度 2、预算 100%、'
-            + 'min_activations 0、深度上限 0、递归步数 0、character_first、include_names / case_sensitive / '
-            + 'match_whole_words / use_group_scoring / overflow_alert 关、recursive 开。'
-            + '不选书、不动条目。关掉只停止以后覆盖，不会回滚已经写入的值。',
-        isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetLorebookRecommended')),
-        onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetLorebookRecommended', enabled),
-    },
-    {
-        id: 'presetDisableIncompatible',
-        backend: false,
-        directToggle: true,
-        page: 'perf',
-        title: '预设：禁用不兼容选项',
-        benefit: '关掉酒馆助手的预设功能不兼容的自动修复 / 裁剪等选项；酒馆助手一直开着这几项',
-        note: '对应 disable_incompatible_option：auto_fix_generated_markdown、trim_sentences、forbid_external_media、'
-            + 'encode_tags 设为关，allow_name1_display、allow_name2_display 设为开。'
-            + '只改这 6 个用户设置，不碰 API / 提示词。关掉只停止以后覆盖，不会回滚。',
-        isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetDisableIncompatible')),
-        onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetDisableIncompatible', enabled),
-    },
     // ── 酒馆 Logo 替换：上传图 + 三个文本补丁（默认关，开启后物化）──
     {
         id: 'logoPatches',
@@ -916,5 +863,58 @@ export const BETA_FEATURES = [
             + '不改聊天记录、图片文件或顺序。关闭立即恢复所有图片。',
         isEnabled: () => Boolean(globalThis.__stmdChatImages?.isEnabled()),
         onToggle: (enabled) => globalThis.__stmdChatImages?.setEnabled(enabled),
+    },
+    // ── 从酒馆助手「优化」页迁来的四项：都是纯前端，放「显示优化」而不是后端的性能页 ──
+    {
+        id: 'chatRenderWindow',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '聊天：只渲染最近 N 条消息',
+        benefit: '「要加载 # 条消息」变成「最多渲染 # 条消息」：新回复后旧楼层自动从 DOM 移除，删楼自动补回',
+        note: '对应酒馆助手的 better_message_to_load。数字仍用酒馆原生的「聊天截断」设置（设置里现在是 10）；'
+            + '本项把它的步长改成 1，任何非负数都能填。只减少页面渲染，不删聊天记录；'
+            + '关掉后恢复酒馆原生只限制初始加载的行为（已移出的旧楼层刷新后回来）。',
+        isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('chatRenderWindow')),
+        onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('chatRenderWindow', enabled),
+    },
+    {
+        id: 'presetMaxContext',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：最大化上下文长度',
+        benefit: '启动和切换预设时把上下文上限拉到 2,000,000 并解锁；酒馆助手这个优化项的替代',
+        note: '对应 maximize_preset_context_length。它只把上下文滑条 / 预设值改为 2,000,000，不会凭空发送这么多 token；'
+            + '实际能发多少仍由模型和预设决定。注意这是酒馆助手一直打开的行为；关掉本项不会再覆盖当前值。',
+        isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetMaxContext')),
+        onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetMaxContext', enabled),
+    },
+    {
+        id: 'presetLorebookRecommended',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：世界书推荐全局设置',
+        benefit: '世界书扫描深度 2 / 预算 100% / 角色优先 / 递归开，对应酒馆助手的推荐值',
+        note: '对应 force_recommended_worldbook_global_settings。会把世界书全局设置写成：深度 2、预算 100%、'
+            + 'min_activations 0、深度上限 0、递归步数 0、character_first、include_names / case_sensitive / '
+            + 'match_whole_words / use_group_scoring / overflow_alert 关、recursive 开。'
+            + '不选书、不动条目。关掉只停止以后覆盖，不会回滚已经写入的值。',
+        isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetLorebookRecommended')),
+        onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetLorebookRecommended', enabled),
+    },
+    {
+        id: 'presetDisableIncompatible',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        title: '预设：禁用不兼容选项',
+        benefit: '关掉酒馆助手的预设功能不兼容的自动修复 / 裁剪等选项；酒馆助手一直开着这几项',
+        note: '对应 disable_incompatible_option：auto_fix_generated_markdown、trim_sentences、forbid_external_media、'
+            + 'encode_tags 设为关，allow_name1_display、allow_name2_display 设为开。'
+            + '只改这 6 个用户设置，不碰 API / 提示词。关掉只停止以后覆盖，不会回滚。',
+        isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetDisableIncompatible')),
+        onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetDisableIncompatible', enabled),
     },
 ];
