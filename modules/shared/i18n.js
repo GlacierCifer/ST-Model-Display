@@ -106,7 +106,49 @@ const PATTERN_RULES = [
     [/^共 (\d+) 个$/, '$1 total'],
     [/^同一棵树共 (\d+) 个$/, '$1 in this tree'],
     [/^当前第 (\d+) 位，移动到第$/, 'Currently #$1, move to #'],
+    [/^(.+) · 未缓存$/, '$1 · not cached'],
+    [/^当前设备是(日间|夜间)$/, (...m) => `Device is ${m[1] === '日间' ? 'day' : 'night'}`],
+    [/^已固定为(日间|夜间)$/, (...m) => `Fixed to ${m[1] === '日间' ? 'day' : 'night'}`],
+    [/^主题 →「(.+)」$/, 'Theme → "$1"'],
+    [/^主题已是「(.+)」$/, 'Theme is already "$1"'],
+    [/^主题「(.+)」找不到$/, 'Theme "$1" not found'],
+    [/^主题：(日间|夜间)这一档还没选$/, (...m) => `Theme: the ${m[1] === '日间' ? 'day' : 'night'} option is not selected`],
+    [/^壁纸 →「(.+)」（原名 (.+)）$/, 'Wallpaper → "$1" (original name $2)'],
+    [/^壁纸 →「(.+)」$/, 'Wallpaper → "$1"'],
+    [/^壁纸已是「(.+)」$/, 'Wallpaper is already "$1"'],
+    [/^壁纸「(.+)」找不到$/, 'Wallpaper "$1" not found'],
+    [/^壁纸：(日间|夜间)这一档还没选$/, (...m) => `Wallpaper: the ${m[1] === '日间' ? 'day' : 'night'} option is not selected`],
+    [/^页面底色 → (.+)$/, 'Page background → $1'],
+    [/^欢迎页稳定 ([\d.]+) 秒$/, 'Welcome screen stable $1 s'],
+    [/^扩展就绪 ([\d.]+) 秒$/, 'Extensions ready $1 s'],
+    [/^欢迎页稳定 等待中$/, 'Welcome screen stable: waiting'],
+    [/^完全稳定 ([\d.]+) 秒$/, 'Fully settled $1 s'],
+    [/^完全稳定 —$/, 'Fully settled —'],
+    [/^欢迎页 ([\d.]+) 秒$/, 'Welcome screen $1 s'],
+    [/^欢迎页 —$/, 'Welcome screen —'],
+    [/^长任务 · 0 个 \/ —（最长 —）$/, 'Long tasks · 0 / — (longest —)'],
+    [/^长任务 · (\d+) 个 \/ ([\d.]+ 秒|—)（最长 ([\d.]+ 秒|—)）$/, 'Long tasks · $1 / $2 (longest $3)'],
+    [/^导航 → 遮罩解除 · ≤ ([\d.]+) 秒（扩展加载时已解除）$/, 'Navigation → splash gone · ≤ $1 s (already gone when extensions loaded)'],
+    [/^· 未启用：(.+)$/, (...m) => ' · Off: ' + m[1].split('、').map((name) => lookupFixed(name)).join(', ')],
+    [/^· (\d+) 项官方修复$/, ' · $1 fixed upstream'],
+    [/^· (\d+) 项未兼容（酒馆 (.+) 不在已审计区间）$/, ' · $1 unsupported (SillyTavern $2 is outside the audited range)'],
+    [/^· (\d+) 项未兼容$/, ' · $1 unsupported'],
+    [/^后端版本 (.+)，低于 0\.8\.14：没有设置指纹 \/ SW 接口$/, 'Backend version $1 is below 0.8.14: no settings fingerprint / SW API'],
+    [/^不是后端问题：(.+)。Service Worker 需要 https 或 localhost；iOS App 的 WebView 不支持（请用 Safari 打开同一地址）$/, (...m) => 'Not a backend problem: ' + m[1].split('；').map((reason) => {
+        if (reason === '浏览器没有 Service Worker（或已被禁用）') return 'The browser has no Service Worker (or it is disabled)';
+        if (reason === '浏览器条件不满足') return 'Browser requirements not met';
+        const ctxMatch = /^页面不是安全上下文（当前地址 (.+)）$/.exec(reason);
+        if (ctxMatch) return `This page is not a secure context (current address ${ctxMatch[1]})`;
+        return reason;
+    }).join('; ') + '. Service Worker requires https or localhost; the iOS App\'s WebView does not support it (open the same address in Safari).'],
 ];
+
+/** 把词典里已经有的词条直接查出来（用于「未启用：名称列表」这种拼接）。 */
+function lookupFixed(text) {
+    const tr = getTranslate();
+    if (!tr) return text;
+    try { return tr(text) || text; } catch { return text; }
+}
 
 function patternTranslate(key) {
     let locale = '';
@@ -160,6 +202,15 @@ export function translateText(raw) {
     let out = key;
     try { out = tr(key) || key; } catch { out = key; }
     translateMap.set(key, out);
+    if (out === key && key.includes(' · ')) {
+        const pieces = key.split(' · ');
+        const mapped = pieces.map((piece) => translateText(piece).trim());
+        if (mapped.some((piece, i) => piece !== pieces[i].trim())) {
+            const joined = mapped.join(' · ');
+            translateMap.set(key, joined);
+            return joined;
+        }
+    }
     if (out === key) return value;
     const at = value.indexOf(key);
     return value.slice(0, at) + out + value.slice(at + key.length);
