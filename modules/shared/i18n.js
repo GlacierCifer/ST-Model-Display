@@ -141,6 +141,11 @@ const PATTERN_RULES = [
         if (ctxMatch) return `This page is not a secure context (current address ${ctxMatch[1]})`;
         return reason;
     }).join('; ') + '. Service Worker requires https or localhost; the iOS App\'s WebView does not support it (open the same address in Safari).'],
+    [/^当前显示：自定义齿轮（(\d+) KB）$/, 'Currently showing: custom gear ($1 KB)'],
+    [/^当前显示：自定义 Logo（(\d+) KB）$/, 'Currently showing: custom Logo ($1 KB)'],
+    [/^上传失败：(.+)$/, 'Upload failed: $1'],
+    [/^恢复失败：(.+)$/, 'Restore failed: $1'],
+    [/^保存失败：(.+)$/, 'Save failed: $1'],
 ];
 
 /** 把词典里已经有的词条直接查出来（用于「未启用：名称列表」这种拼接）。 */

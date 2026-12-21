@@ -594,9 +594,10 @@ export const BETA_FEATURES = [
             return list.length > 0 && list.every((item) => item.status === 'applied');
         },
         title: '酒馆 Logo 替换',
-        note: '一张图替换酒馆的 Logo：登录页、欢迎页、启动画面会统一指到 /img/stmd-logo.png。'
-            + '先在上传区域选图（会转 PNG、最长边 1024），再打开上面的开关（物化 3 个文本补丁）。'
-            + '关掉开关只还原源码里的引用，不改官方 logo.png；你上传的图还会留着。',
+        note: '一张图替换酒馆的 Logo：登录页、欢迎页、启动画面会统一指到 /img/stmd-logo.png；'
+            + '还能自定义启动遮罩的旋转齿轮和初始化文字（在下面上传 / 填写后才会生效）。'
+            + '先在上传区域选图（PNG / JPG 会转 PNG、最长边 1024；GIF / WebP 保留动图），再打开上面的开关（物化 4 个补丁）。'
+            + '关掉开关只还原源码里的引用和启动画面改动，不改官方 logo.png；你上传的图和文字还会留着。',
         probePath: '/api/plugins/tavern-tools/patches?group=logo',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
@@ -613,14 +614,14 @@ export const BETA_FEATURES = [
             return { state: 'ready', detail: `已关闭：官方 Logo（自定义图${custom ? '已保存' : '未上传'}）`, body };
         },
         toggleAction: (enabled) => ({
-            label: enabled ? '开启 Logo 替换' : '关闭 Logo 替换',
+            label: enabled ? '开启 Logo 与启动画面自定义' : '关闭 Logo 与启动画面自定义',
             path: '/api/plugins/tavern-tools/patches/group',
             method: 'POST',
             body: { group: 'logo', enabled },
             refresh: true,
             confirm: enabled
-                ? '开启 = 把登录页 / 欢迎页 / 启动画面的 Logo 地址改成自定义图片（物化 3 个文件）。\n\n还没上传自定义图的话会先显示官方图的副本。确定开启吗？'
-                : '关闭 = 把这 3 处 Logo 地址还原成官方的 /img/logo.png。\n上传的图片会保留，下次开启不用重传。\n\n确定关闭吗？',
+                ? '开启 = 物化 Logo、启动画面齿轮和初始化文字的补丁。\n\n还没上传自定义图的话会先显示官方图的副本；齿轮 / 文字没设置就保持酒馆默认。确定开启吗？'
+                : '关闭 = 还原所有 Logo / 启动画面补丁：Logo 指回 /img/logo.png，齿轮和文字恢复默认。\n上传的图与文字会保留，下次开启不用重来。\n\n确定关闭吗？',
         }),
         renderPanel: (feature, module) => renderLogoPanel(feature, module),
         bindPanel: (feature, module, panel) => bindLogoPanel(feature, module, panel),

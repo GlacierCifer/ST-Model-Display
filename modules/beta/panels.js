@@ -225,7 +225,8 @@ export function bindPatchesPanel(feature, module, panel) {
     });
 }
 
-/** 酒馆 Logo 替换：三个文本补丁 + 上传自己的一张图。 */
+/** 酒馆 Logo / 启动画面：Logo 图 + 旋转齿轮 + 初始化文字（都是启动/登录显示的静态资源）。
+ * 后两项需要后端 0.8.101+ 返回 body.splash 才会挂出来；旧后端仍保持原来的 Logo 区块。 */
 export function renderLogoPanel(feature, module) {
     const body = module.stateOf(feature.id).body || {};
     const info = body.customLogo || {};
@@ -241,12 +242,95 @@ export function renderLogoPanel(feature, module) {
                                     <div class="stmd-beta-actions">
                                         <button type="button" id="stmd_logo_upload">上传图片…</button>
                                         <button type="button" id="stmd_logo_reset">恢复默认图</button>
-                                        <input type="file" id="stmd_logo_file" accept="image/png,image/jpeg,image/webp" style="display:none;">
+                                        <input type="file" id="stmd_logo_file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;">
                                     </div>
                                 </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_logo_line"></div>
-                            <div class="stmd-beta-note">支持 PNG / JPG / WebP；会自动转成 PNG，最长边 1024 像素，保留透明。关闭上面的开关会恢复官方 Logo（上传的图会保留，下次开启不用重传）。要让浏览器立即看到新图，刷新页面即可。</div>`;
+                            <div class="stmd-beta-note">支持 PNG / JPG / WebP / GIF。PNG / JPG 会自动转成 PNG（最长边 1024 像素，保留透明）；GIF / WebP 原样上传，保留动图（不缩尺寸）。关闭上面的开关会恢复官方 Logo（上传的图会保留，下次开启不用重传）。上传或换图后刷新页面才能看到新图。</div>${renderSplashCustomPanel(body)}`;
+}
+
+/** 启动画面「旋转齿轮 / 初始化文字」两个自定义点的面板（后端 0.8.101+）。 */
+function renderSplashCustomPanel(body) {
+    const splash = body?.splash;
+    if (!splash) return '';
+    const gear = splash.gear || {};
+    const gearKB = Math.max(1, Math.round((Number(gear.size) || 0) / 1024));
+    const text = String(splash.text || '');
+    const gearSpin = splash.gearSpin !== false;
+    const previewBox = 'width:96px;height:96px;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);';
+    const gearPreview = gear.custom
+        ? `<img id="stmd_gear_preview" class="${gearSpin ? 'fa-spin' : ''}" src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="当前齿轮" style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">`
+        : `<div id="stmd_gear_preview" aria-hidden="true" style="${previewBox}"><i class="fa-solid fa-gear fa-spin" style="font-size:2.5rem;opacity:.8;"></i></div>`;
+    return `
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>旋转齿轮</b></div>
+                            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+                                ${gearPreview}
+                                <div>
+                                    <div class="stmd-beta-note" id="stmd_gear_info">当前显示：${gear.custom ? `自定义齿轮（${gearKB} KB）` : '酒馆默认齿轮'}</div>
+                                    <div class="stmd-beta-actions">
+                                        <button type="button" id="stmd_gear_upload">上传图片…</button>
+                                        <button type="button" id="stmd_gear_reset">恢复默认齿轮</button>
+                                        <input type="file" id="stmd_gear_file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;">
+                                    </div>
+                                    <label class="checkbox_label" title="酒馆原本用 CSS 的 fa-spin 让 Font Awesome 齿轮每 2 秒转一圈；上传静态图时沿用这种旋转。">
+                                        <input type="checkbox" id="stmd_gear_spin" ${gearSpin ? 'checked' : ''}>
+                                        <span>跟随酒馆旋转（CSS 2 秒一圈；动图自带动画时可关）</span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="stmd-beta-line" id="stmd_gear_line"></div>
+                            <div class="stmd-beta-note">齿轮原本是 Font Awesome 的 fa-gear 字形，靠 CSS 的 fa-spin（2 秒线性转一圈，不是 GIF）旋转。上传 PNG / JPG / WebP / GIF：静态图仍用这个 CSS 旋转；GIF / 动画 WebP 会保留自己的动画，这时可以取消上面的勾选，别让两层动画叠在一起。</div>
+
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>初始化文字</b></div>
+                            <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;">
+                                <textarea id="stmd_splash_text_input" class="text_pole" maxlength="120" rows="2"
+                                    placeholder="输入启动文字（留空 = 默认；可换行）" style="min-width:min(360px,100%);flex:1;resize:vertical;">${escapeHtml(text)}</textarea>
+                                <button type="button" id="stmd_splash_text_save">保存文字</button>
+                                <button type="button" id="stmd_splash_text_reset">恢复默认文字</button>
+                            </div>
+                            <div class="stmd-beta-line" id="stmd_splash_text_line"></div>
+                            <div class="stmd-beta-note">只改打开酒馆时启动遮罩上的那行字（酒馆自己的默认是 Initializing…，会跟随语言）。可以换行（每行居中）；最多 120 个字符（换行也占一个），纯文本，不会当作 HTML。留空保存 = 恢复默认。</div>`;
+}
+
+/** 读用户选的图片文件成 data URL。 */
+function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(reader.error || new Error('读取图片失败'));
+        reader.readAsDataURL(file);
+    });
+}
+
+/** PNG / JPG 缩到最长边 1024 再转 PNG；GIF / WebP 原样发，保留动图。 */
+async function imageFileToDataUrl(file) {
+    if (file.type === 'image/gif' || file.type === 'image/webp') return readFileAsDataUrl(file);
+    let bitmap;
+    try {
+        bitmap = await createImageBitmap(file);
+    } catch {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+            img.src = url;
+        }).finally(() => URL.revokeObjectURL(url));
+        bitmap = img;
+    }
+    const maxSide = 1024;
+    const scale = Math.min(1, maxSide / bitmap.width, maxSide / bitmap.height);
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const dataUrl = canvas.toDataURL('image/png');
+    if (dataUrl.length > 24 * 1024 * 1024) throw new Error('转换后的 PNG 太大');
+    return dataUrl;
 }
 
 export function bindLogoPanel(feature, module, panel) {
@@ -265,8 +349,8 @@ export function bindLogoPanel(feature, module, panel) {
         const file = input.files?.[0];
         input.value = '';
         if (!file) return;
-        if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
-            setLine('只支持 PNG / JPG / WebP 图片');
+        if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+            setLine('只支持 PNG / JPG / WebP / GIF 图片');
             return;
         }
         if (file.size > 12 * 1024 * 1024) {
@@ -275,30 +359,7 @@ export function bindLogoPanel(feature, module, panel) {
         }
         setLine('正在处理图片…');
         try {
-            let bitmap;
-            try {
-                bitmap = await createImageBitmap(file);
-            } catch {
-                const img = new Image();
-                const url = URL.createObjectURL(file);
-                await new Promise((resolve, reject) => {
-                    img.onload = resolve;
-                    img.onerror = reject;
-                    img.src = url;
-                }).finally(() => URL.revokeObjectURL(url));
-                bitmap = img;
-            }
-            const maxSide = 1024;
-            const scale = Math.min(1, maxSide / bitmap.width, maxSide / bitmap.height);
-            const width = Math.max(1, Math.round(bitmap.width * scale));
-            const height = Math.max(1, Math.round(bitmap.height * scale));
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(bitmap, 0, 0, width, height);
-            const dataUrl = canvas.toDataURL('image/png');
-            if (dataUrl.length > 24 * 1024 * 1024) throw new Error('转换后的 PNG 太大');
+            const dataUrl = await imageFileToDataUrl(file);
             setLine('正在上传…');
             const result = await module.fetchJson('/api/plugins/tavern-tools/custom-logo', {
                 method: 'POST',
@@ -328,6 +389,100 @@ export function bindLogoPanel(feature, module, panel) {
         } catch (error) {
             setLine(`恢复失败：${error?.message || error}`);
         }
+    });
+    bindSplashCustomPanel(feature, module, panel);
+}
+
+/** 「旋转齿轮 / 初始化文字」的按钮与保存逻辑。 */
+function bindSplashCustomPanel(feature, module, panel) {
+    const gearPick = panel.querySelector('#stmd_gear_upload');
+    const gearReset = panel.querySelector('#stmd_gear_reset');
+    const gearInput = panel.querySelector('#stmd_gear_file');
+    const gearSpin = panel.querySelector('#stmd_gear_spin');
+    const textInput = panel.querySelector('#stmd_splash_text_input');
+    if (!gearPick && !gearReset && !gearSpin && !textInput) return;
+    const lineOf = (id) => panel.querySelector('#' + id);
+    const setGearLine = (text) => { const el = lineOf('stmd_gear_line'); if (el) el.textContent = text; };
+    const setTextLine = (text) => { const el = lineOf('stmd_splash_text_line'); if (el) el.textContent = text; };
+
+    gearPick?.addEventListener('click', () => gearInput?.click());
+    gearInput?.addEventListener('change', async () => {
+        const file = gearInput.files?.[0];
+        gearInput.value = '';
+        if (!file) return;
+        if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+            setGearLine('只支持 PNG / JPG / WebP / GIF 图片');
+            return;
+        }
+        if (file.size > 12 * 1024 * 1024) {
+            setGearLine('图片太大了（请小于 12 MB）');
+            return;
+        }
+        setGearLine('正在处理图片…');
+        try {
+            const dataUrl = await imageFileToDataUrl(file);
+            setGearLine('正在上传…');
+            const result = await module.fetchJson('/api/plugins/tavern-tools/custom-gear', {
+                method: 'POST',
+                body: JSON.stringify({ dataUrl }),
+                timeoutMs: 60000,
+            });
+            if (result.status !== 200 || result.body?.ok !== true) {
+                throw new Error(result.body?.reason || `HTTP ${result.status}`);
+            }
+            await module.probe(feature);
+            setGearLine('已上传。刷新页面后打开酒馆时，启动遮罩会显示这个齿轮。');
+        } catch (error) {
+            setGearLine(`上传失败：${error?.message || error}`);
+        }
+    });
+    gearReset?.addEventListener('click', async () => {
+        setGearLine('正在恢复默认齿轮…');
+        try {
+            const result = await module.fetchJson('/api/plugins/tavern-tools/custom-gear', {
+                method: 'POST',
+                body: JSON.stringify({ action: 'reset' }),
+                timeoutMs: 30000,
+            });
+            if (result.status !== 200 || result.body?.ok !== true) throw new Error(result.body?.reason || `HTTP ${result.status}`);
+            await module.probe(feature);
+            setGearLine('已恢复默认齿轮（Font Awesome 的 fa-gear）。');
+        } catch (error) {
+            setGearLine(`恢复失败：${error?.message || error}`);
+        }
+    });
+
+    const saveSplashSettings = async (body, setLine, doneText) => {
+        try {
+            const result = await module.fetchJson('/api/plugins/tavern-tools/splash-settings', {
+                method: 'POST',
+                body: JSON.stringify(body),
+                timeoutMs: 30000,
+            });
+            if (result.status !== 200 || result.body?.ok !== true) throw new Error(result.body?.reason || `HTTP ${result.status}`);
+            await module.probe(feature);
+            setLine(doneText);
+        } catch (error) {
+            setLine(`保存失败：${error?.message || error}`);
+        }
+    };
+
+    gearSpin?.addEventListener('change', async () => {
+        setGearLine(gearSpin.checked ? '正在开启 CSS 旋转…' : '正在关闭 CSS 旋转…');
+        await saveSplashSettings({ gearSpin: gearSpin.checked }, setGearLine,
+            gearSpin.checked ? '已开启 CSS 旋转（2 秒一圈）。' : '已关闭 CSS 旋转，图片按自己的帧动画播放。');
+    });
+    panel.querySelector('#stmd_splash_text_save')?.addEventListener('click', async () => {
+        const input = lineOf('stmd_splash_text_input');
+        const value = String(input?.value || '').trim();
+        if (value.length > 120) { setTextLine('文字太长了（最多 120 个字符）'); return; }
+        setTextLine(value ? '正在保存文字…' : '正在恢复默认文字…');
+        await saveSplashSettings({ text: value }, setTextLine,
+            value ? '已保存。刷新页面后打开酒馆时，启动遮罩会显示这行字。' : '已恢复酒馆默认文字。');
+    });
+    panel.querySelector('#stmd_splash_text_reset')?.addEventListener('click', async () => {
+        setTextLine('正在恢复默认文字…');
+        await saveSplashSettings({ text: '' }, setTextLine, '已恢复酒馆默认文字。');
     });
 }
 
