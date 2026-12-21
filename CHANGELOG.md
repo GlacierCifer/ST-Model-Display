@@ -1,3 +1,10 @@
+## 1.19.59 — 2026-12-21
+
+### i18n 回归测试 + 发布检查脚本
+
+- test/run.mjs 增加酒馆本体升级 / 重启 / 超时 / 对账动态提示的英文回归测试（19 条），以后若删词条或改坏 mode 会被测试抓到。
+- 新增 scripts/release-check.mjs（npm run release:check）：检查前后端工作区干净、HEAD 与本地记录的 origin/main 一致、版本号在 manifest/VERSION/CHANGELOG/bundle URL 中一致，避免同版本重发缓存、未推就放云这些坑。
+
 ## 1.19.58 — 2026-12-21
 
 ### i18n：酒馆本体升级 / 后端更新 / 重启等待 / 超时 / 补丁对账

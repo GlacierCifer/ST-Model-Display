@@ -10,7 +10,8 @@
     "test": "node --import ./test/register-loader.mjs test/run.mjs",
     "test:dom": "node test/stream-harness.mjs && node test/home-harness.mjs && node test/model-harness.mjs && node test/scrollbar-harness.mjs && node test/placeholder-harness.mjs && node test/day-night-harness.mjs",
     "test:ui": "node test/ui/run.mjs",
-    "test:all": "npm run typecheck && npm run test && npm run test:ui && npm run test:dom"
+    "test:all": "npm run typecheck && npm run test && npm run test:ui && npm run test:dom",
+    "release:check": "node scripts/release-check.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
