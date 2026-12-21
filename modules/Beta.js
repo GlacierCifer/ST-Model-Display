@@ -256,7 +256,7 @@ ${perfRows}
             const displayGroups = new Map();
             for (const feature of BETA_FEATURES) {
                 if (feature.page !== 'display' || feature.inFold) continue;
-                const panel = feature.title.split('：')[0].trim() || '其它';
+            const panel = feature.displayGroup || feature.title.split('：')[0].trim() || '其它';
                 if (!displayGroups.has(panel)) displayGroups.set(panel, []);
                 displayGroups.get(panel).push(feature);
             }

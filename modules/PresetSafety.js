@@ -24,9 +24,15 @@ import {
 } from '../../../../../scripts/extensions/regex/engine.js';
 import { BetaModule, BETA_FEATURES } from './Beta.js';
 import { debug } from './util.js';
+import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
 
 const FEATURE_IDS = ['presetSaveWithEntry', 'presetLock', 'presetRegex'];
-const DEFAULTS = Object.fromEntries(FEATURE_IDS.map((id) => [id, true]));
+const FEATURE_TITLES = {
+    presetSaveWithEntry: '预设：保存条目时同步保存预设',
+    presetLock: '预设：防误触锁定',
+    presetRegex: '预设：内置正则随预设生效',
+};
+const DEFAULTS = Object.fromEntries(FEATURE_IDS.map((id) => [id, false]));
 const SAVE_BUTTON = 'completion_prompt_manager_popup_entry_form_save';
 const LOCK_BUTTON_ID = 'stmd_preset_lock_btn';
 const LOCK_SELECTOR = '#openai_settings input, #openai_settings select, #openai_settings textarea';
@@ -90,6 +96,7 @@ export const PresetSafety = {
 
     setEnabled(key, enabled) {
         if (!FEATURE_IDS.includes(key)) return;
+        if (enabled && !confirmTavernHelperConflict(FEATURE_TITLES[key])) return;
         getDisplaySettings()[key] = Boolean(enabled);
         saveSettings();
         if (key === 'presetLock') this.applyLock();

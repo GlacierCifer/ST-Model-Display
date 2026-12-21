@@ -644,6 +644,8 @@ function bindMainSettingsEvents() {
 
     $(document).on('change.miscBeautify', '#misc_tavern_audio_toggle', (event) => {
         TavernAudio.setEnabled(!!event.currentTarget.checked);
+        // 酒馆助手还开着时用户取消冲突确认 → 把勾选框拉回真实状态
+        event.currentTarget.checked = TavernAudio.isEnabled();
     });
 
     $(document).on('change.miscBeautify', '#misc_details_fold_toggle', (event) => {

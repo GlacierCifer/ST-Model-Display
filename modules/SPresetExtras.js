@@ -26,10 +26,11 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { Message, MessageCollection, oai_settings, promptManager } from '../../../../../scripts/openai.js';
 import { debug } from './util.js';
+import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
 
 const GLOBAL_DEFAULTS = Object.freeze({
-    presetChatSquash: true,
-    presetMacroNest: true,
+    presetChatSquash: false,
+    presetMacroNest: false,
 });
 
 /** 对外用 chatSquash / macroNest；也接受 display 里的完整键名，方便 UI 与自测。 */
@@ -793,6 +794,10 @@ export const SPresetExtras = {
     setEnabled(key, enabled) {
         const settingKey = resolveGlobalKey(key);
         if (!settingKey) return false;
+        if (enabled) {
+            const title = settingKey === 'presetMacroNest' ? '预设：宏嵌套解析' : '预设：聊天记录合并与后处理';
+            if (!confirmTavernHelperConflict(title)) return false;
+        }
         getDisplaySettings()[settingKey] = Boolean(enabled);
         saveSettings();
         if (settingKey === 'presetMacroNest') {

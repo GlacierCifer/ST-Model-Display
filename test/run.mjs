@@ -1774,14 +1774,26 @@ test('后端功能分类：显示优化里除了需要后端的 Logo 替换，�
     }
 });
 
-test('显示优化按面板分组：Logo 1、世界书 7、预设 11、正则 2、聊天 3；移动端防溢出收进 iOS 修复', () => {
+test('显示优化按面板分组：Logo 1、世界书 7、预设 11、正则 2、渲染 3；移动端防溢出收进 iOS 修复', () => {
     const html = BetaModule.pageHtml('display');
     const groups = [...html.matchAll(/<details class="stmd-display-group" data-display-group="([^"]+)">/g)].map((m) => m[1]);
-    assert.deepEqual(groups, ['酒馆 Logo 替换', '世界书', '预设', '正则', '聊天']);
+    assert.deepEqual(groups, ['Logo', '世界书', '预设', '正则', '渲染']);
     const counts = [...html.matchAll(/<summary class="stmd-display-group-head">.*?<small>(\d+) 项<\/small>/g)].map((m) => Number(m[1]));
     assert.deepEqual(counts, [1, 7, 11, 2, 3]);
     assert.doesNotMatch(html, /<details class="stmd-display-group"[^>]*\bopen\b/);
     assert.equal((html.match(/data-beta=/g) || []).length, 24);
+    const logoFeature = BETA_FEATURES.find((item) => item.id === 'logoPatches');
+    assert.equal(logoFeature.title, '酒馆 Logo 替换', 'Logo 组改名但内部 title 不变');
+    assert.equal(logoFeature.displayGroup, 'Logo');
+    for (const id of ['chatLongRender', 'chatImageUnload', 'chatRenderWindow']) {
+        assert.equal(BETA_FEATURES.find((item) => item.id === id)?.displayGroup, '渲染', id + ' 归到渲染组');
+    }
+    for (const id of ['presetSaveWithEntry', 'presetLock', 'presetRegex', 'presetChatSquash', 'presetMacroNest',
+        'chatRenderWindow', 'presetMaxContext', 'presetLorebookRecommended', 'presetDisableIncompatible']) {
+        const feature = BETA_FEATURES.find((item) => item.id === id);
+        assert.doesNotMatch(feature.benefit || '', /酒馆助手/, id + ' 的效果描述不写酒馆助手');
+        assert.doesNotMatch(feature.note || '', /酒馆助手|v2 的|预设内置正则/, id + ' 的说明只写效果，不写酒馆助手');
+    }
     for (const id of ['presetSaveWithEntry', 'presetLock', 'presetRegex', 'presetChatSquash', 'presetMacroNest',
         'chatRenderWindow', 'presetMaxContext', 'presetLorebookRecommended', 'presetDisableIncompatible']) {
         const feature = BETA_FEATURES.find((item) => item.id === id);

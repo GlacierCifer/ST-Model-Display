@@ -17,12 +17,19 @@ import { extension_settings } from '../../../../extensions.js';
 import { oai_settings } from '../../../../../scripts/openai.js';
 import { power_user } from '../../../../../scripts/power-user.js';
 import { debug } from './util.js';
+import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
 
 const DEFAULTS = {
-    chatRenderWindow: true,
-    presetMaxContext: true,
-    presetLorebookRecommended: true,
-    presetDisableIncompatible: true,
+    chatRenderWindow: false,
+    presetMaxContext: false,
+    presetLorebookRecommended: false,
+    presetDisableIncompatible: false,
+};
+const FEATURE_TITLES = {
+    chatRenderWindow: '聊天：只渲染最近 N 条消息',
+    presetMaxContext: '预设：最大化上下文长度',
+    presetLorebookRecommended: '预设：世界书推荐全局设置',
+    presetDisableIncompatible: '预设：禁用不兼容选项',
 };
 const MAX_CONTEXT = 2000000;
 const LOREBOOK_SETTINGS = {
@@ -90,6 +97,7 @@ export const TavernOptimize = {
 
     setEnabled(key, enabled) {
         if (!(key in DEFAULTS)) return;
+        if (enabled && !confirmTavernHelperConflict(FEATURE_TITLES[key])) return;
         getDisplaySettings()[key] = Boolean(enabled);
         saveSettings();
         if (key === 'chatRenderWindow') this.applyChatRenderWindow();

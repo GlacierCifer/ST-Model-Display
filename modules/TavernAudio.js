@@ -29,6 +29,7 @@ import { SlashCommand } from '../../../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../../../slash-commands/SlashCommandArgument.js';
 // @ts-expect-error -- ST runtime module has no type declarations
 import { SlashCommandEnumValue } from '../../../../slash-commands/SlashCommandEnumValue.js';
+import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
 
 const AUDIO_TYPES = ['bgm', 'ambient'];
 const AUDIO_MODES = ['repeat_one', 'repeat_all', 'shuffle', 'play_one_and_stop'];
@@ -166,7 +167,7 @@ function normalizeChannelSettings(raw, type) {
 function normalizeAudioConfig(raw) {
     const source = isObject(raw) ? raw : {};
     return {
-        enabled: typeof source.enabled === 'boolean' ? source.enabled : true,
+        enabled: typeof source.enabled === 'boolean' ? source.enabled : false,
         bgm: normalizeChannelSettings(source.bgm, 'bgm'),
         ambient: normalizeChannelSettings(source.ambient, 'ambient'),
     };
@@ -194,6 +195,8 @@ function ensureGlobalConfig() {
         ? legacyContainer[AUDIO_SETTINGS_KEY]
         : null;
     const normalized = normalizeAudioConfig(isObject(existing) ? existing : (legacy || {}));
+    // 迁移不继承旧扩展的「开着」；新功能一律先关，用户明确打开才播。
+    if (!isObject(existing)) normalized.enabled = false;
     if (!isObject(existing) || JSON.stringify(existing) !== JSON.stringify(normalized)) {
         misc[AUDIO_SETTINGS_KEY] = normalized;
         persistSettings();
@@ -681,6 +684,7 @@ function isEnabled() {
 }
 
 function setEnabled(enabled) {
+    if (enabled && !confirmTavernHelperConflict('音频播放器')) return false;
     const config = ensureGlobalConfig();
     const next = Boolean(enabled);
     if (config.enabled !== next) {

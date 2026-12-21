@@ -582,6 +582,7 @@ export const BETA_FEATURES = [
         capability: 'logoPatches',
         group: 'logo',
         page: 'display',
+        displayGroup: 'Logo',
         alwaysMount: true,
         syncToggleFromBackend: true,
         toggleFromBody: (body) => {
@@ -757,10 +758,8 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'display',
         title: '预设：保存条目时同步保存预设',
-        benefit: '提示词条目弹窗里点保存，顺手把整个预设写回磁盘；切预设不再丢刚才改的条目',
-        note: '监听提示词条目弹窗的「保存」按钮（completion_prompt_manager_popup_entry_form_save）；'
-            + '保存完提示词后触发酒馆原生的「更新当前预设」，和酒馆助手「保存提示词时保存预设」同款但不用它的脚本。'
-            + '只改保存时机，不改条目内容 / 顺序；关掉后恢复酒馆原生行为（只保存到当前页面内存，不写预设文件）。',
+        benefit: '在提示词条目弹窗里点保存，同时把整个预设写回磁盘，切预设不再丢刚才的修改',
+        note: '只改保存时机，不改条目内容和顺序；关闭后恢复酒馆原生行为。',
         isEnabled: () => Boolean(globalThis.__stmdPresetSafety?.isEnabled('presetSaveWithEntry')),
         onToggle: (enabled) => globalThis.__stmdPresetSafety?.setEnabled('presetSaveWithEntry', enabled),
     },
@@ -770,10 +769,8 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'display',
         title: '预设：防误触锁定',
-        benefit: '温度 / 上下文 / 采样等预设输入全部锁住，只留流式传输、展示思考、提示词条目和提示词弹窗可改',
-        note: '点预设面板「导入预设」旁的锁头切换；锁着时别点旁边参数，手滑不会改预设。'
-            + '只禁用界面输入、不改数值和预设文件；锁状态会保存。'
-            + '参考酒馆助手「预设防误触」，但修正了它在「预设界面折叠」开启后只锁到一半、解锁又会把原生禁用字段强行打开的问题。',
+        benefit: '温度 / 上下文 / 采样等预设输入全部锁住，只留流式传输、展示思考与提示词条目可改',
+        note: '点「导入预设」旁的锁头切换；只禁用界面输入，不改数值和预设文件。',
         isEnabled: () => Boolean(globalThis.__stmdPresetSafety?.isEnabled('presetLock')),
         onToggle: (enabled) => globalThis.__stmdPresetSafety?.setEnabled('presetLock', enabled),
     },
@@ -783,11 +780,8 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'display',
         title: '预设：内置正则随预设生效',
-        benefit: '切到带预设正则的预设就自动放行并先于全局正则执行；换掉预设，正则跟着换',
-        note: '用酒馆 1.20.1 原生「预设脚本」数据（extensions.regex_scripts）和原生「允许使用预设正则」开关，'
-            + '不另存、不复制。新增 / 编辑仍用酒馆原生 +Preset 按钮；本项只负责切换预设时自动放行，'
-            + '并保留酒馆助手「预设内置正则」的 预设→全局→角色 执行顺序（不劫持 Object.values，只重排类型枚举）。'
-            + '关掉后恢复酒馆默认顺序；已放行的预设不会撤销。',
+        benefit: '切到带预设正则的预设时自动放行，并让预设正则先于全局正则执行',
+        note: '使用酒馆原生预设脚本；换预设时正则跟着换。关掉恢复全局→预设→角色的默认顺序。',
         isEnabled: () => Boolean(globalThis.__stmdPresetSafety?.isEnabled('presetRegex')),
         onToggle: (enabled) => globalThis.__stmdPresetSafety?.setEnabled('presetRegex', enabled),
     },
@@ -797,10 +791,8 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'display',
         title: '预设：聊天记录合并与后处理',
-        benefit: '按预设里的 ChatSquash 配置合并连续聊天记录、跑后处理脚本（小猫之神 3.75 在用）',
-        note: '对应酒馆助手「预设内置正则 v2」的 ChatSquash。读当前预设的 extensions.SPreset.ChatSquash；'
-            + '只有预设自己 enabled=true 才生效，本项关掉 = 完全绕过、等同没打这段代码。只改本次生成发出的消息，'
-            + '不改聊天记录 / 预设 / 提示词；不照抄 v2 的 eventSource.on 劫持，ST1.20.1 不需要 Final Message Structure hack。',
+        benefit: '按预设配置合并连续聊天记录并执行后处理脚本，只改发给模型的消息',
+        note: '读当前预设的 ChatSquash 配置；预设或本项没开就完全绕过，不改聊天记录。',
         isEnabled: () => Boolean(globalThis.__stmdSPresetExtras?.isEnabled('chatSquash')),
         onToggle: (enabled) => globalThis.__stmdSPresetExtras?.setEnabled('chatSquash', enabled),
     },
@@ -810,9 +802,8 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'display',
         title: '预设：宏嵌套解析',
-        benefit: '让 {{getvar::{{char}}}} 这类宏里套宏先解析内层再解析外层（小猫之神 3.75 在用）',
-        note: '对应 v2 的 MacroNest。读当前预设的 extensions.SPreset.MacroNest；只在预设开启且本项开启时临时包一层 '
-            + 'promptManager.preparePrompt；关掉立即恢复原函数。保留结构化 content 的文本/图片部分，递归有步数上限。',
+        benefit: '让嵌套宏先算里层再算外层，例如 {{getvar::{{char}}}}',
+        note: '读当前预设的 MacroNest 配置；只在预设和本项都开启时生效，关掉立即恢复。',
         isEnabled: () => Boolean(globalThis.__stmdSPresetExtras?.isEnabled('macroNest')),
         onToggle: (enabled) => globalThis.__stmdSPresetExtras?.setEnabled('macroNest', enabled),
     },
@@ -844,6 +835,7 @@ export const BETA_FEATURES = [
         backend: false,
         directToggle: true,
         page: 'display',
+        displayGroup: '渲染',
         title: '聊天：长对话离屏跳过',
         benefit: '楼层很多时，屏幕外的旧消息跳过绘制，打开和滚动更轻',
         note: '只在聊天稳定后应用一次 content-visibility（不加 contain），最近 8 楼保持正常；'
@@ -856,6 +848,7 @@ export const BETA_FEATURES = [
         backend: false,
         directToggle: true,
         page: 'display',
+        displayGroup: '渲染',
         title: '聊天：窗口外的图片不加载',
         benefit: '只留屏幕内的聊天图片，滚出屏幕就卸掉；减少 iPhone Safari 用来解码大图的内存',
         note: '只处理当前聊天的消息图片（正文、思考区、媒体附件），不碰头像、背景和图标。'
@@ -870,11 +863,10 @@ export const BETA_FEATURES = [
         backend: false,
         directToggle: true,
         page: 'display',
+        displayGroup: '渲染',
         title: '聊天：只渲染最近 N 条消息',
-        benefit: '「要加载 # 条消息」变成「最多渲染 # 条消息」：新回复后旧楼层自动从 DOM 移除，删楼自动补回',
-        note: '对应酒馆助手的 better_message_to_load。数字仍用酒馆原生的「聊天截断」设置（设置里现在是 10）；'
-            + '本项把它的步长改成 1，任何非负数都能填。只减少页面渲染，不删聊天记录；'
-            + '关掉后恢复酒馆原生只限制初始加载的行为（已移出的旧楼层刷新后回来）。',
+        benefit: '「要加载 # 条消息」变成「最多渲染 # 条消息」：新回复后自动移出旧楼层，删楼自动补回',
+        note: '数字用酒馆原生的「聊天截断」设置，可填任意非负数；只减少页面渲染，不删聊天记录。',
         isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('chatRenderWindow')),
         onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('chatRenderWindow', enabled),
     },
@@ -884,9 +876,8 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'display',
         title: '预设：最大化上下文长度',
-        benefit: '启动和切换预设时把上下文上限拉到 2,000,000 并解锁；酒馆助手这个优化项的替代',
-        note: '对应 maximize_preset_context_length。它只把上下文滑条 / 预设值改为 2,000,000，不会凭空发送这么多 token；'
-            + '实际能发多少仍由模型和预设决定。注意这是酒馆助手一直打开的行为；关掉本项不会再覆盖当前值。',
+        benefit: '启动和切换预设时，把上下文上限设为 2,000,000 并解锁上下文滑条',
+        note: '只改上限和值，不会凭空发送这么多 token；关掉后不再覆盖当前值。',
         isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetMaxContext')),
         onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetMaxContext', enabled),
     },
@@ -896,11 +887,8 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'display',
         title: '预设：世界书推荐全局设置',
-        benefit: '世界书扫描深度 2 / 预算 100% / 角色优先 / 递归开，对应酒馆助手的推荐值',
-        note: '对应 force_recommended_worldbook_global_settings。会把世界书全局设置写成：深度 2、预算 100%、'
-            + 'min_activations 0、深度上限 0、递归步数 0、character_first、include_names / case_sensitive / '
-            + 'match_whole_words / use_group_scoring / overflow_alert 关、recursive 开。'
-            + '不选书、不动条目。关掉只停止以后覆盖，不会回滚已经写入的值。',
+        benefit: '世界书扫描深度 2 / 预算 100% / 角色优先 / 递归开启',
+        note: '把世界书全局设置写成推荐值，不选书、不动条目；关掉后不再覆盖。',
         isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetLorebookRecommended')),
         onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetLorebookRecommended', enabled),
     },
@@ -910,10 +898,8 @@ export const BETA_FEATURES = [
         directToggle: true,
         page: 'display',
         title: '预设：禁用不兼容选项',
-        benefit: '关掉酒馆助手的预设功能不兼容的自动修复 / 裁剪等选项；酒馆助手一直开着这几项',
-        note: '对应 disable_incompatible_option：auto_fix_generated_markdown、trim_sentences、forbid_external_media、'
-            + 'encode_tags 设为关，allow_name1_display、allow_name2_display 设为开。'
-            + '只改这 6 个用户设置，不碰 API / 提示词。关掉只停止以后覆盖，不会回滚。',
+        benefit: '关闭 4 个兼容性选项，开启姓名显示相关的 2 个选项',
+        note: '只改这 6 个用户设置，不碰 API 和提示词；关掉后不再覆盖已写入的值。',
         isEnabled: () => Boolean(globalThis.__stmdTavernOptimize?.isEnabled('presetDisableIncompatible')),
         onToggle: (enabled) => globalThis.__stmdTavernOptimize?.setEnabled('presetDisableIncompatible', enabled),
     },
