@@ -1,3 +1,10 @@
+## 1.19.48 — 2026-12-21
+
+### 说明：酒馆本体升级只支持 git checkout 的酒馆
+
+- 「酒馆本体升级」的 `?` 说明补上前提：酒馆目录必须是 **git checkout**（有 `.git`，`origin` 能拉到官方 tag / release 分支；官方 git clone 或按 tag 拉取的 detached HEAD 都行）。**下载 zip 解压 / 手动拷贝 / 没有 `.git` 的装法不能用这里的升级**，请按官方方式升级；Docker 部署请在宿主机更新镜像。
+- 配套后端（0.8.100）：`/status` 与 `/update/tavern` 的可用性现在**统一要求酒馆目录有 `.git`**（以前有服务管理器的 Linux 即使不是 git 也报可用，点下去会先还原物化补丁、再在 `git fetch` 处失败）。Termux 原来就查 `.git`；现在 systemd/supervisor 路线也查。不可用时直接给出「酒馆目录不是 git checkout」的说明。
+
 ## 1.19.47 — 2026-12-21
 
 ### 界面统一：逐项开关里的折叠子项改成和源码补丁一样的「两按钮」

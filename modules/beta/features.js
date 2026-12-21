@@ -367,7 +367,11 @@ export const BETA_FEATURES = [
         warning: '升级会重启酒馆（页面断几秒）。物化文件会自动先还原；升级完若新版在审计区间会自动重新物化，'
             + '不在就保持原版等适配。',
         note: '这里不是 `git pull`：按 tag 装的酒馆没有上游可拉，后端会用「抓取目标 tag / 分支 → 检出 → '
-            + '必要时重装依赖 → 重新物化 → 重启」的方式升级。默认跟官方最新正式版；也可以切到 release 分支跟随。',
+            + '必要时重装依赖 → 重新物化 → 重启」的方式升级。默认跟官方最新正式版；也可以切到 release 分支跟随。'
+            + '<br><br><b>前提：酒馆目录是 git checkout</b>（有 .git，origin 能拉到官方 tag / release 分支；'
+            + '官方 git clone 或按 tag 拉取的 detached HEAD 都可以）。'
+            + '<b>下载 zip 解压 / 手动拷贝 / 没有 .git 的装法不能用这里的升级</b>，请按官方方式升级。'
+            + 'Docker 部署请在宿主机更新镜像（这里的按钮会禁用）。',
         probePath: '/api/plugins/tavern-tools/update/tavern',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };

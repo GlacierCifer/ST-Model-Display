@@ -804,6 +804,13 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     }
 });
 
+test('酒馆本体升级说明：写明只支持 git checkout 的酒馆（zip / 手动拷贝不行，Docker 走镜像）', () => {
+    const feature = BETA_FEATURES.find((item) => item.id === 'tavernUpdate');
+    assert.match(feature.note, /git checkout/);
+    assert.match(feature.note, /zip/);
+    assert.match(feature.note, /Docker/);
+});
+
 test('酒馆本体升级：缓存过期回旧 tag 时标「刷新中」，新 tag 到了显示有新版本', () => {
     const feature = BETA_FEATURES.find((item) => item.id === 'tavernUpdate');
     const base = {
