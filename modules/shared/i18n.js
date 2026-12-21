@@ -40,7 +40,13 @@ const PATTERN_RULES = [
     [/^前端 ([\d.]+)$/, 'Front-end $1'],
     [/^前端 ([\d.]+) · 后端 ([\d.]+)$/, 'Front-end $1 · Backend $2'],
     [/^已开启：(\d+) 个文件已物化（酒馆 (.+)）$/, 'On: $1 files materialized (SillyTavern $2)'],
-    [/^当前 ([\d.]+)（分支 (.+?) · ([0-9a-f]+)）· 官方最新 (.*)$/, 'Current $1 (branch $2 · $3) · Official latest $4'],
+    [/^当前 ([\d.]+)（((?:分支|tag) [^·]+?) · ([0-9a-f]+)）· 官方最新 (.*?)( · 有新版本)?( · 上次升级 .+)?$/, (...m) => {
+        const where = String(m[2]).replace(/^分支 /, 'branch ').replace(/^tag /, 'tag ');
+        let out = `Current ${m[1]} (${where} · ${m[3]}) · Official latest ${translateText(m[4]).trim().replace(/（刷新中…）/g, ' (refreshing…)')}`;
+        if (m[5]) out += ' · Update available';
+        if (m[6]) out += ' · Last upgrade ' + String(m[6]).replace(/^ · 上次升级 /, '');
+        return out;
+    }],
     [/^([\d.]+)（最新）$/, '$1 (latest)'],
     [/^逐项开关（(\d+)\/(\d+) 已启用）( · (\d+) 项官方修复)?$/, (m, a, b, _all, c) => `Individual switches (${a}/${b} enabled)` + (c ? ` · ${c} fixed upstream` : '')],
     [/^完全稳定：等它安静下来…（已经 ([\d.]+) 秒）$/, 'Fully settled: waiting for it to go quiet… (already $1 s)'],
@@ -146,6 +152,33 @@ const PATTERN_RULES = [
     [/^上传失败：(.+)$/, 'Upload failed: $1'],
     [/^恢复失败：(.+)$/, 'Restore failed: $1'],
     [/^保存失败：(.+)$/, 'Save failed: $1'],
+    [/^后端 ([\d.]+)$/, 'Backend $1'],
+    [/^后端 (.+?) → (.+)$/, 'Backend $1 → $2'],
+    [/^前端 (.+?) → (.+)$/, 'Front-end $1 → $2'],
+    [/^已是最新（(.+)）$/, 'Up to date ($1)'],
+    [/^重启完成（约 (\d+) 秒），正在刷新状态…$/, 'Restart complete (~$1 s), refreshing status…'],
+    [/^正在更新并等待酒馆重启回来…已等 (\d+) 秒$/, 'Updating and waiting for SillyTavern to restart… waited $1 s'],
+    [/^升级第 (\d+)\/(\d+) 步：(.+?)…已等 (\d+) 秒$/, (...m) => `Upgrade step ${m[1]}/${m[2]}: ${lookupFixed(m[3])}… (waited ${m[4]} s)`],
+    [/^正在更新：自动撤离并更新代码…已等 (\d+) 秒$/, 'Updating: withdrawing and fetching code… waited $1 s'],
+    [/^已选择：替换 (\d+) 个、跳过 (\d+) 个，正在重试…$/, 'Selected: replace $1, skip $2; retrying…'],
+    [/^已选择：替换 (\d+) 个、跳过 (\d+) 个，正在重新对账…$/, 'Selected: replace $1, skip $2; reconciling again…'],
+    [/^注意：有 (\d+) 份前端扩展没更新成功，请到酒馆扩展管理器更新。$/, 'Note: $1 front-end extension copies failed to update; please update them in the extension manager.'],
+    [/^更新完成，点「刷新页面」加载新版本。 ?(.*)$/, (...m) => 'Update complete. Click "Reload page" to load the new version.' + (m[1] ? ' ' + translateText(m[1]).trim() : '')],
+    [/^更新完成(?:，更新了 (\d+) 个补丁文件)?(；包含服务端补丁，需要重启酒馆后刷新页面才生效|，刷新页面即可生效)?(?:；跳过 (\d+) 个冲突文件（原样保留）)?。(?: (.+))?$/, (...m) => {
+        let out = 'Update complete';
+        if (m[1]) out += `, updated ${m[1]} patch file(s)`;
+        if (m[2]) out += m[2].startsWith('；包含') ? '; includes server-side patches — restart SillyTavern and refresh the page to apply' : '; refresh the page to apply';
+        if (m[3]) out += `; skipped ${m[3]} conflicting file(s) (left as is)`;
+        out += '.';
+        if (m[4]) out += ' ' + translateText(m[4]).trim();
+        return out;
+    }],
+    [/^已停止本次补丁应用：没有写入任何补丁源码；已完成的(?:安装\/更新|更新)保留。 ?(.*)$/, (...m) => 'Stopped applying patches this time: no patch source was written; completed installs/updates are kept.' + (m[1] ? ' ' + translateText(m[1]).trim() : '')],
+    [/^更新已完成，但补丁对账没有成功：(.+?)。可刷新页面后在「补丁总开关」里重试，或运行终端向导。 ?(.*)$/, (...m) => `Update completed, but patch reconciliation failed: ${translateText(m[1]).trim()}. After refreshing, retry in "Patch master switch" or run the terminal wizard.` + (m[2] ? ' ' + translateText(m[2]).trim() : '')],
+    [/^更新没有完成：(.+)$/, (...m) => `Update did not complete: ${translateText(m[1]).trim()}`],
+    [/^检测到本机后端 v(.+?)。点下面的按钮启用；不启用就保持纯前端，一个请求都不发。$/, 'Detected local backend v$1. Click the button below to enable; otherwise stay front-end-only and no requests are sent.'],
+    [/^检测到后端 v(.+?)，启用$/, 'Backend v$1 detected — enable'],
+    [/^运行环境：检测到后端 v(.+?)（未启用）$/, 'Runtime: backend v$1 detected (not enabled)'],
 ];
 
 /** 把词典里已经有的词条直接查出来（用于「未启用：名称列表」这种拼接）。 */
