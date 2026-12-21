@@ -37,6 +37,7 @@ import { PresetGroups } from './modules/PresetGroups.js';
 import { PresetSafety } from './modules/PresetSafety.js';
 import { TavernOptimize } from './modules/TavernOptimize.js';
 import { GlobalChatSearch } from './modules/GlobalChatSearch.js';
+import { PromptViewer } from './modules/PromptViewer.js';
 import { TavernAudio } from './modules/TavernAudio.js';
 import { SPresetExtras } from './modules/SPresetExtras.js';
 import { PresetCollapse } from './modules/PresetCollapse.js';
@@ -200,6 +201,7 @@ function runIncidentInits() {
         script.saveSettingsDebounced?.();
     });
     runModule('全局查找', () => GlobalChatSearch.init());
+    runModule('查看提示词', () => PromptViewer.init());
     runModule('音频播放器', () => {
         TavernAudio.init();
         TavernAudio.bindSettingsEvents(document);

@@ -1,3 +1,12 @@
+## 1.19.42 — 2026-12-21
+
+### 新增「查看提示词」：魔法棒菜单入口 + dry-run 捕获最终 prompt
+
+- 新模块 `modules/PromptViewer.js`，在下方魔法棒（扩展）菜单末尾增加「查看提示词」。
+- 打开后调用 `SillyTavern.getContext().generate('normal', {}, true)` 发 ST 原生 dry-run（虚拟）请求；用一次性 `GENERATE_AFTER_DATA` 监听拿最终 `generate_data.prompt`。ST 在 dryRun 分支发请求前就 return，不会调用模型；`GENERATE_AFTER_DATA` 在所有 prompt 修改之后触发（包含 ChatSquash）。
+- 弹窗展示：消息条数、总 token 数（用 ST 的 getTokenCountAsync；失败不影响查看）、每条 role / 预览 / token、点开查看完整内容；支持全部展开/收起、复制全部、刷新重新捕获；正在真实生成时会阻止查看，避免干扰。
+- 只读，不改提示词/聊天/预设；模态配色继续用主题变量（ChatTint 强制不透明 + Body 色派生层级），并跟随 visualViewport 适配手机可见区域。无设置开关。
+
 ## 1.19.41 — 2026-12-21
 
 ### 手机键盘弹出时全局查找弹窗不再贴顶
