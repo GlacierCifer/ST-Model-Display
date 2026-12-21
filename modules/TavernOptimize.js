@@ -214,7 +214,23 @@ export const TavernOptimize = {
     applyRecommendedLorebook() {
         try {
             const values = LOREBOOK_SETTINGS;
-            const setVal = (selector, value) => $(selector).val(value);
+            const toInput = [];
+            const toChange = [];
+            // 只有值真的不一样才写、才触发事件：ST 的 input/change 处理器不便宜，
+            // 启动时对着「已经是推荐值」的 DOM 重放 13 个事件纯属白做（实测约 40ms）。
+            const setVal = (selector, value, bucket = toInput) => {
+                const $el = $(selector);
+                if (!$el.length || String($el.val()) === String(value)) return;
+                $el.val(value);
+                bucket.push(selector);
+            };
+            const setCheck = (selector, value, bucket = toInput) => {
+                const $el = $(selector);
+                const want = Boolean(value);
+                if (!$el.length || $el.prop('checked') === want) return;
+                $el.prop('checked', want);
+                bucket.push(selector);
+            };
             setVal('#world_info_depth', values.scan_depth);
             setVal('#world_info_budget', values.context_percentage);
             setVal('#world_info_budget_cap', values.budget_cap);
@@ -222,19 +238,15 @@ export const TavernOptimize = {
             setVal('#world_info_min_activations_depth_max', values.max_depth);
             setVal('#world_info_max_recursion_steps', values.max_recursion_steps);
             const converted = { evenly: 0, character_first: 1, global_first: 2 }[values.insertion_strategy];
-            $('#world_info_character_strategy').val(converted);
-            const setCheck = (selector, value) => $(selector).prop('checked', Boolean(value));
+            setVal('#world_info_character_strategy', converted, toChange);
             setCheck('#world_info_include_names', values.include_names);
             setCheck('#world_info_recursive', values.recursive);
             setCheck('#world_info_case_sensitive', values.case_sensitive);
             setCheck('#world_info_match_whole_words', values.match_whole_words);
-            setCheck('#world_info_use_group_scoring', values.use_group_scoring);
-            setCheck('#world_info_overflow_alert', values.overflow_alert);
-            $('#world_info_depth, #world_info_budget, #world_info_budget_cap, #world_info_min_activations, '
-                + '#world_info_min_activations_depth_max, #world_info_max_recursion_steps, '
-                + '#world_info_include_names, #world_info_recursive, #world_info_case_sensitive, '
-                + '#world_info_match_whole_words').trigger('input');
-            $('#world_info_character_strategy, #world_info_use_group_scoring, #world_info_overflow_alert').trigger('change');
+            setCheck('#world_info_use_group_scoring', values.use_group_scoring, toChange);
+            setCheck('#world_info_overflow_alert', values.overflow_alert, toChange);
+            if (toInput.length) $(toInput.join(', ')).trigger('input');
+            if (toChange.length) $(toChange.join(', ')).trigger('change');
         } catch (error) {
             debug('[性能优化] 写入世界书推荐设置失败', error);
         }
