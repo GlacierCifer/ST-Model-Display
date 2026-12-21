@@ -1,3 +1,23 @@
+## 1.19.34 — 2026-12-21
+
+### 全局查找：搜所有聊天记录（酒馆 1.20.1 /api/chats/search）
+
+- 新增模态框 `GlobalChatSearch.js`：输入关键词（空格分词）→ `POST /api/chats/search {query, all:true, max:100}`；显示归属角色/群名、聊天文件名、命中摘录、消息数、最后时间。
+- 入口：设置面板版本行新增放大镜按钮，或 `Ctrl+Shift+F`；Esc 关闭；输入自动防抖搜索并取消旧请求。
+- 点结果：角色聊天走 `selectCharacterById → openCharacterChat`，群聊走 `group-chats.openGroupById → openGroupChat`；打开后在 `ctx.chat` 里找命中楼层，必要时用 `showMoreMessages` 补齐旧楼层，滚动到该楼并高亮 3 秒。若只命中文件名则提示「没有具体楼层」。
+- 只查聊天正文 / 文件名，不查世界书 / 角色卡 / 预设；结果上限 100 条。没有改聊天内容。
+
+## 1.19.33 — 2026-12-21
+
+### 性能优化：把酒馆助手实际生效的四项优化迁进「性能优化」页
+
+- **聊天：只渲染最近 N 条消息**：对应 `better_message_to_load`，把「要加载 # 条消息」变成「最多渲染 # 条消息」，新回复后自动移除旧楼层 DOM，删楼自动补回；数字仍用酒馆原生的聊天截断设置（当前 10），步长改为 1。
+- **预设：最大化上下文长度**：对应 `maximize_preset_context_length`，启动 / 切换预设时把 `openai_max_context` 与解锁开关设为 2,000,000。
+- **预设：世界书推荐全局设置**：对应 `force_recommended_worldbook_global_settings`，按酒馆助手的推荐值写世界书全局设置（深度 2 / 预算 100% / character_first / recursive 等）。
+- **预设：禁用不兼容选项**：对应 `disable_incompatible_option`，按酒馆助手原逻辑设 6 个 `power_user` 兼容性选项。
+
+没有搬 `better_character_update / export / deletion` 与 `save_preset_when_saving_preset_entries` 四个开关：4.12.3 源码里只有设置 schema / UI，没有实际实现。后两项优化（世界书推荐值、禁用不兼容选项）是写一次用户设置、关掉只停止以后覆盖，不回滚已写值。
+
 ## 1.19.32 — 2026-12-21
 
 ### 预设安全三件套融入小美化集（替换酒馆助手的三个预设脚本）

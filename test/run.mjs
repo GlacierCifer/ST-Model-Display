@@ -29,6 +29,7 @@ import { PhoneContactsModule } from '../modules/PhoneContacts.js';
 import { ChatRecordsModule } from '../modules/ChatRecords.js';
 import { isCooldownSatisfied } from '../modules/shared/tool-cadence.js';
 import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
+import { findMatchingMessageIndex } from '../modules/GlobalChatSearch.js';
 
 let passed = 0;
 const queue = [];
@@ -607,7 +608,7 @@ test('测试中的功能：探测路径必须同源（免证书、免跨域）',
     for (const feature of BETA_FEATURES) {
         assert.ok(feature.id && feature.title, `${feature.id} 缺少 id/title`);
         if (feature.backend === false) {
-            assert.ok(feature.page === 'display' || feature.inFold === 'iosPatches', `${feature.id} 纯前端显示优化应在 display 页或 iOS 修复里`);
+            assert.ok(['display', 'perf'].includes(feature.page) || feature.inFold === 'iosPatches', `${feature.id} 纯前端功能应在 display / perf 页或 iOS 修复里`);
             assert.equal(feature.probePath, undefined, `${feature.id} 纯前端功能不该有探测路径`);
             continue;
         }
@@ -774,8 +775,8 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     // 启动加速补丁归性能页，iOS 修复归内存页
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'perf').map((feature) => feature.id),
-        ['perfPatches', 'saveGzip', 'settingsPersist'],
-        '性能页逐项开关顺序：启动加速补丁 → 保存设置压缩 → 设置跨会话复用',
+        ['perfPatches', 'saveGzip', 'settingsPersist', 'chatRenderWindow', 'presetMaxContext', 'presetLorebookRecommended', 'presetDisableIncompatible'],
+        '性能页逐项开关顺序：启动加速补丁 → 保存设置压缩 → 设置跨会话复用 → 酒馆助手优化迁移四项',
     );
     // 保存压缩 / 设置复用：只保留一个开关，真实状态来自模块本身
     for (const id of ['saveGzip', 'settingsPersist', 'avatarOptimize']) {
@@ -796,7 +797,7 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     assert.ok(perf.probePath.includes('group=perf'), '启动加速应只取 perf 组');
     for (const feature of BETA_FEATURES) {
         if (['selfUpdate', 'perfPatches', 'saveGzip', 'settingsPersist', 'patchMode', 'tavernUpdate'].includes(feature.id)) continue;
-        if (feature.page === 'display') continue;
+        if (feature.page === 'display' || feature.page === 'perf') continue;
         assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
     }
 });
@@ -1738,10 +1739,26 @@ test('内网判定：公网地址/域名 → 正常接管', () => {
 
 console.log('features.js 分类');
 
+test('全局查找：在已打开聊天里定位命中楼层（同条命中 / 跨条命中 / 无命中）', () => {
+    const chat = [
+        { mes: '第一楼 hello world', name: '甲' },
+        { mes: '第二楼 nothing here', name: '乙' },
+        { mes: '第三楼 another hello', name: '丙' },
+    ];
+    assert.equal(findMatchingMessageIndex(chat, 'hello world'), 0);
+    assert.equal(findMatchingMessageIndex(chat, 'hello nothing'), 1, '关键词跨多条消息时定位到补齐最后一个词的那条');
+    assert.equal(findMatchingMessageIndex(chat, '不存在的词'), -1);
+    assert.equal(findMatchingMessageIndex([], 'x'), -1);
+});
+
 test('后端功能分类：显示优化里除了需要后端的 Logo 替换，其余是纯前端', () => {
     for (const feature of BETA_FEATURES) {
         if (feature.id === 'wiMobileFit') {
             assert.equal(feature.backend, false, '移动端防溢出是纯前端');
+            continue;
+        }
+        if (feature.page === 'perf' && feature.backend === false) {
+            assert.equal(typeof feature.onToggle, 'function', feature.id + ' 性能页的纯前端项要能直接开关');
             continue;
         }
         if (feature.page === 'display') {

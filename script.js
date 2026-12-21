@@ -35,6 +35,8 @@ import { WorldInfoToolbar } from './modules/WorldInfoToolbar.js';
 import { WorldInfoGroups } from './modules/WorldInfoGroups.js';
 import { PresetGroups } from './modules/PresetGroups.js';
 import { PresetSafety } from './modules/PresetSafety.js';
+import { TavernOptimize } from './modules/TavernOptimize.js';
+import { GlobalChatSearch } from './modules/GlobalChatSearch.js';
 import { PresetCollapse } from './modules/PresetCollapse.js';
 import { PresetDrag } from './modules/PresetDrag.js';
 import { RegexDrag } from './modules/RegexDrag.js';
@@ -189,6 +191,8 @@ function runIncidentInits() {
     runModule('世界书移动端防溢出', () => WorldInfoMobileFit.init());
     runModule('预设分组', () => PresetGroups.init());
     runModule('预设安全', () => PresetSafety.init());
+    runModule('酒馆助手优化迁移', () => TavernOptimize.init());
+    runModule('全局查找', () => GlobalChatSearch.init());
     runModule('预设折叠', () => PresetCollapse.init());
     runModule('预设拖拽', () => PresetDrag.init());
     runModule('正则拖拽', () => RegexDrag.init());
@@ -237,6 +241,13 @@ function renderPanelContent() {
                                 id="misc_update_btn"
                                 class="fa-solid fa-cloud-arrow-down"
                                 title="检查更新"
+                                role="button"
+                                tabindex="0"
+                            ></i>
+                            <i
+                                id="stmd_global_search_open"
+                                class="fa-solid fa-magnifying-glass"
+                                title="全局查找聊天记录 (Ctrl+Shift+F)"
                                 role="button"
                                 tabindex="0"
                             ></i>
@@ -811,7 +822,7 @@ function bindMainSettingsEvents() {
 
     // 键盘可达性：分组头与两个图标按钮写的是 role="button" tabindex="0"，
     // 只有 click 的话键盘根本按不动（RecentFolders / Scrollbar 里早有现成写法，主面板漏了）
-    $(document).on('keydown.miscBeautify', '.stmd-group-head, .stmd-card-head, .stmd-panel-tab, #misc_quick_refresh_btn, #misc_update_btn', function (event) {
+    $(document).on('keydown.miscBeautify', '.stmd-group-head, .stmd-card-head, .stmd-panel-tab, #misc_quick_refresh_btn, #misc_update_btn, #stmd_global_search_open', function (event) {
         if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
         if ($(event.target).is('input, select, button, textarea, label')) return;
         event.preventDefault();
