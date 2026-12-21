@@ -87,6 +87,9 @@ const STYLE_TEXT = `
     opacity: .56;
 }
 #${OVERLAY_ID} #stmd-global-search-go {
+    flex: none;
+    width: auto;
+    white-space: nowrap;
     background-color: var(--stmd-gs-raised);
     color: var(--SmartThemeBodyColor);
     border-color: var(--stmd-gs-line);

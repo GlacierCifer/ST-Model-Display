@@ -1096,10 +1096,11 @@ function setAudioSettings(type, settings) {
 
 const AUDIO_STYLE = `
 .stmd-audio-root{display:flex;flex-direction:column;gap:10px;font-size:.95em}
+.stmd-audio-root .menu_button{flex:none;width:auto;white-space:nowrap}
 .stmd-audio-global{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .stmd-audio-global label{display:flex;align-items:center;gap:6px;margin:0}
 .stmd-audio-hint{opacity:.65;font-size:.85em}
-.stmd-audio-channel{border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.stmd-audio-channel{border:1px solid var(--SmartThemeBorderColor);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
 .stmd-audio-channel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .stmd-audio-name{display:flex;align-items:center;gap:6px;margin:0}
 .stmd-audio-status{opacity:.75;font-size:.88em;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

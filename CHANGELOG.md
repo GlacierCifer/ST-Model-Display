@@ -1,3 +1,14 @@
+## 1.19.43 — 2026-12-21
+
+### 修中文按钮竖排：查看提示词 / 音乐播放器（顺带全局查找）
+
+- 根因：酒馆的 `.menu_button` 是 `width:min-content`。中文可在任意字之间换行，所以「展开全部 / 刷新 / 添加 / 导入」这类只有两个字的按钮在 flex 行里被压成 **1 个字宽**，看起来像竖着的。
+- 给这些区域的 `.menu_button` 补 `width:auto; white-space:nowrap; flex:none`：
+  - PromptViewer 顶部按钮「刷新 / 展开全部 / 复制全部」，并让 actions 行不再被摘要挤压缩窄（`flex:0 0 auto`）。
+  - TavernAudio 的 `.stmd-audio-root .menu_button` 全部覆盖（添加、导入、播放、暂停、上下移等）。
+  - GlobalChatSearch 的「搜索」按钮同样处理。
+- 顺手把音频卡片边框的 `rgba(128,128,128,.35)` 换成主题变量 `--SmartThemeBorderColor`。没有改酒馆本体样式，只改了我们自己生成的按钮。
+
 ## 1.19.42 — 2026-12-21
 
 ### 新增「查看提示词」：魔法棒菜单入口 + dry-run 捕获最终 prompt

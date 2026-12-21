@@ -64,8 +64,13 @@ const STYLE_TEXT = `
 }
 #${OVERLAY_ID} .stmd-pv-toolbar { flex-wrap: wrap; }
 #${OVERLAY_ID} .stmd-pv-summary { flex: 1; min-width: 140px; font-size: .92em; opacity: .85; }
-#${OVERLAY_ID} .stmd-pv-actions { flex-wrap: wrap; }
+#${OVERLAY_ID} .stmd-pv-actions { flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
 #${OVERLAY_ID} .stmd-pv-actions .menu_button {
+    /* ST 的 .menu_button 是 width:min-content；中文每个字之间都能换行，
+       默认被压成 1 个字宽就竖排了。按钮恢复内容宽并禁止字间换行。 */
+    flex: none;
+    width: auto;
+    white-space: nowrap;
     margin: 0;
     background: var(--stmd-pv-raised);
     color: var(--SmartThemeBodyColor);
