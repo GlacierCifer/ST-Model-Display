@@ -1,3 +1,12 @@
+## 1.19.49 — 2026-12-21
+
+### i18n：接入酒馆自带的本地化机制，先上一版英文界面
+
+- `manifest.json` 增加 `i18n` 映射：`en / en-us / en-gb / en-ca / en-au / en-nz / en-ie / en-in / en-sg / en-za` → `i18n/en.json`。走酒馆自己的 `addExtensionLocale → addLocaleData`，不改酒馆源码、不改它自带的 locale 文件。
+- 新增 `modules/shared/i18n.js`：用 `getContext().translate()` 把 `#misc_beautify_settings` 里的文本节点和 `title` / `placeholder` / `aria-label` 过一遍；用 MutationObserver 跟住面板动态文案（状态 chip、按钮文案等）。只碰我们这个容器，不碰聊天内容 / 角色名 / 世界书名。
+- `i18n/en.json` 首版 518 条：外层导航、五个页签、显示/性能/内存各功能标题 + 效果/说明、主要按钮与状态词、安装指引、iOS 修复、预设/世界书/正则/渲染逐项开关等。中文原文就是 key；没有译文的条目自动原样中文。
+- 中文界面不受影响（translate 原文返回原文）；要切到英文，酒馆「用户设置 → 语言」选 English（或浏览器 / localStorage 的 `language` 是英文 locale）并刷新。
+
 ## 1.19.48 — 2026-12-21
 
 ### 说明：酒馆本体升级只支持 git checkout 的酒馆

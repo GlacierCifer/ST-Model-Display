@@ -32,6 +32,7 @@ import { isCooldownSatisfied } from '../modules/shared/tool-cadence.js';
 import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
 import { findMatchingMessageIndex, GlobalChatSearch } from '../modules/GlobalChatSearch.js';
 import { worldBookOf, otherCardsLinkedToWorld } from '../modules/shared/worldbook-links.js';
+import { translateText, resetI18nForTests } from '../modules/shared/i18n.js';
 
 let passed = 0;
 const queue = [];
@@ -1888,6 +1889,20 @@ test('显示优化按面板分组：Logo 1、世界书 8、预设 11、正则 2�
 });
 
 console.log('worldbook-links.js');
+
+test('i18n：用 getContext().translate 翻词典里的中文，保留前后空白，其它原样', () => {
+    const old = globalThis.SillyTavern;
+    try {
+        globalThis.SillyTavern = { getContext: () => ({ translate: (s) => (s === '小美化集' ? 'Beautify Kit' : s) }) };
+        resetI18nForTests();
+        assert.equal(translateText('  小美化集  '), '  Beautify Kit  ');
+        assert.equal(translateText('没有译文'), '没有译文');
+        assert.equal(translateText(''), '');
+    } finally {
+        globalThis.SillyTavern = old;
+        resetI18nForTests();
+    }
+});
 
 test('删除角色提示：只认主世界书，列出其它也关联同一本的卡并排除已删的', () => {
     const withWorld = (world) => ({ data: { extensions: world === undefined ? {} : { world } } });

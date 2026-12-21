@@ -45,6 +45,7 @@ import { PresetCollapse } from './modules/PresetCollapse.js';
 import { PresetDrag } from './modules/PresetDrag.js';
 import { RegexDrag } from './modules/RegexDrag.js';
 import { RegexGroups } from './modules/RegexGroups.js';
+import { setupI18nDom } from './modules/shared/i18n.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -170,6 +171,7 @@ function initializeCombinedExtension() {
  */
 function runIncidentInits() {
     runModule('启动测速', () => BootModule.init());
+    runModule('界面翻译', () => setupI18nDom());
     runModule('卡顿日志', () => PerfLog.init());
     runModule('后台生成恢复', () => ResumeGen.init());   // 只挂事件监听；fetch 接管由 FeatureHost 决定
     runModule('保存压缩', () => SaveGzip.init());
