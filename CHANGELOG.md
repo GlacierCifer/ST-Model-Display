@@ -1,3 +1,14 @@
+## 1.19.93 — 2026-12-23
+
+### 优化（总预览的初始化文字字体对齐启动画面）
+
+- 实测启动瞬间 `.splash-message` 的字体：`font-family: "Noto Sans", sans-serif`、`font-size: 20px`、`font-weight: 500`、
+  `letter-spacing: 0.4px (0.02em)`、`line-height: normal`；加载完成后 `--mainFontFamily` 变成主题字体（如 Inter / Noto Sans SC / PingFang SC），
+  所以之前在设置抽屉里继承到的是主题字体，和真实启动文字不一样。
+- 给 `#stmd_preview_text` 补上 `font-family: 'Noto Sans', sans-serif; line-height: normal;`（字号/字重/字距/透明度原本已对齐）。
+  颜色仍继承当前主题文字色（保证浅色/深色主题下都看得清，不照搬启动时的具体颜色值）。
+- 只改总示意图里的文字；单齿轮预览和其他预览未动。
+
 ## 1.19.92 — 2026-12-23
 
 ### 修复（预览齿轮仍偏小：抽屉图标字号规则把内层 i 缩成了 0.9rem）

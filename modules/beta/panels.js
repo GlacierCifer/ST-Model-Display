@@ -362,7 +362,7 @@ function renderSplashCustomPanel(body) {
                                     <div id="stmd_splash_stage" style="position:absolute;left:0;top:0;transform-origin:top left;width:100vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4rem;">
                                         <div id="stmd_preview_logo" style="display:flex;align-items:center;justify-content:center;line-height:1;">${logoPreviewInner}</div>
                                         <div id="stmd_preview_gear" class="${gearSpin ? 'fa-spin' : ''}" style="display:flex;align-items:center;justify-content:center;line-height:1;font-size:3em;width:2em;height:2em;">${gearPreviewInner}</div>
-                                        <div id="stmd_preview_text" style="margin:0;text-align:center;white-space:pre-line;font-size:1.25rem;font-weight:500;opacity:.9;letter-spacing:0.02em;">${escapeHtml(text || t('betaPanels.layout.previewDefaultText'))}</div>
+                                        <div id="stmd_preview_text" style="margin:0;text-align:center;white-space:pre-line;font-size:1.25rem;font-weight:500;opacity:.9;letter-spacing:0.02em;font-family:'Noto Sans', sans-serif;line-height:normal;">${escapeHtml(text || t('betaPanels.layout.previewDefaultText'))}</div>
                                     </div>
                                 </div>
                             </div>
