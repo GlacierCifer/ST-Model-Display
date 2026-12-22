@@ -1426,6 +1426,46 @@ html body #misc_beautify_settings .stmd-dirty * { color: #172422 !important; }
     line-height: 1.55;
     opacity: 0.65;
 }
+/* 设置按用途装进三块淡底小卡：加载 / 识别与重建 / 兼容。
+   数字项并排，开关留在各自组里，一眼能看出哪些互相相关。 */
+.stmd-render-box {
+    margin-top: 8px;
+    padding: 8px 10px 4px;
+    border-radius: 10px;
+    background: color-mix(in srgb, currentColor 4%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.stmd-render-box-title {
+    margin-bottom: 2px;
+    font-size: 0.84em;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    opacity: 0.82;
+}
+.stmd-render-box .stmd-render-hint {
+    margin: 0 0 4px;
+}
+.stmd-render-box-warn {
+    border-color: color-mix(in srgb, currentColor 24%, transparent);
+}
+.stmd-render-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 0 12px;
+}
+.stmd-render-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+    margin: 2px 0;
+}
+.stmd-render-field > label {
+    font-size: 0.86em;
+    opacity: 0.8;
+    white-space: nowrap;
+}
 .stmd-render-subhead {
     margin: 10px 0 2px;
     font-size: 0.8em;

@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.81",
+    "version": "1.19.82",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.81",
-    "css": "style.css?v=1.19.81",
+    "js": "bundle.js?v=1.19.82",
+    "css": "style.css?v=1.19.82",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.81：新增「生成结束后只重建有变化的卡」可选开关（默认关闭）；默认仍为结束后整楼深层重扫。"
+        "message": "版本 1.19.82：新增默认关闭的「允许前端卡访问酒馆页面（兼容重型前端）」开关；Apple 渲染器设置按加载 / 识别与重建 / 兼容重新分组。"
     }
 }

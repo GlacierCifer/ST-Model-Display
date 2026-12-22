@@ -37,6 +37,7 @@ const DEFAULTS = Object.freeze({
     skipHljs: true,
     wideDetect: false, // 宽松识别：把其他渲染器认得、但不是 <body>/完整 <html> 的代码块也当前端卡
     reuseUnchanged: false, // 流式结束后只重建有变化/漏掉的卡（默认关闭：整楼重建最稳）
+    allowSameOrigin: false, // 允许前端卡访问酒馆页面（关闭沙箱隔离；默认关闭，有安全代价）
     tookOver: [],      // 接管记录：我们关掉过的其它渲染器（用于还原）
 });
 
@@ -191,6 +192,7 @@ function readSettings() {
         skipHljs: s.skipHljs !== false,
         wideDetect: s.wideDetect === true,
         reuseUnchanged: s.reuseUnchanged === true,
+        allowSameOrigin: s.allowSameOrigin === true,
         tookOver: Array.isArray(s.tookOver) ? s.tookOver : [],
     };
 }
@@ -422,9 +424,12 @@ function doMount(record, settings) {
     iframe.className = 'stmd-render-frame';
     iframe.setAttribute('title', t('renderer.frameTitle'));
     iframe.setAttribute('loading', 'lazy');
-    // 卡片脚本运行在独立 opaque origin：不能访问 parent/document.cookie/localStorage/酒馆接口；
-    // 高度与只读态点击转发改走 postMessage（见 MEASURE_SCRIPT / forwardTap）。
-    iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock');
+    // 默认是 opaque origin 沙箱：卡片不能访问 parent/document.cookie/localStorage/酒馆接口；
+    // 高度与只读态点击转发走 postMessage（见 MEASURE_SCRIPT / forwardTap）。
+    // 打开「允许前端卡访问酒馆」后加回 allow-same-origin：只给信任的预设/卡用。
+    iframe.setAttribute('sandbox',
+        'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock' +
+        (settings.allowSameOrigin ? ' allow-same-origin' : ''));
     iframe.style.cssText = 'width:100%;border:0;background:transparent;' +
         'height:' + startHeight + 'px;';
     iframe.srcdoc = buildSrcDoc(code);
@@ -1564,47 +1569,59 @@ export const RendererModule = {
                     ${t('renderer.settings.hint')}
                 </div>
 
-                <div class="stmd-render-subhead">${t('renderer.settings.options')}</div>
+                <section class="stmd-render-box">
+                    <div class="stmd-render-box-title">${t('renderer.settings.groupLoad')}</div>
+                    <div class="stmd-render-pair">
+                        <div class="stmd-render-field">
+                            <label for="stmd_render_depth">${t('renderer.settings.depth')}</label>
+                            <span class="stmd-field-ctl">
+                                <input type="number" id="stmd_render_depth" class="text_pole stmd-num" min="0" step="1" value="${s.depth}">
+                                <span class="stmd-unit">${t('renderer.settings.depthUnit')}</span>
+                            </span>
+                        </div>
+                        <div class="stmd-render-field">
+                            <label for="stmd_render_maxlive">${t('renderer.settings.maxLive')}</label>
+                            <span class="stmd-field-ctl">
+                                <input type="number" id="stmd_render_maxlive" class="text_pole stmd-num" min="0" max="64" step="1" value="${Number(extension_settings[settingsKey()]?.maxLive) || 0}">
+                                <span class="stmd-unit">${t('renderer.settings.maxLiveUnit')}</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="stmd-render-hint">${t('renderer.settings.depthHint')} ${t('renderer.settings.maxLiveHint')}</div>
 
-                <div class="stmd-field">
-                    <span class="stmd-field-label">${t('renderer.settings.depth')}</span>
-                    <span class="stmd-field-ctl">
-                        <input type="number" id="stmd_render_depth" class="text_pole stmd-num" min="0" step="1" value="${s.depth}">
-                        <span class="stmd-unit">${t('renderer.settings.depthUnit')}</span>
-                    </span>
-                </div>
-                <div class="stmd-hint">${t('renderer.settings.depthHint')}</div>
+                    <label class="checkbox_label">
+                        <input type="checkbox" id="stmd_render_lazy" ${s.lazy ? 'checked' : ''}>
+                        <span>${t('renderer.settings.lazy')}</span>
+                    </label>
+                    <label class="checkbox_label">
+                        <input type="checkbox" id="stmd_render_skiphljs" ${s.skipHljs ? 'checked' : ''}>
+                        <span>${t('renderer.settings.skipHljs')}</span>
+                    </label>
+                </section>
 
-                <label class="checkbox_label">
-                    <input type="checkbox" id="stmd_render_lazy" ${s.lazy ? 'checked' : ''}>
-                    <span>${t('renderer.settings.lazy')}</span>
-                </label>
+                <section class="stmd-render-box">
+                    <div class="stmd-render-box-title">${t('renderer.settings.groupDetect')}</div>
+                    <label class="checkbox_label">
+                        <input type="checkbox" id="stmd_render_wide" ${s.wideDetect ? 'checked' : ''}>
+                        <span>${t('renderer.settings.wideDetect')}</span>
+                    </label>
+                    <div class="stmd-render-hint">${t('renderer.settings.wideHint')}</div>
 
-                <div class="stmd-field">
-                    <span class="stmd-field-label">${t('renderer.settings.maxLive')}</span>
-                    <span class="stmd-field-ctl">
-                        <input type="number" id="stmd_render_maxlive" class="text_pole stmd-num" min="0" max="64" step="1" value="${Number(extension_settings[settingsKey()]?.maxLive) || 0}">
-                        <span class="stmd-unit">${t('renderer.settings.maxLiveUnit')}</span>
-                    </span>
-                </div>
-                <div class="stmd-hint">${t('renderer.settings.maxLiveHint')}</div>
+                    <label class="checkbox_label">
+                        <input type="checkbox" id="stmd_render_reconcile" ${s.reuseUnchanged ? 'checked' : ''}>
+                        <span>${t('renderer.settings.reuseUnchanged')}</span>
+                    </label>
+                    <div class="stmd-render-hint">${t('renderer.settings.reuseUnchangedHint')}</div>
+                </section>
 
-                <label class="checkbox_label">
-                    <input type="checkbox" id="stmd_render_skiphljs" ${s.skipHljs ? 'checked' : ''}>
-                    <span>${t('renderer.settings.skipHljs')}</span>
-                </label>
-
-                <label class="checkbox_label">
-                    <input type="checkbox" id="stmd_render_wide" ${s.wideDetect ? 'checked' : ''}>
-                    <span>${t('renderer.settings.wideDetect')}</span>
-                </label>
-                <div class="stmd-hint">${t('renderer.settings.wideHint')}</div>
-
-                <label class="checkbox_label">
-                    <input type="checkbox" id="stmd_render_reconcile" ${s.reuseUnchanged ? 'checked' : ''}>
-                    <span>${t('renderer.settings.reuseUnchanged')}</span>
-                </label>
-                <div class="stmd-hint">${t('renderer.settings.reuseUnchangedHint')}</div>
+                <section class="stmd-render-box stmd-render-box-warn">
+                    <div class="stmd-render-box-title">${t('renderer.settings.groupCompat')}</div>
+                    <label class="checkbox_label">
+                        <input type="checkbox" id="stmd_render_allow_same_origin" ${s.allowSameOrigin ? 'checked' : ''}>
+                        <span>${t('renderer.settings.allowSameOrigin')}</span>
+                    </label>
+                    <div class="stmd-render-hint">${t('renderer.settings.allowSameOriginHint')}</div>
+                </section>
 
                 <div class="stmd-render-actions">
                     <button type="button" class="menu_button" id="stmd_render_rescan">${t('renderer.settings.rescan')}</button>
@@ -1654,6 +1671,15 @@ export const RendererModule = {
             })
             .on('change.stmdRender', '#stmd_render_reconcile', e => {
                 this.saveSettings({ reuseUnchanged: e.currentTarget.checked });
+            })
+            .on('change.stmdRender', '#stmd_render_allow_same_origin', async e => {
+                const on = e.currentTarget.checked;
+                if (on && !(await askConfirm(t('renderer.confirm.sameOrigin')))) {
+                    e.currentTarget.checked = false;
+                    return;
+                }
+                this.saveSettings({ allowSameOrigin: on });
+                if (readSettings().enabled) { this.destroy(); this.init(); }
             })
             .on('click.stmdRender', '#stmd_render_rescan', () => {
                 this.rescan();
