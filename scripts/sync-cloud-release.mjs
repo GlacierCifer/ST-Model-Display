@@ -242,14 +242,14 @@ async function createTag() {
             console.log('── 检查本地是否已 push ──');
             const frontHead = checkLocalPushed('前端', ROOT);
             const backHead = checkLocalPushed('后端', BACK);
-            if (!backendVersion) throw new Error('读不到本地后端 VERSION');
-            console.log(`前端 ${frontVersion} @ ${frontHead.slice(0, 7)}；后端 ${backendVersion} @ ${backHead.slice(0, 7)} 都已 push ✓`);
+            if (!expectedBackendVersion) throw new Error('读不到本地后端 VERSION');
+            console.log(`前端 ${frontVersion} @ ${frontHead.slice(0, 7)}；后端 ${expectedBackendVersion} @ ${backHead.slice(0, 7)} 都已 push ✓`);
 
             console.log('\n连接云服务器...');
             conn = await connectSsh();
             await syncGitRepo(conn, '前端扩展仓库', REMOTE_FRONT, frontHead, { requireWorktreeMatches: true });
             await syncGitRepo(conn, '后端仓库', REMOTE_BACK_REPO, backHead, { requireWorktreeMatches: false });
-            await syncBackendRuntime(conn, backendVersion);
+            await syncBackendRuntime(conn, expectedBackendVersion);
         } else {
             console.log('只同步后端运行时（--backend-runtime-only）：跳过本地 push 检查和 git reset。');
             conn = await connectSsh();
