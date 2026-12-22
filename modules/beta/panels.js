@@ -298,7 +298,7 @@ function renderSplashCustomPanel(body) {
         ? `<span style="line-height:1;">${escapeHtml(gearSymbol)}</span>`
         : (gear.custom
             ? `<img src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="" style="display:block;width:100%;height:100%;object-fit:contain;">`
-            : `<i class="fa-solid fa-gear" style="opacity:.85;"></i>`);
+            : `<i class="fa-solid fa-gear" style="opacity:.85;font-size:inherit;"></i>`);
     const layoutRow = (key) => {
         const l = layoutOf(key);
         return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;">

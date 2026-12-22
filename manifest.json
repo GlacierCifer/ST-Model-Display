@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.91",
+    "version": "1.19.92",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.91",
-    "css": "style.css?v=1.19.91",
+    "js": "bundle.js?v=1.19.92",
+    "css": "style.css?v=1.19.92",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.91：启动画面示意去掉深色底；齿轮示意改用酒馆真实字号，比例不再偏小。"
+        "message": "版本 1.19.92：修好预览齿轮——酒馆的抽屉图标字号规则把内层 fa-gear 缩到了 0.9rem，现在让它继承父级 45px。"
     }
 }

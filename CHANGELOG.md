@@ -1,3 +1,13 @@
+## 1.19.92 — 2026-12-23
+
+### 修复（预览齿轮仍偏小：抽屉图标字号规则把内层 i 缩成了 0.9rem）
+
+- 1.19.91 把 `#stmd_preview_gear` 调到 45px，但真实截图里齿轮还是小：酒馆有一条
+  `html body .drawer-content :is(.fa-solid, .fa-regular, .fa-brands) { font-size: 0.9rem; }`（14.4px），
+  把内层 `<i class="fa-solid fa-gear">` 卡到 14.4px；外层 45px 没传给图标。
+- 修复：给预览里的 `<i>` 加内联 `font-size: inherit`，变成继承外层 45px（宽高 90px）。符号模式/图片模式不受这条规则影响。
+- 实测（云上 computed style）：外层 45px，修前内层 14.4px；修后内层也继承 45px。
+
 ## 1.19.91 — 2026-12-23
 
 ### 修复（启动画面示意底色）
