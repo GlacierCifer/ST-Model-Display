@@ -1,3 +1,10 @@
+## 1.19.79 — 2026-12-22
+
+### 自家界面英文名统一为 ST-Beautify（学酒馆助手的「自己界面用 i18n」部分）
+
+- 设定面板标题、分类标签和英文文案里的旧英文名 `Beautify Kit` 全部统一为 **`ST-Beautify`**；中文界面仍是「小美化集」。扩展管理器继续用静态双语 `ST-Beautify / 小美化集`。
+- 说明：这相当于「酒馆助手」的做法——它的 `Tavern Helper` 来自自己的 `i18n/en.json`，只在自家界面显示英文；SillyTavern 的 Manage Extensions 仍显示它的中文 `display_name`。我们无法让 ST 管理器按语言动态切名，因此管理器使用静态双语（ST-Prompt-Template 的 `Prompt Template/提示词模板` 先例）；自家界面则真正按语言显示中文/英文。
+
 ## 1.19.78 — 2026-12-22
 
 ### 扩展管理器显示名改成静态双语：ST-Beautify / 小美化集
