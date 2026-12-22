@@ -4,6 +4,8 @@
 改哪个模块的文案，就改对应文件；新增模块时在这里加一个文件，再到 `modules/shared/messages.js` 里 import 并展开进 `MESSAGES`。
 `test/run.mjs` 会检查：没有重复 key、没有漏 import、key 前缀和文件名一致、每条中英文非空且占位符一致。
 
+**复数**：调用 `t('x', { count: n })` 时，`t()` 会用 `Intl.PluralRules` 按当前英文 locale 找 `x.one` / `x.few` / `x.many` 等变体（没有就退回 `x` 本身）。所以英文单数不一样时，在同文件加一条 `<key>.one`（`zh` 仍写原中文，`en` 写单数句子），例如 `betaRender.groupCount` + `betaRender.groupCount.one`。中文只有 `other` 类别，直接用原句。
+
 | 文案文件 | 来源模块 |
 |---|---|
 | `beta.js` | `modules/Beta.js` |

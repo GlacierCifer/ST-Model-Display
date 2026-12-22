@@ -5,6 +5,8 @@
  * 要改哪个模块的文案，直接改对应文件；新增模块就加一个新文件，并在下面 import + 展开进 MESSAGES。
  *
  *   - 每条是 key → { zh, en }；原位置只写 t('模块.用途');
+ *   - 带 count 的复数：t(key, { count }) 会按 Intl.PluralRules 找 key.one / key.few 等变体，没有就用 key 本身；
+ *     所以英文里只给需要单数变化的句子在同一个模块文件加一条 `<key>.one`（zh 同原文，en 写单数句子）。
  *   - 带数字/变量的句子用 {name} 占位，调用方传变量；`{{内容}}` 这种双花括号是字面示例，不算占位符；
  *   - 英文 locale（startsWith('en')）取 en，其它 locale 取 zh；
  *   - 不转义 HTML：纯文本用 textContent，HTML 模板里只放可信的固定文案，用户数据先 escapeHtml；
@@ -120,6 +122,7 @@ export const MESSAGES = {
 };
 
 let warnedMissing = false;
+const pluralRuleCache = new Map();
 
 function locale() {
     try {
@@ -134,9 +137,33 @@ export function currentLocale() {
     return locale();
 }
 
+/** 当前 locale 的复数类别（one / few / many / other…）；只在英文下需要额外变体，其它语言沿用原句。 */
+function pluralCategory(count) {
+    const loc = locale();
+    if (!loc.startsWith('en')) return 'other';
+    try {
+        let rules = pluralRuleCache.get(loc);
+        if (!rules) {
+            rules = new Intl.PluralRules(loc);
+            pluralRuleCache.set(loc, rules);
+        }
+        return rules.select(count);
+    } catch {
+        return count === 1 ? 'one' : 'other';
+    }
+}
+
 /** 读当前语言下的一条文案。未知的 key 返回 key 本身，方便在界面上立刻发现（测试也会检查）。 */
 export function t(key, vars = {}) {
-    const entry = MESSAGES[key];
+    let lookup = key;
+    const count = vars?.count;
+    if (typeof count === 'number' && Number.isFinite(count)) {
+        const category = pluralCategory(count);
+        if (category !== 'other' && Object.prototype.hasOwnProperty.call(MESSAGES, `${key}.${category}`)) {
+            lookup = `${key}.${category}`;
+        }
+    }
+    const entry = MESSAGES[lookup];
     if (!entry) {
         if (!warnedMissing && typeof console !== 'undefined') {
             warnedMissing = true;

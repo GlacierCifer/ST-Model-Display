@@ -51,6 +51,7 @@ export default {
     "script.summary.phoneContactsOn": { "zh": "开 · 翻设备 / 翻聊天记录", "en": "On · Device peek / chat history peek" },
     "script.summary.placeholderOn": { "zh": "开 · 输入框文案替换", "en": "On · Input placeholder text" },
     "script.summary.privacyRules": { "zh": "开 · {count} 条规则", "en": "On · {count} rules" },
+    "script.summary.privacyRules.one": { "zh": "开 · {count} 条规则", "en": "On · {count} rule" },
     "script.summary.recentOn": { "zh": "开 · 最近聊天按角色分组", "en": "On · Recent chats grouped by character" },
     "script.summary.scrollbarNativeOn": { "zh": "开 · 系统条染色", "en": "On · System scrollbar tinted" },
     "script.summary.scrollbarOverlayOn": { "zh": "开 · 自绘滚动条", "en": "On · Custom-drawn scrollbar" },

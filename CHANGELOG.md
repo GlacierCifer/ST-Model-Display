@@ -1,3 +1,11 @@
+## 1.19.71 — 2026-12-22
+
+### 文案复数与整句优化（按业界 i18n 做法）
+
+- `t(key, { count })` 现在用 `Intl.PluralRules` 按 locale 选择复数类别：英文自动查 `key.one`（`few`/`many` 等同理），没有变体退回原句；中文只有 `other`，行为不变。共给 58 处含 count 的文案补了英文 `.one` 单数句，去掉大部分 `file(s)` / `item(s)` / `chat(s)` 手写复数。
+- 顺手把 3 处「翻译片段再拼成句子」改成整句 key：世界书折叠条 `foldBarCollapse` / `foldBarShow`（带 count 复数）、滚动条方向摘要 `summaryPlaceLeft` / `summaryPlaceRight`；冲突确认 prompt 也传 `count` 走单数变体。之后直接嵌套 `t()` 的复合消息为 0。
+- 新增 `modules/messages/README.md` 复数约定说明；`MESSAGES` 现为 1785 条。测试补充 count=1/0/2 与中英文分支断言。
+
 ## 1.19.69 — 2026-12-22
 
 ### 补丁文案彻底改由前端维护

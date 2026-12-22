@@ -1916,9 +1916,17 @@ test('messages：集中表每条中英文齐全、占位符对齐，t() 按 loca
         assert.equal(messageT('detailsFold.collapse'), '▴ Click to collapse ▴');
         assert.equal(messageT('detailsFold.collapseAria'), 'Collapse this block');
         assert.equal(
-            messageT('worldInfo.foldBar', { count: 3, action: messageT('common.collapse') }),
+            messageT('worldInfo.foldBarCollapse', { count: 3 }),
             'Collapsed 3 items · Collapse',
         );
+        assert.equal(messageT('worldInfo.foldBarCollapse', { count: 1 }), 'Collapsed 1 item · Collapse', '英文 count=1 用 .one 变体');
+        assert.equal(messageT('worldInfo.foldBarShow', { count: 1 }), 'Collapsed 1 item · Show');
+        assert.equal(messageT('betaRender.groupCount', { count: 1 }), '1 item');
+        assert.equal(messageT('betaRender.groupCount', { count: 0 }), '0 items');
+        assert.equal(messageT('recentFolders.chatCount', { count: 1 }), '1 chat');
+        assert.equal(messageT('recentFolders.chatCount', { count: 2 }), '2 chats', '复数基线不再带 (s)');
+        assert.equal(messageT('betaPanels.patches.updatedFiles', { count: 1 }), 'Updated 1 file. Refresh the page to apply (patches under src/** need a SillyTavern restart).');
+        assert.equal(messageT('betaPanels.patches.updatedFiles', { count: 2 }), 'Updated 2 files. Refresh the page to apply (patches under src/** need a SillyTavern restart).');
         assert.equal(messageT('promptViewer.title'), 'View prompt');
         assert.equal(messageT('promptViewer.messages', { count: 2 }), '2 messages');
         assert.equal(
@@ -1930,9 +1938,11 @@ test('messages：集中表每条中英文齐全、占位符对齐，t() 按 loca
         assert.equal(messageT('worldInfoToolbar.tools'), 'Tools');
         globalThis.SillyTavern = { getContext: () => ({ getCurrentLocale: () => 'zh-cn' }) };
         assert.equal(
-            messageT('worldInfo.foldBar', { count: 3, action: messageT('common.show') }),
+            messageT('worldInfo.foldBarShow', { count: 3 }),
             '已折叠 3 项 · 显示',
         );
+        assert.equal(messageT('betaRender.groupCount', { count: 1 }), '1 项');
+        assert.equal(messageT('recentFolders.chatCount', { count: 1 }), '1 个聊天', '中文没有 one 变体（CLDR other），直接用原句');
         assert.equal(messageT('promptViewer.messages', { count: 2 }), '2 条消息');
         assert.equal(messageT('no.such.key'), 'no.such.key');
     } finally {

@@ -1432,7 +1432,7 @@ ${rows}
         for (let index = 0; index < targets.length; index += 1) {
             const target = targets[index];
             const answer = window.prompt(
-                t('beta.conflictPrompt', { index: index + 1, total: targets.length, target }),
+            t('beta.conflictPrompt', { index: index + 1, total: targets.length, count: targets.length, target }),
                 '2',
             );
             if (answer === null || answer === undefined) return null;

@@ -3,7 +3,8 @@
 export default {
     "presetGroups.cancel": { "zh": "取消", "en": "Cancel" },
     "presetGroups.collapseGroup": { "zh": "折叠分组", "en": "Collapse group" },
-    "presetGroups.created": { "zh": "已建组：{name}（{count} 条，已折叠）", "en": "Group created: {name} ({count} item(s), collapsed)" },
+    "presetGroups.created": { "zh": "已建组：{name}（{count} 条，已折叠）", "en": "Group created: {name} ({count} items, collapsed)" },
+    "presetGroups.created.one": { "zh": "已建组：{name}（{count} 条，已折叠）", "en": "Group created: {name} ({count} item, collapsed)" },
     "presetGroups.deleteConfirm": { "zh": "删除分组「{name}」？组内条目会回到未分组，不会删提示词。", "en": "Delete group \"{name}\"? Its entries return to ungrouped; prompts are not deleted." },
     "presetGroups.deleteGroup": { "zh": "删除分组", "en": "Delete group" },
     "presetGroups.disableGroup": { "zh": "关闭组（不参与生成，不动每条开关）", "en": "Disable group (excluded from generation; individual switches unchanged)" },

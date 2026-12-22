@@ -245,7 +245,7 @@ export const settingsMethods = {
         sum('stmd_sect_look_sum', s.shape === 'bar'
             ? t('scrollbarSettings.summaryBar', { shape: shapeName, width: s.width })
             : `${shapeName} · ${s.sizeUnit === 'px' ? `${s.size}px` : `${s.size}×`}`);
-        sum('stmd_sect_place_sum', t('scrollbarSettings.summaryPlace', { side: t(s.side === 'left' ? 'scrollbarSettings.side.left' : 'scrollbarSettings.side.right'), offset: s.thumbOffset }));
+        sum('stmd_sect_place_sum', t(s.side === 'left' ? 'scrollbarSettings.summaryPlaceLeft' : 'scrollbarSettings.summaryPlaceRight', { offset: s.thumbOffset }));
         const wlLabel = (sel) => (this.WHITELIST_OPTIONS.find((o) => o.sel === sel)?.label || sel);
         const wlPick = Array.isArray(s.whitelistSel) && s.whitelistSel.length ? s.whitelistSel : ['#chat'];
         sum('stmd_sect_scope_sum', s.onlyChat === false
@@ -477,7 +477,7 @@ export const settingsMethods = {
                 </div>
 
                 ${sect('look', t('scrollbarSettings.section.look'), 'stmd_sect_look_sum', lookSum, lookBody)}
-                ${sect('place', t('scrollbarSettings.position'), 'stmd_sect_place_sum', t('scrollbarSettings.summaryPlace', { side: t(s.side === 'left' ? 'scrollbarSettings.side.left' : 'scrollbarSettings.side.right'), offset: s.thumbOffset }), placeBody)}
+                ${sect('place', t('scrollbarSettings.position'), 'stmd_sect_place_sum', t(s.side === 'left' ? 'scrollbarSettings.summaryPlaceLeft' : 'scrollbarSettings.summaryPlaceRight', { offset: s.thumbOffset }), placeBody)}
                 ${sect('scope', t('scrollbarSettings.section.scope'), 'stmd_sect_scope_sum', wlSum, scopeBody)}
                 ${sect('perf', t('scrollbarSettings.section.perf'), 'stmd_sect_perf_sum', s.useTimeline !== false ? t('scrollbarSettings.perf.timeline') : t('scrollbarSettings.perf.eventDriven'), perfBody)}
 

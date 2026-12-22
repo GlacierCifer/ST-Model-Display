@@ -322,9 +322,8 @@ export const WorldInfoFold = {
             content.append(bar);
         }
         bar.dataset.count = String(blocks.length);
-        const foldLabel = (next) => t('worldInfo.foldBar', {
+        const foldLabel = (next) => t(next ? 'worldInfo.foldBarCollapse' : 'worldInfo.foldBarShow', {
             count: blocks.length,
-            action: t(next ? 'common.collapse' : 'common.show'),
         });
         bar.innerHTML = `<span class="stmd-wi-fold-reveal-icon">${revealed ? '▾' : '▸'}</span><span>${foldLabel(revealed)}</span>`;
         if (!bar.dataset.bound) {
@@ -457,5 +456,4 @@ export const WorldInfoFold = {
         }
     },
 };
-
 
