@@ -1,3 +1,10 @@
+## 1.19.78 — 2026-12-22
+
+### 扩展管理器显示名改成静态双语：ST-Beautify / 小美化集
+
+- ST 的 Manage Extensions 只显示 `manifest.display_name`，不经过语言切换；参考 `ST-Prompt-Template` 的 `"Prompt Template/提示词模板"`，改用静态双语 **`ST-Beautify / 小美化集`**：英文用户能看懂“美化”，老用户也认得出“小美化集”。
+- 说明：`酒馆助手` 的 `Tavern Helper` 来自它自己的 `i18n/en.json`，只在它自己的界面里翻译；英文界面管理器仍显示“酒馆助手”，并非管理器双语。本插件采用静态双语来同时满足两边识别。
+
 ## 1.19.77 — 2026-12-22
 
 ### 扩展管理器英文名改成 ST-Beautify

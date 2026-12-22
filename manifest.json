@@ -1,16 +1,16 @@
 {
-    "display_name": "ST-Beautify",
-    "version": "1.19.77",
+    "display_name": "ST-Beautify / 小美化集",
+    "version": "1.19.78",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.77",
-    "css": "style.css?v=1.19.77",
+    "js": "bundle.js?v=1.19.78",
+    "css": "style.css?v=1.19.78",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.77：扩展管理器英文名改为 ST-Beautify（小美化集）；并包含 1.19.75 的更新请求超时修复（12 秒→5 分钟）。"
+        "message": "版本 1.19.78：扩展管理器改用双语显示名 ST-Beautify / 小美化集；并包含 1.19.75 的更新请求超时修复。"
     }
 }
