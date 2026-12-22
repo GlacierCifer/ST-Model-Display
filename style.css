@@ -1,3 +1,15 @@
+/* 菜单 / 弹窗 / 拖动卡片用的实色底板。
+ * 主题的 --SmartThemeBlurTintColor 常常带透明度（当前主题是 0.35），直接引用会透底；
+ * 这里取它的 RGB、把 alpha 强制为 1，颜色仍随主题/昼夜变化。旧浏览器不支持相对颜色语法时退回原变量。 */
+:root {
+    --stmd-solid-blur-tint: var(--SmartThemeBlurTintColor, #1e1e1e);
+}
+@supports (color: rgb(from red r g b / 1)) {
+    :root {
+        --stmd-solid-blur-tint: rgb(from var(--SmartThemeBlurTintColor, #1e1e1e) r g b / 1);
+    }
+}
+
 #misc_beautify_settings .version-row {
     display: flex !important;
     justify-content: flex-end !important;
@@ -922,8 +934,8 @@
     padding: 1.5% 2%;
     margin-bottom: 6px;
     border-radius: 8px;
-    /* Theme-neutral: falls back to the active theme's own panel tint. */
-    background: var(--SmartThemeBlurTintColor, rgba(30, 30, 30, 0.92));
+    /* Theme-neutral: falls back to the active theme's own panel tint (solid, not its alpha). */
+    background: var(--stmd-solid-blur-tint);
     font-size: 0.9em;
     /* Stays reachable while the list inside the folder scrolls. */
     position: sticky;
@@ -972,7 +984,7 @@
     padding: 8px;
     border-radius: 10px;
     border: 1px solid var(--SmartThemeBorderColor, #555);
-    background: var(--SmartThemeBlurTintColor, rgba(30, 30, 30, 0.98));
+    background: var(--stmd-solid-blur-tint);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
@@ -1692,7 +1704,7 @@ html body #misc_beautify_settings .stmd-render-actions > .menu_button {
     padding: 16px 18px;
     border-radius: 14px;
     border: 1px solid var(--SmartThemeBorderColor, color-mix(in srgb, currentColor 20%, transparent));
-    background: var(--SmartThemeBlurTintColor, #f6f6f3);
+    background: var(--stmd-solid-blur-tint);
     color: var(--SmartThemeBodyColor, currentColor);
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
     font-family: inherit;
@@ -3701,7 +3713,7 @@ details.stmd-preset-fold > .stmd-preset-fold-body > * {
     padding: 6px 8px;
     border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.22));
     border-radius: 6px;
-    background: var(--SmartThemeBlurTintColor, rgba(24, 26, 28, 0.97));
+    background: var(--stmd-solid-blur-tint);
     color: var(--SmartThemeBodyColor, #eee);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
     opacity: 0.95;
