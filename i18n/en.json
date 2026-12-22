@@ -946,5 +946,10 @@
     "src/endpoints/chats.js · 上游 SillyTavern/SillyTavern 1.19.1": "src/endpoints/chats.js · upstream SillyTavern/SillyTavern 1.19.1",
     "src/endpoints/settings.js · 上游 SillyTavern/SillyTavern 1.19.1": "src/endpoints/settings.js · upstream SillyTavern/SillyTavern 1.19.1",
     "TT酒馆等独立应用暂未做兼容。": "Standalone apps such as TT Tavern are not supported yet.",
-    "updateWorldInfoList() 只为读 world_names，把整份 /api/settings/get（原本 6.9 MB）又 POST 一遍——这是启动期第二次整份拉取。": "updateWorldInfoList() only needs world_names but POSTs the whole /api/settings/get (previously 6.9 MB) again — the second full fetch at startup."
+    "updateWorldInfoList() 只为读 world_names，把整份 /api/settings/get（原本 6.9 MB）又 POST 一遍——这是启动期第二次整份拉取。": "updateWorldInfoList() only needs world_names but POSTs the whole /api/settings/get (previously 6.9 MB) again — the second full fetch at startup.",
+    "▴ 点击收起 ▴": "▴ Click to collapse ▴",
+    "收起此折叠框": "Collapse this block",
+    "开 · 消息底部收起": "On · Collapse button at bottom of messages",
+    "收起": "Collapse",
+    "显示": "Show"
 }

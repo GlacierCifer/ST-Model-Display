@@ -1,3 +1,10 @@
+## 1.19.60 — 2026-12-22
+
+### 折叠框底部收起按钮 i18n 补漏
+
+- en.json 补「▴ 点击收起 ▴」→「▴ Click to collapse ▴」、「收起此折叠框」→「Collapse this block」、状态「开 · 消息底部收起」→「On · Collapse button at bottom of messages」。
+- 顺带补世界书折叠条动态句「已折叠 N 项 · 收起/显示」→「Collapsed N items · Collapse/Show」与裸词「收起」「显示」。
+
 ## 1.19.59 — 2026-12-21
 
 ### i18n 回归测试 + 发布检查脚本
