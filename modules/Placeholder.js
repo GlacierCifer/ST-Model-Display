@@ -2,6 +2,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { loadWorldInfo, saveWorldInfo, createWorldInfoEntry } from '../../../../../scripts/world-info.js';
 import { debug } from './util.js';
+import { t, MESSAGES } from './shared/messages.js';
 
 // ── 主题把占位文案画成背景 SVG 时的工具 ─────────────────────────────────────
 // 这类主题的写法：`#send_textarea::placeholder { color: transparent; font-size: 0 }`
@@ -74,7 +75,7 @@ export const PlaceholderModule = {
         enabled: true,
         customPlaceholder: '',
         placeholderSource: 'custom',
-        sloganPrompt: ['slogan内容变量内仅包含当前角色极具个人风格的语录，格式模仿座右铭、网络用语、另类名言、爱语、吐槽等形式，具备黑色幽默感，最长 15 个汉字。','语录不要重复，也不要额外解释。'].join('\n'),
+        get sloganPrompt() { return t('placeholder.defaultSloganPrompt'); },
         sloganPosition: 'append_last_user', // 新增：默认位置设为追加到最后一条用户消息
     }),
     currentSlogan: null,
@@ -750,7 +751,10 @@ export const PlaceholderModule = {
         if (!name) return null;
         const data = await loadWorldInfo(name);
         if (!data?.entries) return null;
-        return Object.values(data.entries).find(entry => entry?.comment === '输入框') || null;
+        const label = t('placeholder.worldbookEntryName');
+        const legacyLabel = MESSAGES['placeholder.worldbookEntryName']?.zh;
+        return Object.values(data.entries)
+            .find(entry => entry?.comment === label || (legacyLabel && entry?.comment === legacyLabel)) || null;
     },
 
     async tryExtractSloganFromLatestMessage() {
@@ -769,24 +773,24 @@ export const PlaceholderModule = {
     renderSettingsHtml() {
         const s = this.getSettings();
         return `
-            <div id="placeholder_options_wrapper"><h3 class="sub-header">输入框文字替换</h3><p class="sub-label">选择提示来源，对应配置项会动态显示。</p>
+            <div id="placeholder_options_wrapper"><h3 class="sub-header">${t('placeholder.title')}</h3><p class="sub-label">${t('placeholder.subtitle')}</p>
                 <div class="form-group placeholder-radio-group">
-                    <label><input type="radio" name="placeholder_source_radio" value="custom" ${s.placeholderSource === 'custom' ? 'checked' : ''}><span>自定义</span></label>
-                    <label><input type="radio" name="placeholder_source_radio" value="auto" ${s.placeholderSource === 'auto' ? 'checked' : ''}><span>AI摘录</span></label>
-                    <label><input type="radio" name="placeholder_source_radio" value="worldbook" ${s.placeholderSource === 'worldbook' ? 'checked' : ''}><span>世界书</span></label>
+                    <label><input type="radio" name="placeholder_source_radio" value="custom" ${s.placeholderSource === 'custom' ? 'checked' : ''}><span>${t('placeholder.sourceCustom')}</span></label>
+                    <label><input type="radio" name="placeholder_source_radio" value="auto" ${s.placeholderSource === 'auto' ? 'checked' : ''}><span>${t('placeholder.sourceAuto')}</span></label>
+                    <label><input type="radio" name="placeholder_source_radio" value="worldbook" ${s.placeholderSource === 'worldbook' ? 'checked' : ''}><span>${t('placeholder.sourceWorldbook')}</span></label>
                 </div>
-                <div id="placeholder_panel_custom" class="placeholder-panel" style="${s.placeholderSource === 'custom' ? '' : 'display: none;'}"><input type="text" id="custom_placeholder_input" class="text_pole" placeholder="输入自定义全局提示..." value="${s.customPlaceholder}"></div>
+                <div id="placeholder_panel_custom" class="placeholder-panel" style="${s.placeholderSource === 'custom' ? '' : 'display: none;'}"><input type="text" id="custom_placeholder_input" class="text_pole" placeholder="${t('placeholder.customPlaceholder')}" value="${s.customPlaceholder}"></div>
                 <div id="placeholder_panel_auto" class="placeholder-panel" style="${s.placeholderSource === 'auto' ? '' : 'display: none;'}">
-                    <p class="sub-label">指令插入位置：</p>
+                    <p class="sub-label">${t('placeholder.positionLabel')}</p>
                     <select id="slogan_position_select" class="text_pole" style="margin-bottom: 10px;">
-                        <option value="append_last_user" ${s.sloganPosition === 'append_last_user' ? 'selected' : ''}>附加在最后一条用户消息末尾 (推荐)</option>
-                        <option value="push_end" ${s.sloganPosition === 'push_end' ? 'selected' : ''}>作为独立系统消息放于最末尾</option>
-                        <option value="system_start" ${s.sloganPosition === 'system_start' ? 'selected' : ''}>附加在主系统提示词末尾 (顶部)</option>
+                        <option value="append_last_user" ${s.sloganPosition === 'append_last_user' ? 'selected' : ''}>${t('placeholder.positionAppendLastUser')}</option>
+                        <option value="push_end" ${s.sloganPosition === 'push_end' ? 'selected' : ''}>${t('placeholder.positionPushEnd')}</option>
+                        <option value="system_start" ${s.sloganPosition === 'system_start' ? 'selected' : ''}>${t('placeholder.positionSystemStart')}</option>
                     </select>
-                    <p class="sub-label">注入的提示词（别忘记限制回复字数）：</p>
+                    <p class="sub-label">${t('placeholder.promptLabel')}</p>
                     <textarea id="slogan_prompt_input" class="text_pole" rows="4">${s.sloganPrompt}</textarea>
                 </div>
-                <div id="placeholder_panel_worldbook" class="placeholder-panel" style="${s.placeholderSource === 'worldbook' ? '' : 'display: none;'}"><p class="sub-label">当前角色世界书中的“输入框”条目：</p><textarea id="worldbook_placeholder_input" class="text_pole" rows="3" placeholder="正在从世界书加载..."></textarea></div>
+                <div id="placeholder_panel_worldbook" class="placeholder-panel" style="${s.placeholderSource === 'worldbook' ? '' : 'display: none;'}"><p class="sub-label">${t('placeholder.worldbookEntryLabel')}</p><textarea id="worldbook_placeholder_input" class="text_pole" rows="3" placeholder="${t('placeholder.worldbookLoading')}"></textarea></div>
             <hr></div>`;
     },
 
@@ -834,20 +838,20 @@ export const PlaceholderModule = {
     async loadWorldBookContentToPanel() {
         const textarea = $('#worldbook_placeholder_input');
         if (!textarea.length) return;
-        textarea.val('').attr('placeholder', '正在读取世界书...');
+        textarea.val('').attr('placeholder', t('placeholder.loadingWorldbook'));
         try {
             const name = this.getCurrentCharacterLorebookName();
             const entry = await this.findWorldBookEntry(name);
             if (entry?.content?.trim()) {
-                textarea.val(entry.content).attr('placeholder', '修改此处可同步更新世界书条目...');
+                textarea.val(entry.content).attr('placeholder', t('placeholder.worldbookEditPlaceholder'));
             } else {
                 textarea.val('').attr('placeholder', name
-                    ? '未找到“输入框”条目，输入内容可创建。'
-                    : '当前角色没有关联世界书。');
+                    ? t('placeholder.worldbookNotFound')
+                    : t('placeholder.noWorldbook'));
             }
         } catch (error) {
             console.error('[模块-输入框] 读取世界书失败:', error);
-            textarea.attr('placeholder', '加载失败，请检查控制台。');
+            textarea.attr('placeholder', t('placeholder.loadFailed'));
         }
     },
 
@@ -863,13 +867,16 @@ export const PlaceholderModule = {
         try {
             const data = await loadWorldInfo(name);
             if (!data?.entries) return;
-            let entry = Object.values(data.entries).find(item => item?.comment === '输入框');
+            const entryLabel = t('placeholder.worldbookEntryName');
+            const legacyLabel = MESSAGES['placeholder.worldbookEntryName']?.zh;
+            let entry = Object.values(data.entries)
+                .find(item => item?.comment === entryLabel || (legacyLabel && item?.comment === legacyLabel));
             if (!entry) {
                 if (!text.trim()) return;
                 entry = createWorldInfoEntry(name, data);
                 if (!entry) return;
-                entry.comment = '输入框';
-                entry.key = ['输入框'];
+                entry.comment = entryLabel;
+                entry.key = [entryLabel];
                 entry.disable = true;   // 只用于输入框文案，不进提示词
             }
             if ((entry.content || '') === text) return;
@@ -903,7 +910,9 @@ export const PlaceholderModule = {
 
 export const SloganInjectionModule = {
     initialized: false,
-    PROMPT_PREFIX: '请在每次正文的末尾额外输出一个隐藏的HTML元素，格式为 `<div hidden class="slogan-container">✦❋{{内容}}</div>`。',
+    get PROMPT_PREFIX() {
+        return t('placeholder.sloganPromptPrefix');
+    },
     extractionDebounceTimer: null,
 
     init() {

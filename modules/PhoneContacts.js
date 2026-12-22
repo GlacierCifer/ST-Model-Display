@@ -17,6 +17,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
+import { t } from './shared/messages.js';
 import { isCooldownSatisfied } from './shared/tool-cadence.js';
 import { ChatRecordsModule } from './ChatRecords.js';
 import { installToolHintDecoration, attachInlineToolHint, decorateToolHints } from './shared/tool-hint.js';
@@ -24,8 +25,6 @@ import { installToolHintDecoration, attachInlineToolHint, decorateToolHints } fr
 const SETTINGS_KEY = 'stmd_phone_contacts';
 const TOOL_NAME = 'read_player_device_contents';
 const PROMPT_KEY = 'stmd_phone_contacts';
-
-const HINT = '【随身设备】你可以查看玩家随身设备里的内容：当剧情里你想看玩家的手机、终端、通讯器或类似的随身设备里有什么时，调用工具 read_player_device_contents。它返回设备里各条目的名字——可能是联系人、应用、助手、模拟器、工具或资料。把返回的名字当作你在设备里看到的内容，用角色口吻自然地继续剧情；按当前世界观称呼这些东西，不要一律说成联系人，也不要提到工具、系统提示或“角色卡”。每次回复只调用一次这个工具；如果上文已经有它的结果，就直接把结果当作你在设备里看到的内容继续写正文，不要重复调用；没有这种意图时不要调用。只在决定是否调用这个工具时，按当前剧情的直觉判断即可，不要反复权衡或逐条分析工具说明；这不影响正文和角色扮演的正常思考与发挥。';
 
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: false,
@@ -110,8 +109,8 @@ export const PhoneContactsModule = {
 
         ctx.registerFunctionTool({
             name: TOOL_NAME,
-            displayName: '查看玩家随身设备',
-            description: '查看玩家随身设备里有什么。返回设备中条目的名字列表，可能是联系人、应用、助手、模拟器、工具、资料等。当角色想看玩家的手机、终端、通讯器或随身设备里有什么时调用。只返回名字，不含具体设定、头像或聊天内容；玩家设为不给看的条目不会出现；每次回复调用一次就够，拿到结果后直接继续写，不要重复调用；没有这种意图时不要调用。只在决定是否调用本工具时按剧情直觉判断即可，不要反复分析工具说明；不影响正文创作与角色扮演。',
+            displayName: t('phoneContacts.toolDisplayName'),
+            description: t('phoneContacts.toolDescription'),
             parameters: {
                 $schema: 'http://json-schema.org/draft-04/schema#',
                 type: 'object',
@@ -119,7 +118,7 @@ export const PhoneContactsModule = {
             },
             action: async () => {
                 if (this.hasCalledInCurrentTurn()) {
-                    return '本轮已经读过玩家随身设备的内容了，请不要再次调用工具；直接根据上面的工具结果继续写正文。';
+                    return t('phoneContacts.alreadyRead');
                 }
                 const c = globalThis.SillyTavern?.getContext?.();
                 const characters = Array.isArray(c?.characters) ? c.characters : [];
@@ -130,7 +129,7 @@ export const PhoneContactsModule = {
                     .map(character => character.name);
                 return JSON.stringify({ count: items.length, items });
             },
-            formatMessage: () => '正在翻看玩家的随身设备…',
+            formatMessage: () => t('phoneContacts.formatMessage'),
             shouldRegister: () => this.shouldOfferTool(),
         });
 
@@ -301,8 +300,8 @@ export const PhoneContactsModule = {
 
     buildCheckingHintText(name) {
         const ctx = globalThis.SillyTavern?.getContext?.();
-        const resolved = String(name || ctx?.name2 || '').trim() || '角色';
-        return `${resolved}正在翻看你的设备……`;
+        const resolved = String(name || ctx?.name2 || '').trim() || t('phoneContacts.characterFallback');
+        return t('phoneContacts.checkingHint', { name: resolved });
     },
 
     /** 最终回复到达（含后台生成恢复写入后的 MESSAGE_UPDATED）→ 清掉中间助手占位，把工具记录改成常驻提示。 */
@@ -459,7 +458,7 @@ export const PhoneContactsModule = {
         try {
             script.setExtensionPrompt(
                 PROMPT_KEY,
-                HINT,
+                t('phoneContacts.hint'),
                 script.extension_prompt_types.IN_PROMPT,
                 0,
                 false,
@@ -482,29 +481,29 @@ export const PhoneContactsModule = {
         const settings = this.getSettings();
         return `
             <div class="sub-setting-description">
-                <b>提示：</b>模型每实际调用一次工具，会多消耗一次模型请求（共 2 次）。需要模型支持工具调用。
+                ${t('phoneContacts.tip')}
             </div>
             <div class="stmd-tool-section">
                 <div class="stmd-tool-section-head">
-                    <span class="stmd-tool-section-title">查看设备内容</span>
+                    <span class="stmd-tool-section-title">${t('phoneContacts.sectionTitle')}</span>
                     <label class="stmd-tool-toggle" for="stmd_phone_device_toggle">
                         <input type="checkbox" id="stmd_phone_device_toggle"${settings.deviceEnabled !== false ? ' checked' : ''}>
-                        <span>启用</span>
+                        <span>${t('phoneContacts.enable')}</span>
                     </label>
                 </div>
-                <div class="sub-setting-description">角色可以查看你设备里有哪些人（只返回角色名字）；由角色按剧情判断。</div>
-                <label class="stmd-field-label" for="stmd_phone_cooldown">两次查看至少隔多少楼（0 = 不限制）</label>
+                <div class="sub-setting-description">${t('phoneContacts.sectionNote')}</div>
+                <label class="stmd-field-label" for="stmd_phone_cooldown">${t('phoneContacts.cooldownLabel')}</label>
                 <input type="number" id="stmd_phone_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.cooldownFloors) || 0))}">
                 <div class="stmd-phone-picker">
                     <div class="stmd-phone-picker-head">
-                        <span class="stmd-phone-picker-title">不给看的角色</span>
+                        <span class="stmd-phone-picker-title">${t('phoneContacts.hiddenTitle')}</span>
                         <span class="stmd-phone-picker-count" id="stmd_phone_hide_count"></span>
-                        <button type="button" class="stmd-phone-picker-refresh" id="stmd_phone_hide_refresh" title="重新读取角色卡列表" aria-label="重新读取角色卡列表"><i class="fa-solid fa-rotate"></i></button>
+                        <button type="button" class="stmd-phone-picker-refresh" id="stmd_phone_hide_refresh" title="${t('phoneContacts.refreshTitle')}" aria-label="${t('phoneContacts.refreshTitle')}"><i class="fa-solid fa-rotate"></i></button>
                     </div>
-                    <input type="search" id="stmd_phone_hide_search" class="text_pole stmd-phone-hide-search" placeholder="搜索角色名…" autocomplete="off">
+                    <input type="search" id="stmd_phone_hide_search" class="text_pole stmd-phone-hide-search" placeholder="${t('phoneContacts.searchPlaceholder')}" autocomplete="off">
                     <div class="stmd-phone-hide-list" id="stmd_phone_hide_list"></div>
                     <div class="sub-setting-description">
-                        勾选的角色不会出现在设备名单里。
+                        ${t('phoneContacts.hiddenNote')}
                     </div>
                 </div>
             </div>
@@ -581,7 +580,7 @@ export const PhoneContactsModule = {
         const hidden = new Set(this.getSettings().hiddenAvatars);
 
         if (!characters.length) {
-            list.innerHTML = '<div class="stmd-phone-hide-empty">还没读到角色卡，稍后再点右上角刷新。</div>';
+            list.innerHTML = `<div class="stmd-phone-hide-empty">${t('phoneContacts.emptyList')}</div>`;
             this.updateHideSummary();
             return;
         }
@@ -610,6 +609,6 @@ export const PhoneContactsModule = {
         if (!counter) return;
         const boxes = [...document.querySelectorAll('#stmd_phone_hide_list input[data-stmd-phone-avatar]')];
         const hiddenCount = boxes.filter(box => box.checked).length;
-        counter.textContent = boxes.length ? `已隐藏 ${hiddenCount} / 共 ${boxes.length} 个` : '';
+        counter.textContent = boxes.length ? t('phoneContacts.hiddenCount', { hiddenCount, total: boxes.length }) : '';
     },
 };

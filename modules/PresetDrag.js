@@ -13,6 +13,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { createPointerSort } from './PointerSort.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { presetDrag: true };
 const LIST_ID = 'completion_prompt_manager_list';
@@ -162,9 +163,9 @@ export const PresetDrag = {
             const handle = document.createElement('span');
             handle.className = 'stmd-pm-drag-handle';
             handle.textContent = '⠿';
-            handle.title = '拖动排序';
+            handle.title = t('presetDrag.handle');
             handle.setAttribute('role', 'button');
-            handle.setAttribute('aria-label', '拖动排序');
+            handle.setAttribute('aria-label', t('presetDrag.handle'));
             name.prepend(handle);
         }
     },
@@ -208,6 +209,5 @@ export const PresetDrag = {
         this._update = null;
     },
 };
-
 
 

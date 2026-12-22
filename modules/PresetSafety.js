@@ -25,12 +25,13 @@ import {
 import { BetaModule, BETA_FEATURES } from './Beta.js';
 import { debug } from './util.js';
 import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
+import { t } from './shared/messages.js';
 
 const FEATURE_IDS = ['presetSaveWithEntry', 'presetLock', 'presetRegex'];
 const FEATURE_TITLES = {
-    presetSaveWithEntry: '预设：保存条目时同步保存预设',
-    presetLock: '预设：防误触锁定',
-    presetRegex: '预设：内置正则随预设生效',
+    get presetSaveWithEntry() { return t('presetSafety.featureSaveWithEntry'); },
+    get presetLock() { return t('presetSafety.featureLock'); },
+    get presetRegex() { return t('presetSafety.featureRegex'); },
 };
 const DEFAULTS = Object.fromEntries(FEATURE_IDS.map((id) => [id, false]));
 const SAVE_BUTTON = 'completion_prompt_manager_popup_entry_form_save';
@@ -109,7 +110,7 @@ export const PresetSafety = {
         const current = BetaModule.stateOf(id);
         BetaModule.setState(feature, current.state === 'ready'
             ? current
-            : { state: 'ready', detail: '前端功能（不依赖后端）' });
+            : { state: 'ready', detail: t('presetSafety.frontendOnly') });
     },
 
     // ── 1. 保存提示词条目时，把整个预设也写回磁盘 ─────────────────────────
@@ -216,7 +217,7 @@ export const PresetSafety = {
         button.innerHTML = on
             ? '<i class="fa-fw fa-solid fa-lock"></i>'
             : '<i class="fa-fw fa-solid fa-unlock"></i>';
-        button.title = on ? '预设防误触：已锁定（点击解锁）' : '预设防误触：未锁定（点击锁定）';
+        button.title = on ? t('presetSafety.lockButtonOn') : t('presetSafety.lockButtonOff');
         button.setAttribute('aria-pressed', String(on));
         button.style.color = on ? 'var(--active)' : '';
     },

@@ -18,6 +18,7 @@ import { oai_settings } from '../../../../../scripts/openai.js';
 import { power_user } from '../../../../../scripts/power-user.js';
 import { debug } from './util.js';
 import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = {
     chatRenderWindow: false,
@@ -25,11 +26,11 @@ const DEFAULTS = {
     presetLorebookRecommended: false,
     presetDisableIncompatible: false,
 };
-const FEATURE_TITLES = {
-    chatRenderWindow: '聊天：只渲染最近 N 条消息',
-    presetMaxContext: '预设：最大化上下文长度',
-    presetLorebookRecommended: '预设：世界书推荐全局设置',
-    presetDisableIncompatible: '预设：禁用不兼容选项',
+const FEATURE_TITLE_KEYS = {
+    chatRenderWindow: 'tavernOptimize.title.chatRenderWindow',
+    presetMaxContext: 'tavernOptimize.title.presetMaxContext',
+    presetLorebookRecommended: 'tavernOptimize.title.presetLorebookRecommended',
+    presetDisableIncompatible: 'tavernOptimize.title.presetDisableIncompatible',
 };
 const MAX_CONTEXT = 2000000;
 const LOREBOOK_SETTINGS = {
@@ -97,7 +98,7 @@ export const TavernOptimize = {
 
     setEnabled(key, enabled) {
         if (!(key in DEFAULTS)) return;
-        if (enabled && !confirmTavernHelperConflict(FEATURE_TITLES[key])) return;
+        if (enabled && !confirmTavernHelperConflict(t(FEATURE_TITLE_KEYS[key]))) return;
         getDisplaySettings()[key] = Boolean(enabled);
         saveSettings();
         if (key === 'chatRenderWindow') this.applyChatRenderWindow();
@@ -140,9 +141,10 @@ export const TavernOptimize = {
             const text = $text.text();
             if (text) {
                 $text.attr('data-stmd-original-text', text);
-                if (text === '# Msg. to Load') $text.text('# Msg. to Render');
-                else if (text === '要加载 # 条消息') $text.text('要渲染 # 条消息');
-                else if (text === '每頁載入的訊息數') $text.text('每頁渲染的訊息數');
+                // 后两个是酒馆中文 / 繁体界面原文，仅用于匹配，不会直接显示
+                if (text === '# Msg. to Load') $text.text(t('tavernOptimize.msgToRender'));
+                else if (text === '要加载 # 条消息') $text.text(t('tavernOptimize.msgToRender'));
+                else if (text === '每頁載入的訊息數') $text.text(t('tavernOptimize.msgPerPageRender'));
             }
             $input.attr('step', 1);
             return;

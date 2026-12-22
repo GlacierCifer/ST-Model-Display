@@ -1,6 +1,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 /**
  * 壁纸取色（主题色 / 重点色）
@@ -48,11 +49,11 @@ export const ThemeColorModule = {
         this._lastUrl = currentUrl;
         // 壁纸没变就沿用上次色值（不再解码整张图），只有换过壁纸才重算
         if (!currentUrl) {
-            this.setStatus('没找到壁纸（#bg1 上没有背景图）');
+            this.setStatus(t('themeColor.noWallpaper'));
         } else if (!settings.imageUrl || settings.imageUrl !== currentUrl) {
             this.extract('init');
         } else {
-            this.setStatus('壁纸未变，沿用上次取色');
+            this.setStatus(t('themeColor.wallpaperUnchanged'));
         }
         if (settings.auto) {
             this.watch();
@@ -232,7 +233,7 @@ export const ThemeColorModule = {
 
         const url = this.getWallpaperUrl();
         if (!url) {
-            this.setStatus('没找到壁纸（#bg1 上没有背景图）');
+            this.setStatus(t('themeColor.noWallpaper'));
             return null;
         }
 
@@ -240,18 +241,18 @@ export const ThemeColorModule = {
         if (!force && settings.imageUrl === url && settings.accent && settings.dominant) {
             this._lastUrl = url;
             this.restoreFromSettings();
-            this.setStatus('壁纸未变，沿用上次取色');
+            this.setStatus(t('themeColor.wallpaperUnchanged'));
             return null;
         }
 
         this._running = true;
-        this.setStatus('正在取色…');
+        this.setStatus(t('themeColor.sampling'));
         try {
             const img = await this.loadImage(url);
             const pixels = this.sampleImage(img);
             const result = this.analyze(pixels);
             if (!result) {
-                this.setStatus('这张壁纸取不到明显颜色（可能整体过暗/过亮）');
+                this.setStatus(t('themeColor.noClearColors'));
                 this._failedUrl = url;
                 this._failedAt = Date.now();
                 return null;
@@ -267,7 +268,7 @@ export const ThemeColorModule = {
 
             const payload = { ...result, imageUrl: url, updatedAt: settings.updatedAt, reason };
             this.applyColors(payload);
-            this.setStatus(`已取到色（${reason === 'manual' ? '手动' : '壁纸变化'}）`);
+            this.setStatus(reason === 'manual' ? t('themeColor.sampledManual') : t('themeColor.sampledAuto'));
             debug('[模块-壁纸取色] 完成:', payload.accent, payload.dominant);
             return payload;
         } catch (error) {
@@ -275,7 +276,7 @@ export const ThemeColorModule = {
             this._failedAt = Date.now();
             // 跨域壁纸读不到像素是正常情况，不打断使用
             const cors = String(error?.name || '').includes('Security') || String(error?.message || '').includes('tainted');
-            this.setStatus(cors ? '这张壁纸是外链，浏览器不允许读像素（换本地壁纸即可）' : '取色失败：' + (error?.message || error));
+            this.setStatus(cors ? t('themeColor.corsBlocked') : t('themeColor.sampleFailed', { error: error?.message || error }));
             console.warn('[模块-壁纸取色] 失败:', error);
             return null;
         } finally {
@@ -296,7 +297,7 @@ export const ThemeColorModule = {
                 img.crossOrigin = 'anonymous';
             }
             img.onload = () => resolve(img);
-            img.onerror = () => reject(new Error('壁纸图片加载失败'));
+            img.onerror = () => reject(new Error(t('themeColor.imageLoadFailed')));
             img.src = url;
         });
     },
@@ -469,40 +470,40 @@ export const ThemeColorModule = {
         if (en) en.checked = settings.enabled !== false;
         const au = document.getElementById('stmd_tc_auto');
         if (au) au.checked = settings.auto !== false;
-        if (accent) this.setStatus('已取到色（缓存）');
+        if (accent) this.setStatus(t('themeColor.sampledCached'));
     },
 
     renderSettingsHtml() {
         const settings = this.getSettings();
         return `
             <div class="stmd-tc">
-                <label class="checkbox_label" title="换壁纸后自动重新计算">
+                <label class="checkbox_label" title="${t('themeColor.autoTitle')}">
                     <input type="checkbox" id="stmd_tc_auto" ${settings.auto !== false ? 'checked' : ''}>
-                    <span>换壁纸自动重算</span>
+                    <span>${t('themeColor.autoLabel')}</span>
                 </label>
 
                 <div class="stmd-row">
                     <button id="stmd_tc_pick" class="menu_button menu_button_icon">
-                        <i class="fa-solid fa-eye-dropper"></i><span>立即提取</span>
+                        <i class="fa-solid fa-eye-dropper"></i><span>${t('themeColor.extractNow')}</span>
                     </button>
-                    <span id="stmd_tc_status" class="stmd-hint">未提取</span>
+                    <span id="stmd_tc_status" class="stmd-hint">${t('themeColor.notExtracted')}</span>
                 </div>
 
                 <div class="stmd-swatches">
                     <div class="stmd-swatch">
                         <i id="stmd_tc_swatch_accent"></i>
-                        <div><b>重点色</b><code id="stmd_tc_hex_accent">—</code></div>
+                        <div><b>${t('themeColor.accentColor')}</b><code id="stmd_tc_hex_accent">—</code></div>
                     </div>
                     <div class="stmd-swatch">
                         <i id="stmd_tc_swatch_dominant"></i>
-                        <div><b>主色</b><code id="stmd_tc_hex_dominant">—</code></div>
+                        <div><b>${t('themeColor.dominantColor')}</b><code id="stmd_tc_hex_dominant">—</code></div>
                     </div>
                 </div>
 
                 <div class="stmd-hint">
-                    接口：CSS <code>--stmd-accent</code> / <code>--stmd-accent-rgb</code> / <code>--stmd-accent-soft</code> /
-                    <code>--stmd-wall-dominant</code>；JS <code>window.STModelDisplay.theme</code>；
-                    事件 <code>stmd:theme-color</code>
+                    ${t('themeColor.apiHintCss')}
+                    ${t('themeColor.apiHintJs')}
+                    ${t('themeColor.apiHintEvent')}
                 </div>
             </div>
         `;

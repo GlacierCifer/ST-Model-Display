@@ -25,7 +25,8 @@ import { isFrontendText, hashOf, countFences, splitMessage, textSegSig, depthMin
 import { extension_settings } from '../../../../extensions.js';
 import { saveSettingsDebounced } from '../../../../../script.js';
 import { getPlatform, getFeatures, isAppleWebKit, describePlatform } from './Platform.js';
-import { listActiveRenderers, takeoverRenderers, restoreRenderers } from './RendererTakeover.js';
+import { listActiveRenderers, takeoverRenderers, restoreRenderers, rendererTargetName } from './RendererTakeover.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = Object.freeze({
     enabled: false,
@@ -39,6 +40,9 @@ const DEFAULTS = Object.freeze({
 });
 
 const AUTO_MAX_LIVE = { ios: 4, other: 8 };
+
+/** 名称列表的分隔符（中文「、」/ 英文 ", "）。 */
+const joinList = (items) => items.join(t('renderer.listSeparator'));
 
 // 每张卡的状态记在元素上（WeakMap 语义，节点被删就自然回收）
 const states = new WeakMap();
@@ -345,7 +349,7 @@ function ensureWrapper(pre) {
     const srcBtn = document.createElement('div');
     srcBtn.className = 'stmd-render-src-btn';
     srcBtn.textContent = '</>';
-    srcBtn.title = '查看 / 隐藏这张卡的原始代码';
+    srcBtn.title = t('renderer.sourceToggleTitle');
     srcBtn.addEventListener('click', (event) => {
         event.stopPropagation();
         const hidden = pre.style.display === 'none';
@@ -431,7 +435,7 @@ function doMount(record, settings) {
     const startHeight = initialHeightFor(record);
     const iframe = document.createElement('iframe');
     iframe.className = 'stmd-render-frame';
-    iframe.setAttribute('title', '前端卡');
+    iframe.setAttribute('title', t('renderer.frameTitle'));
     iframe.setAttribute('loading', 'lazy');
     // 沙箱：不指望它能防住「同源 + 脚本」的卡片（那种卡片自己就能摘掉 sandbox），
     // 但能挡住手滑/意外把整个酒馆页面导航走（top 导航），代价很低。
@@ -667,7 +671,7 @@ function handleCardMessage(event) {
         console.warn(text);
         if (record) {
             record.wrap.dataset.stmdLastError = String(data.message || '').slice(0, 200);
-            record.wrap.title = `这张卡里的脚本报错：${String(data.message || '').slice(0, 120)}`;
+            record.wrap.title = t('renderer.scriptErrorTitle', { message: String(data.message || '').slice(0, 120) });
         }
         return;
     }
@@ -798,7 +802,7 @@ function handleRenderEvent(messageId) {
         // 用户可能手动又开了酒馆助手渲染器：提示一次，别让人以为坏了
         if (!/** @type {FlaggedFn} */ (handleRenderEvent).notified) {
             /** @type {FlaggedFn} */ (handleRenderEvent).notified = true;
-            RendererModule.notify('检测到酒馆助手渲染器已开启，本渲染器暂时让位；可在面板点「重新检测并接管」。');
+            RendererModule.notify(t('renderer.jsrYield'));
         }
         return;
     }
@@ -860,7 +864,7 @@ function createStreamCard(index, code) {
     const srcBtn = document.createElement('div');
     srcBtn.className = 'stmd-render-src-btn';
     srcBtn.textContent = '</>';
-    srcBtn.title = '查看 / 隐藏这张卡的原始代码';
+    srcBtn.title = t('renderer.sourceToggleTitle');
     srcBtn.addEventListener('click', (event) => {
         event.stopPropagation();
         const open = wrap.querySelector('.stmd-stream-src');
@@ -1330,8 +1334,8 @@ export const RendererModule = {
                 else merged.push(rec);
             }
             this.saveSettings({ tookOver: merged });
-            this.notify(`已自动接管「${records.map((r) => r.name).join('、')}」的前端卡渲染。`);
-            if (res.needsReload) this.notify('小白X 的部分渲染设置可能需要刷新页面后才完全生效。');
+        this.notify(t('renderer.tookOverAuto', { names: joinList(records.map(rendererTargetName)) }));
+            if (res.needsReload) this.notify(t('renderer.baiXReload'));
             requestAnimationFrame(() => scan(readSettings()));
         } catch (error) {
             debug('[苹果专研渲染] 自动接管失败', error);
@@ -1429,12 +1433,11 @@ export const RendererModule = {
     async enableWithTakeover() {
         const plat = getPlatform();
         const active = listActiveRenderers();
-        const names = active.map(r => r.name).join('、');
+        const names = joinList(active.map(r => r.name));
 
         if (!plat.apple) {
             const ok = await askConfirm(
-                `「Apple 专研渲染器」是为 iOS/iPadOS/macOS（WebKit）专门调的。\n\n` +
-                `当前平台：${plat.label}\n\n仍要开启吗？`,
+                t('renderer.confirm.nonApple', { platform: plat.label }),
             );
             if (!ok) return { ok: false, reason: 'non-apple-declined' };
         }
@@ -1443,9 +1446,7 @@ export const RendererModule = {
         let needsReload = false;
         if (active.length) {
             const ok = await askConfirm(
-                `检测到「${names}」渲染器正在工作。\n\n` +
-                `建议改用本 Apple 平台专用渲染器替代：会先关闭它的「前端卡渲染」（不影响它的脚本/变量/API 等功能），` +
-                `再开启我们的渲染器。\n\n是否继续？`,
+                t('renderer.confirm.takeover', { names }),
             );
             if (!ok) return { ok: false, reason: 'takeover-declined' };
             const res = await takeoverRenderers(active);
@@ -1458,11 +1459,13 @@ export const RendererModule = {
         this.refreshStatusUi();
 
         if (needsReload) {
-            this.notify(`已关闭「${names}」渲染器，部分设置需刷新页面后才能完全生效。`);
+            this.notify(t('renderer.tookOverReload', { names }));
+        } else if (records.length) {
+            this.notify(t('renderer.enabledTookOver', { names }));
         } else {
-            this.notify(`已开启 Apple 专研渲染器${records.length ? `，并接管了「${names}」的渲染` : ''}。`);
+            this.notify(t('renderer.enabled'));
         }
-        return { ok: true, tookOver: records.map(r => r.name), needsReload };
+        return { ok: true, tookOver: records.map(rendererTargetName), needsReload };
     },
 
     /** 关闭（并还原被我们接管掉的渲染器） */
@@ -1479,9 +1482,11 @@ export const RendererModule = {
         }
         this.refreshStatusUi();
         if (restored.length) {
-            this.notify(`已关闭 Apple 专研渲染器，并恢复「${restored.join('、')}」的渲染${needsReload ? '（建议刷新页面）' : ''}。`);
+            this.notify(needsReload
+                ? t('renderer.disabledRestoredReload', { names: joinList(restored) })
+                : t('renderer.disabledRestored', { names: joinList(restored) }));
         } else {
-            this.notify('已关闭 Apple 专研渲染器。');
+            this.notify(t('renderer.disabled'));
         }
         return { ok: true, restored, needsReload };
     },
@@ -1497,15 +1502,15 @@ export const RendererModule = {
     statusHtml() {
         const info = this.platformInfo();
         const s = readSettings();
-        const took = (s.tookOver || []).map(r => r.name).filter(Boolean);
-        const badge = `${escapeHtml(info.label)}${info.appleWebKit ? ' · 专研可用' : ''}`;
+        const took = (s.tookOver || []).map(rendererTargetName).filter(Boolean);
+        const badge = `${escapeHtml(info.label)}${info.appleWebKit ? t('renderer.status.appleAvailable') : ''}`;
         return `<div class="stmd-render-badge ${info.appleWebKit ? 'is-apple' : ''}">${badge}</div>` +
             `<div class="stmd-render-state">` +
-            `渲染器：<b>${s.enabled ? '已开启' : '已关闭'}</b>` +
-            (took.length ? ` · 已接管：<b>${escapeHtml(took.join('、'))}</b>` : '') +
-            (info.activeRenderers.length ? ` · 仍在工作：${escapeHtml(info.activeRenderers.join('、'))}` : '') +
+            `${t('renderer.status.label')}<b>${s.enabled ? t('renderer.status.on') : t('renderer.status.off')}</b>` +
+            (took.length ? t('renderer.status.tookOver', { names: escapeHtml(joinList(took)) }) : '') +
+            (info.activeRenderers.length ? t('renderer.status.stillWorking', { names: escapeHtml(joinList(info.activeRenderers)) }) : '') +
             `</div>` +
-            (info.appleWebKit ? '' : `<div class="stmd-render-note">非 Apple WebKit 环境：专研优化只部分生效，可以试用。</div>`);
+            (info.appleWebKit ? '' : `<div class="stmd-render-note">${t('renderer.nonAppleNote')}</div>`);
     },
 
     /** 刷新面板上的「当前状态」一行；同时通知外层分组更新「运行中」样式 */
@@ -1523,56 +1528,55 @@ export const RendererModule = {
             <div class="stmd-render-settings">
                 <label class="checkbox_label stmd-render-enable">
                     <input type="checkbox" id="stmd_render_enabled" ${s.enabled ? 'checked' : ''}>
-                    <span>启用 Apple 专研渲染器</span>
+                    <span>${t('renderer.settings.enable')}</span>
                 </label>
 
                 <div id="stmd_render_status" class="stmd-render-status">${this.statusHtml()}</div>
 
                 <div class="stmd-render-hint">
-                    只接管「前端卡渲染」；关闭时自动恢复其他渲染器，不影响它们的脚本、变量与 API。
+                    ${t('renderer.settings.hint')}
                 </div>
 
-                <div class="stmd-render-subhead">渲染参数</div>
+                <div class="stmd-render-subhead">${t('renderer.settings.options')}</div>
 
                 <div class="stmd-field">
-                    <span class="stmd-field-label">渲染深度</span>
+                    <span class="stmd-field-label">${t('renderer.settings.depth')}</span>
                     <span class="stmd-field-ctl">
                         <input type="number" id="stmd_render_depth" class="text_pole stmd-num" min="0" step="1" value="${s.depth}">
-                        <span class="stmd-unit">层</span>
+                        <span class="stmd-unit">${t('renderer.settings.depthUnit')}</span>
                     </span>
                 </div>
-                <div class="stmd-hint">0 = 全部楼层；只渲染最近 N 楼。</div>
+                <div class="stmd-hint">${t('renderer.settings.depthHint')}</div>
 
                 <label class="checkbox_label">
                     <input type="checkbox" id="stmd_render_lazy" ${s.lazy ? 'checked' : ''}>
-                    <span>离屏不挂载（进视口才渲染）</span>
+                    <span>${t('renderer.settings.lazy')}</span>
                 </label>
 
                 <div class="stmd-field">
-                    <span class="stmd-field-label">同时存活上限</span>
+                    <span class="stmd-field-label">${t('renderer.settings.maxLive')}</span>
                     <span class="stmd-field-ctl">
                         <input type="number" id="stmd_render_maxlive" class="text_pole stmd-num" min="0" max="64" step="1" value="${Number(extension_settings[settingsKey()]?.maxLive) || 0}">
-                        <span class="stmd-unit">个</span>
+                        <span class="stmd-unit">${t('renderer.settings.maxLiveUnit')}</span>
                     </span>
                 </div>
-                <div class="stmd-hint">0 = 按平台自动（iOS 4 / 其他 8）。</div>
+                <div class="stmd-hint">${t('renderer.settings.maxLiveHint')}</div>
 
                 <label class="checkbox_label">
                     <input type="checkbox" id="stmd_render_skiphljs" ${s.skipHljs ? 'checked' : ''}>
-                    <span>前端卡跳过代码高亮</span>
+                    <span>${t('renderer.settings.skipHljs')}</span>
                 </label>
 
                 <label class="checkbox_label">
                     <input type="checkbox" id="stmd_render_wide" ${s.wideDetect ? 'checked' : ''}>
-                    <span>宽松识别</span>
+                    <span>${t('renderer.settings.wideDetect')}</span>
                 </label>
-                <div class="stmd-hint">默认只认 &lt;body&gt; 或完整 &lt;html&gt;…&lt;/html&gt;；打开后额外认含
-                    <code>html&gt;</code>、<code>&lt;head&gt;</code>、<code>&lt;body</code> 的代码块。</div>
+                <div class="stmd-hint">${t('renderer.settings.wideHint')}</div>
 
                 <div class="stmd-render-actions">
-                    <button type="button" class="menu_button" id="stmd_render_rescan">重新扫描</button>
-                    <button type="button" class="menu_button" id="stmd_render_takeover">检测并接管</button>
-                    <button type="button" class="menu_button" id="stmd_render_destroy">全部卸下</button>
+                    <button type="button" class="menu_button" id="stmd_render_rescan">${t('renderer.settings.rescan')}</button>
+                    <button type="button" class="menu_button" id="stmd_render_takeover">${t('renderer.settings.takeover')}</button>
+                    <button type="button" class="menu_button" id="stmd_render_destroy">${t('renderer.settings.detachAll')}</button>
                 </div>
             </div>
         `;
@@ -1644,7 +1648,7 @@ async function askConfirm(text) {
         const ctx = window.SillyTavern?.getContext?.();
         if (ctx?.callPopup) {
             window.__stmdLastPrompt = text;
-            const r = await ctx.callPopup(text, 'confirm', '', { okButton: '确定', cancelButton: '取消' });
+            const r = await ctx.callPopup(text, 'confirm', '', { okButton: t('renderer.confirm.ok'), cancelButton: t('renderer.confirm.cancel') });
             return !(r === false || r === null || r === undefined || r === '' || r === 0);
         }
     } catch (e) { /* 落到 confirm */ }

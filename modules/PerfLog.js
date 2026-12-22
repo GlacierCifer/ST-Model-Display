@@ -9,6 +9,7 @@
 import { eventSource, event_types } from '../../../../../script.js';
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
+import { t, MESSAGES } from './shared/messages.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
 
@@ -17,17 +18,17 @@ const MAX_QUEUE = 300;
 const FLUSH_MS = 20000;
 
 const FEATURE_SELECTORS = [
-    ['#rm_print_characters_block', '角色列表'],
-    ['#user_avatar_block', '人设列表'],
-    ['#WorldInfo', '世界书'],
-    ['#extensions_settings', '扩展设置'],
-    ['#character_popup', '角色编辑'],
-    ['#chat', '聊天'],
-    ['#send_textarea', '输入框'],
-    ['#top-settings-holder', '顶部菜单'],
-    ['#backgrounds', '背景设置'],
-    ['#right-nav-panel', '右侧面板'],
-    ['#persona-management-button', '人设管理'],
+    ['#rm_print_characters_block', 'perfLog.feature.characters'],
+    ['#user_avatar_block', 'perfLog.feature.personas'],
+    ['#WorldInfo', 'perfLog.feature.worldInfo'],
+    ['#extensions_settings', 'perfLog.feature.extensions'],
+    ['#character_popup', 'perfLog.feature.characterEdit'],
+    ['#chat', 'perfLog.feature.chat'],
+    ['#send_textarea', 'perfLog.feature.input'],
+    ['#top-settings-holder', 'perfLog.feature.topMenu'],
+    ['#backgrounds', 'perfLog.feature.backgrounds'],
+    ['#right-nav-panel', 'perfLog.feature.rightPanel'],
+    ['#persona-management-button', 'perfLog.feature.personaManagement'],
 ];
 
 const state = {
@@ -52,20 +53,20 @@ function featureOf(element) {
 }
 
 function contextLabel() {
-    return now() - state.contextAt < 8000 && state.context ? state.context : '其他';
+    return now() - state.contextAt < 8000 && state.context ? state.context : 'perfLog.feature.other';
 }
 
 function bucketFor(url) {
     const path = String(url).split('?')[0];
-    if (path.includes('/api/settings/get')) return '设置加载';
-    if (path.includes('/api/characters/all') || path.includes('/api/characters/')) return '角色列表';
-    if (path.includes('/api/chats/recent')) return '最近聊天';
-    if (path.includes('/thumbnail') || path.includes('User%20Avatars') || path.includes('User Avatars')) return '头像/缩略图';
-    if (path.includes('/api/plugins/tavern-tools')) return '插件后端';
-    if (path.includes('/api/backends') || path.includes('/api/openai')) return '模型接口';
-    if (path.includes('/api/worldinfo')) return '世界书';
-    if (path.includes('/api/backgrounds')) return '背景列表';
-    return '其他请求';
+    if (path.includes('/api/settings/get')) return 'perfLog.bucket.settings';
+    if (path.includes('/api/characters/all') || path.includes('/api/characters/')) return 'perfLog.feature.characters';
+    if (path.includes('/api/chats/recent')) return 'perfLog.bucket.recentChats';
+    if (path.includes('/thumbnail') || path.includes('User%20Avatars') || path.includes('User Avatars')) return 'perfLog.bucket.thumbnails';
+    if (path.includes('/api/plugins/tavern-tools')) return 'perfLog.bucket.pluginBackend';
+    if (path.includes('/api/backends') || path.includes('/api/openai')) return 'perfLog.bucket.modelApi';
+    if (path.includes('/api/worldinfo')) return 'perfLog.feature.worldInfo';
+    if (path.includes('/api/backgrounds')) return 'perfLog.bucket.backgrounds';
+    return 'perfLog.bucket.otherRequests';
 }
 
 function record(type, dur, feature, detail = '') {
@@ -75,8 +76,8 @@ function record(type, dur, feature, detail = '') {
         t: now(),
         type,
         dur: Math.round(dur),
-        feature: feature || contextLabel(),
-        detail: String(detail).slice(0, 160),
+        feature: storedText(feature || contextLabel()),
+        detail: storedText(String(detail)).slice(0, 160),
     });
 }
 
@@ -119,6 +120,22 @@ async function getJson(url) {
     return response.json();
 }
 
+/** 上报 / 本地队列里的 feature、detail 仍用原来那套中文标识（和后端历史数据口径一致）；展示时再按当前语言翻译。 */
+const LEGACY_TEXT_KEYS = new Map(
+    Object.entries(MESSAGES).filter(([key]) => key.startsWith('perfLog.')).map(([key, entry]) => [entry.zh, key]),
+);
+
+function storedText(value) {
+    return Object.prototype.hasOwnProperty.call(MESSAGES, value) ? MESSAGES[value].zh : value;
+}
+
+function featureText(raw) {
+    if (!raw) return raw;
+    if (Object.prototype.hasOwnProperty.call(MESSAGES, raw)) return t(raw);
+    const key = LEGACY_TEXT_KEYS.get(raw);
+    return key ? t(key) : raw;
+}
+
 function fmtTime(ms) {
     return new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
 }
@@ -126,19 +143,27 @@ function fmtTime(ms) {
 /** 排行 → 纯文本，方便直接贴到聊天里报告。 */
 function rankToText(data) {
     const list = data?.list || [];
-    if (!list.length) return '还没有卡顿数据。';
-    const lines = [`卡顿排行（最近 ${data.days} 天，按总耗时）`];
+    if (!list.length) return t('perfLog.empty');
+    const lines = [t('perfLog.rankTitle', { days: data.days })];
     list.forEach((item, index) => {
-        lines.push(`${index + 1}. ${item.feature} | ${item.type} | 次数 ${item.count} | 总 ${(item.totalMs / 1000).toFixed(1)}s | 中位 ${Math.round(item.medianMs)}ms | 最慢 ${Math.round(item.maxMs)}ms`);
+        lines.push(t('perfLog.rankLine', {
+            index: index + 1,
+            feature: featureText(item.feature),
+            type: item.type,
+            count: item.count,
+            total: (item.totalMs / 1000).toFixed(1),
+            median: Math.round(item.medianMs),
+            max: Math.round(item.maxMs),
+        }));
     });
     return lines.join('\n');
 }
 
 /** 原始事件 → 纯文本：时间 + 功能 + 类型 + 耗时 + 细节。 */
 function rawToText(list) {
-    if (!list.length) return '最近没有卡顿事件。';
-    return ['最近卡顿事件（时间 | 功能 | 类型 | 耗时 | 细节）', ...list.slice(0, 200).map((item) =>
-        `${fmtTime(item.t)} | ${item.feature} | ${item.type} | ${Math.round(item.dur)}ms | ${item.detail || ''}`)].join('\n');
+    if (!list.length) return t('perfLog.rawEmpty');
+    return [t('perfLog.rawTitle'), ...list.slice(0, 200).map((item) =>
+        `${fmtTime(item.t)} | ${featureText(item.feature)} | ${item.type} | ${Math.round(item.dur)}ms | ${featureText(item.detail || '')}`)].join('\n');
 }
 
 async function copyText(text) {
@@ -191,7 +216,7 @@ function installCollectors() {
     // 启动到就绪：只在 APP_READY 记一次
     try {
         eventSource.once(event_types.APP_READY, () => {
-            record('startup', Math.round(performance.now()), '启动', '到 APP_READY');
+            record('startup', Math.round(performance.now()), 'perfLog.feature.startup', 'perfLog.detail.appReady');
         });
     } catch { /* ignore */ }
 
@@ -253,9 +278,9 @@ export const PerfLog = {
     renderRecoverHtml() {
         return `
                             <div class="stmd-patch" id="stmd_genproxy" style="margin-top: 10px;">
-                                <div class="stmd-patch-head"><span class="stmd-patch-title">后台生成恢复</span></div>
-                                <div class="stmd-beta-line">切后台时由服务端接住生成内容；回来补全或从聊天记录重载。关闭后生成完全不走代理。</div>
-                                <label class="checkbox_label"><input type="checkbox" id="stmd_genproxy_toggle"><span>开启（生成请求经插件代理）</span></label>
+                                <div class="stmd-patch-head"><span class="stmd-patch-title">${t('perfLog.recover.title')}</span></div>
+                                <div class="stmd-beta-line">${t('perfLog.recover.desc')}</div>
+                                <label class="checkbox_label"><input type="checkbox" id="stmd_genproxy_toggle"><span>${t('perfLog.recover.enable')}</span></label>
                                 <div class="stmd-beta-line" id="stmd_genproxy_note"></div>
                             </div>`;
     },
@@ -268,29 +293,29 @@ export const PerfLog = {
         return `
                             <div class="stmd-patch" id="stmd_perflog" style="margin-top: 10px;">
                                 <div class="stmd-patch-head">
-                                    <span class="stmd-patch-title">卡顿排行（长线记录）</span>
+                                    <span class="stmd-patch-title">${t('perfLog.title')}</span>
                                     <span class="stmd-beta-chip" data-tone="idle" id="stmd_perflog_state">—</span>
                                 </div>
                                 <label class="checkbox_label">
                                     <input type="checkbox" id="stmd_perflog_toggle" checked>
-                                    <span>记录卡顿日志（只记慢事件，20 秒批量上报，平时不占 CPU）</span>
+                                    <span>${t('perfLog.toggle')}</span>
                                 </label>
                                 <details class="stmd-perflog-details" id="stmd_perflog_details">
-                                    <summary>详情：按「总耗时」排行，越慢越靠前</summary>
+                                    <summary>${t('perfLog.details')}</summary>
                                     <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
                                         <select id="stmd_perflog_days" class="text_pole" style="width: auto;">
-                                            <option value="7">最近 7 天</option>
-                                            <option value="14">最近 14 天</option>
-                                            <option value="30" selected>最近 30 天</option>
+                                            <option value="7">${t('perfLog.days7')}</option>
+                                            <option value="14">${t('perfLog.days14')}</option>
+                                            <option value="30" selected>${t('perfLog.days30')}</option>
                                         </select>
-                                        <button type="button" id="stmd_perflog_refresh">刷新排行</button>
+                                        <button type="button" id="stmd_perflog_refresh">${t('perfLog.refresh')}</button>
                                     </div>
                                     <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
-                                        <button type="button" id="stmd_perflog_copy_rank">复制排行</button>
-                                        <button type="button" id="stmd_perflog_copy_raw">复制最近事件</button>
-                                        <button type="button" id="stmd_perflog_export">导出 JSON</button>
+                                        <button type="button" id="stmd_perflog_copy_rank">${t('perfLog.copyRank')}</button>
+                                        <button type="button" id="stmd_perflog_copy_raw">${t('perfLog.copyRaw')}</button>
+                                        <button type="button" id="stmd_perflog_export">${t('perfLog.export')}</button>
                                     </div>
-                                    <div id="stmd_perflog_table" class="stmd-beta-line">展开后加载…</div>
+                                    <div id="stmd_perflog_table" class="stmd-beta-line">${t('perfLog.loadingDetails')}</div>
                                 </details>
                             </div>`;
     },
@@ -305,7 +330,7 @@ export const PerfLog = {
         const chip = root.querySelector('#stmd_perflog_state');
         const syncChip = () => {
             if (!chip) return;
-            chip.textContent = state.enabled ? '记录中' : '已关闭';
+            chip.textContent = state.enabled ? t('perfLog.state.recording') : t('perfLog.state.off');
             chip.dataset.tone = state.enabled ? 'ok' : 'off';
         };
         if (toggle) {
@@ -334,13 +359,13 @@ export const PerfLog = {
             }
             if (!note) return;
             if (pureFrontend) {
-                note.textContent = '后端功能（纯前端模式已关闭）：要启用，先勾选「测试中 → 这台机器装了后端扩展」。';
+                note.textContent = t('perfLog.note.pureFrontend');
             } else if (!backendUsable) {
-                note.textContent = '后端不可用或版本不支持：这项功能无法开启。';
+                note.textContent = t('perfLog.note.backendUnavailable');
             } else {
                 note.textContent = genToggle?.checked
-                    ? '生成请求会经过插件代理（切后台回来可恢复）'
-                    : '代理已关闭：切后台会丢失生成内容，建议打开';
+                    ? t('perfLog.note.recoverOn')
+                    : t('perfLog.note.recoverOff');
             }
         };
         if (genToggle) {
@@ -362,12 +387,12 @@ export const PerfLog = {
         if (copyRank) copyRank.addEventListener('click', async () => {
             const data = await getJson(`/api/plugins/tavern-tools/telemetry/rank?days=${encodeURIComponent(days?.value || 30)}&limit=50`);
             const ok = await copyText(rankToText(data));
-            flash(copyRank, ok ? '已复制' : '复制失败');
+            flash(copyRank, ok ? t('perfLog.copied') : t('perfLog.copyFailed'));
         });
         if (copyRaw) copyRaw.addEventListener('click', async () => {
             const data = await getJson(`/api/plugins/tavern-tools/telemetry/raw?days=${encodeURIComponent(days?.value || 30)}&limit=300`);
             const ok = await copyText(rawToText(data?.list || []));
-            flash(copyRaw, ok ? '已复制' : '复制失败');
+            flash(copyRaw, ok ? t('perfLog.copied') : t('perfLog.copyFailed'));
         });
         if (exportBtn) exportBtn.addEventListener('click', async () => {
             const d = encodeURIComponent(days?.value || 30);
@@ -384,7 +409,7 @@ export const PerfLog = {
                 raw: raw?.list || [],
             };
             downloadJson(payload, `stmd-perflog-${new Date().toISOString().slice(0, 10)}.json`);
-            flash(exportBtn, '已导出');
+            flash(exportBtn, t('perfLog.exported'));
         });
 
         this.loadRank(days?.value);
@@ -394,23 +419,23 @@ export const PerfLog = {
         const box = document.getElementById('stmd_perflog_table');
         if (!box) return;
         if (!Backend.available()) {
-            box.textContent = '需要后端才会有卡顿排行数据（装好后打开「测试中」探测一次即可）。';
+            box.textContent = t('perfLog.needBackend');
             return;
         }
-        box.textContent = '加载中…';
+        box.textContent = t('perfLog.loading');
         try {
             const headers = await SillyTavern.getContext().getRequestHeaders();
             const response = await fetch(`/api/plugins/tavern-tools/telemetry/rank?days=${encodeURIComponent(days)}&limit=30`, { headers });
             const data = await response.json();
             const list = data?.list || [];
             if (!list.length) {
-                box.innerHTML = '<div class="stmd-beta-line">还没有数据。用几天再来看，或者刷新页面产生一次启动记录。</div>';
+                box.innerHTML = `<div class="stmd-beta-line">${t('perfLog.noData')}</div>`;
                 return;
             }
             const rows = list.map((item, index) => `
                                 <tr>
                                     <td>${index + 1}</td>
-                                    <td>${item.feature}</td>
+                                    <td>${featureText(item.feature)}</td>
                                     <td>${item.count}</td>
                                     <td>${(item.totalMs / 1000).toFixed(1)} s</td>
                                     <td>${fmtSec(item.medianMs)}</td>
@@ -418,17 +443,12 @@ export const PerfLog = {
                                 </tr>`).join('');
             box.innerHTML = `
                                 <table class="stmd-beta-table" style="width: 100%; border-collapse: collapse;">
-                                    <thead><tr><th>#</th><th>功能</th><th>次数</th><th>总耗时</th><th>中位</th><th>最慢</th></tr></thead>
+                                    <thead><tr><th>#</th><th>${t('perfLog.col.feature')}</th><th>${t('perfLog.col.count')}</th><th>${t('perfLog.col.total')}</th><th>${t('perfLog.col.median')}</th><th>${t('perfLog.col.slowest')}</th></tr></thead>
                                     <tbody>${rows}</tbody>
                                 </table>
-                                <div class="stmd-beta-line">共 ${data.total} 项；按总耗时排序（最近 ${data.days} 天）。</div>`;
+                                <div class="stmd-beta-line">${t('perfLog.footer', { total: data.total, days: data.days })}</div>`;
         } catch (error) {
-            box.textContent = `加载失败：${error?.message || error}`;
+            box.textContent = t('perfLog.loadFailed', { error: error?.message || error });
         }
     },
 };
-
-
-
-
-

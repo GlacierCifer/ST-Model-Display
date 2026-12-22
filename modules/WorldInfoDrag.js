@@ -17,6 +17,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { wiDrag: true };
 const GRIP_CLASS = 'stmd-wi-grip';
@@ -203,9 +204,9 @@ export const WorldInfoDrag = {
         const grip = document.createElement('span');
         grip.className = GRIP_CLASS;
         grip.textContent = '⠿';
-        grip.title = '拖动排序';
+        grip.title = t('worldInfoDrag.dragToSort');
         grip.setAttribute('role', 'button');
-        grip.setAttribute('aria-label', '拖动排序');
+        grip.setAttribute('aria-label', t('worldInfoDrag.dragToSort'));
         header.prepend(grip);
     },
 
@@ -226,14 +227,14 @@ export const WorldInfoDrag = {
 
         if (this._bookAtRefresh && this._bookAtRefresh !== selectedBookName()) {
             this.refresh();
-            toast('世界书刚切换，再拖一次');
+            toast(t('worldInfoDrag.bookChanged'));
             return;
         }
 
         if (getSortSelect()?.value !== CUSTOM_SORT_VALUE) {
             // 不自动切：从优先级切到自定义会把「其他页」的 displayIndex 一起翻出来，
             // 列表会突然重排。让用户自己选「自定义」，再拖。
-            toast('先在上方的排序里选「自定义」，再拖动');
+            toast(t('worldInfoDrag.needCustomSort'));
             return;
         }
 
@@ -245,7 +246,7 @@ export const WorldInfoDrag = {
         }
 
         if (typeof this._stop !== 'function') {
-            toast('这个页面还没准备好拖拽，先切换一下世界书再试');
+            toast(t('worldInfoDrag.notReady'));
             return;
         }
 
@@ -305,7 +306,7 @@ export const WorldInfoDrag = {
         const value = row.querySelector('textarea[name="comment"]')?.value
             || row.querySelector('input[name="comment"]')?.value
             || row.getAttribute('uid')
-            || '条目';
+            || t('worldInfoDrag.fallbackTitle');
         const text = String(value).trim();
         return text.length > 80 ? text.slice(0, 80) + '…' : text;
     },
@@ -413,13 +414,12 @@ export const WorldInfoDrag = {
         Promise.resolve()
             .then(() => (typeof stop === 'function' ? stop(null, null) : null))
             .catch((error) => debug('[显示优化] 保存拖拽顺序失败', error));
-        toast('顺序已更新（仅当前页）');
+        toast(t('worldInfoDrag.orderUpdated'));
     },
 
     cancelDrag() {
         if (this._drag) this.finishDrag(false);
     },
 };
-
 
 

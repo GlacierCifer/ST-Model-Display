@@ -22,7 +22,7 @@ const ENTRY_FLAG = 'stmdFoldReveal';
 const PANEL_CLASS = 'stmd-wi-fold-panel';
 const ROW_CLASS = 'stmd-wi-fold-row';
 
-const GROUPS = ['搜索与触发', '递归与预算', '分组与延迟', '头部 / 底部控件'];
+const GROUPS = ['worldInfoFold.group.search', 'worldInfoFold.group.recursion', 'worldInfoFold.group.grouping', 'worldInfoFold.group.controls'];
 
 function formControl(el) {
     return el?.closest?.('.world_entry_form_control') || null;
@@ -79,33 +79,33 @@ function findCheckboxLabels(entry, names) {
 }
 
 const ITEMS = [
-    { id: 'additionalSources', group: GROUPS[0], label: '额外匹配来源', recommended: true, find: findAdditionalSources },
-    { id: 'primaryKeywords', group: GROUPS[0], label: '主要关键字', recommended: false, find: (entry) => controlBlocks(entry, 'textarea[name="key"],select[name="key"],.world_entry_form_control.keyprimary') },
-    { id: 'entryLogic', group: GROUPS[0], label: '逻辑（与任意 / 与所有…）', recommended: true, find: (entry) => controlBlocks(entry, 'select[name="entryLogicType"]') },
-    { id: 'optionalFilter', group: GROUPS[0], label: '可选过滤器', recommended: true, find: (entry) => controlBlocks(entry, 'textarea[name="keysecondary"],select[name="keysecondary"],.world_entry_form_control.keysecondary') },
-    { id: 'scanDepth', group: GROUPS[0], label: '扫描深度', recommended: true, find: (entry) => findInputFlex(entry, ['scanDepth'], '.world_entry_form_control') },
-    { id: 'caseSensitive', group: GROUPS[0], label: '区分大小写', recommended: true, find: (entry) => findSelectFlex(entry, 'caseSensitive', '.world_entry_form_control') },
-    { id: 'matchWholeWords', group: GROUPS[0], label: '完整单词', recommended: true, find: (entry) => findSelectFlex(entry, 'matchWholeWords', '.world_entry_form_control') },
-    { id: 'useGroupScoring', group: GROUPS[0], label: '组评分', recommended: true, find: (entry) => findSelectFlex(entry, 'useGroupScoring', '.world_entry_form_control') },
-    { id: 'automationId', group: GROUPS[0], label: '自动化 ID', recommended: true, find: (entry) => findInputFlex(entry, ['automationId'], '.world_entry_form_control') },
-    { id: 'characterFilter', group: GROUPS[0], label: '绑定到角色或标签', recommended: true, find: (entry) => findSelectFlex(entry, 'characterFilter') },
-    { id: 'generationTriggers', group: GROUPS[0], label: '筛选生成触发器', recommended: true, find: (entry) => findSelectFlex(entry, 'triggers') },
+    { id: 'additionalSources', group: GROUPS[0], label: 'worldInfoFold.item.additionalSources', recommended: true, find: findAdditionalSources },
+    { id: 'primaryKeywords', group: GROUPS[0], label: 'worldInfoFold.item.primaryKeywords', recommended: false, find: (entry) => controlBlocks(entry, 'textarea[name="key"],select[name="key"],.world_entry_form_control.keyprimary') },
+    { id: 'entryLogic', group: GROUPS[0], label: 'worldInfoFold.item.entryLogic', recommended: true, find: (entry) => controlBlocks(entry, 'select[name="entryLogicType"]') },
+    { id: 'optionalFilter', group: GROUPS[0], label: 'worldInfoFold.item.optionalFilter', recommended: true, find: (entry) => controlBlocks(entry, 'textarea[name="keysecondary"],select[name="keysecondary"],.world_entry_form_control.keysecondary') },
+    { id: 'scanDepth', group: GROUPS[0], label: 'worldInfoFold.item.scanDepth', recommended: true, find: (entry) => findInputFlex(entry, ['scanDepth'], '.world_entry_form_control') },
+    { id: 'caseSensitive', group: GROUPS[0], label: 'worldInfoFold.item.caseSensitive', recommended: true, find: (entry) => findSelectFlex(entry, 'caseSensitive', '.world_entry_form_control') },
+    { id: 'matchWholeWords', group: GROUPS[0], label: 'worldInfoFold.item.matchWholeWords', recommended: true, find: (entry) => findSelectFlex(entry, 'matchWholeWords', '.world_entry_form_control') },
+    { id: 'useGroupScoring', group: GROUPS[0], label: 'worldInfoFold.item.useGroupScoring', recommended: true, find: (entry) => findSelectFlex(entry, 'useGroupScoring', '.world_entry_form_control') },
+    { id: 'automationId', group: GROUPS[0], label: 'worldInfoFold.item.automationId', recommended: true, find: (entry) => findInputFlex(entry, ['automationId'], '.world_entry_form_control') },
+    { id: 'characterFilter', group: GROUPS[0], label: 'worldInfoFold.item.characterFilter', recommended: true, find: (entry) => findSelectFlex(entry, 'characterFilter') },
+    { id: 'generationTriggers', group: GROUPS[0], label: 'worldInfoFold.item.generationTriggers', recommended: true, find: (entry) => findSelectFlex(entry, 'triggers') },
 
-    { id: 'recursionLevel', group: GROUPS[1], label: '递归等级', recommended: true, find: (entry) => findInputFlex(entry, ['delayUntilRecursionLevel'], '.world_entry_form_control') },
-    { id: 'excludeRecursion', group: GROUPS[1], label: '不可递归', recommended: false, find: (entry) => findCheckboxLabels(entry, ['excludeRecursion']) },
-    { id: 'preventRecursion', group: GROUPS[1], label: '防止进一步递归', recommended: false, find: (entry) => findCheckboxLabels(entry, ['preventRecursion']) },
-    { id: 'delayUntilRecursion', group: GROUPS[1], label: '延迟到递归', recommended: true, find: (entry) => findCheckboxLabels(entry, ['delay_until_recursion']) },
-    { id: 'ignoreBudget', group: GROUPS[1], label: '无视回复限额', recommended: true, find: (entry) => findCheckboxLabels(entry, ['ignoreBudget']) },
+    { id: 'recursionLevel', group: GROUPS[1], label: 'worldInfoFold.item.recursionLevel', recommended: true, find: (entry) => findInputFlex(entry, ['delayUntilRecursionLevel'], '.world_entry_form_control') },
+    { id: 'excludeRecursion', group: GROUPS[1], label: 'worldInfoFold.item.excludeRecursion', recommended: false, find: (entry) => findCheckboxLabels(entry, ['excludeRecursion']) },
+    { id: 'preventRecursion', group: GROUPS[1], label: 'worldInfoFold.item.preventRecursion', recommended: false, find: (entry) => findCheckboxLabels(entry, ['preventRecursion']) },
+    { id: 'delayUntilRecursion', group: GROUPS[1], label: 'worldInfoFold.item.delayUntilRecursion', recommended: true, find: (entry) => findCheckboxLabels(entry, ['delay_until_recursion']) },
+    { id: 'ignoreBudget', group: GROUPS[1], label: 'worldInfoFold.item.ignoreBudget', recommended: true, find: (entry) => findCheckboxLabels(entry, ['ignoreBudget']) },
 
-    { id: 'inclusionGroup', group: GROUPS[2], label: '包含组', recommended: true, find: (entry) => findInputFlex(entry, ['group', 'groupOverride'], '.flex4') },
-    { id: 'groupWeight', group: GROUPS[2], label: '组权重', recommended: true, find: (entry) => findInputFlex(entry, ['groupWeight'], '.flex2') },
-    { id: 'sticky', group: GROUPS[2], label: '粘性', recommended: true, find: (entry) => findInputFlex(entry, ['sticky'], '.flex2') },
-    { id: 'cooldown', group: GROUPS[2], label: '冷却', recommended: true, find: (entry) => findInputFlex(entry, ['cooldown'], '.flex2') },
-    { id: 'delay', group: GROUPS[2], label: '延迟', recommended: true, find: (entry) => findInputFlex(entry, ['delay'], '.flex2') },
+    { id: 'inclusionGroup', group: GROUPS[2], label: 'worldInfoFold.item.inclusionGroup', recommended: true, find: (entry) => findInputFlex(entry, ['group', 'groupOverride'], '.flex4') },
+    { id: 'groupWeight', group: GROUPS[2], label: 'worldInfoFold.item.groupWeight', recommended: true, find: (entry) => findInputFlex(entry, ['groupWeight'], '.flex2') },
+    { id: 'sticky', group: GROUPS[2], label: 'worldInfoFold.item.sticky', recommended: true, find: (entry) => findInputFlex(entry, ['sticky'], '.flex2') },
+    { id: 'cooldown', group: GROUPS[2], label: 'worldInfoFold.item.cooldown', recommended: true, find: (entry) => findInputFlex(entry, ['cooldown'], '.flex2') },
+    { id: 'delay', group: GROUPS[2], label: 'worldInfoFold.item.delay', recommended: true, find: (entry) => findInputFlex(entry, ['delay'], '.flex2') },
 
-    { id: 'headerPosition', group: GROUPS[3], label: '位置 / 深度 / 顺序 / 概率', find: (entry) => [entry.querySelector('.WIEnteryHeaderControls')].filter(Boolean) },
-    { id: 'headerActions', group: GROUPS[3], label: '移动 / 复制 / 删除', find: (entry) => [...entry.querySelectorAll('.move_entry_button,.duplicate_entry_button,.delete_entry_button')] },
-    { id: 'bottomLegacy', group: GROUPS[3], label: '底部旧控件（选择性 / 概率 / 备注）', recommended: true, find: (entry) => [entry.querySelector('[name="WIEntryBottomControls"]')].filter(Boolean) },
+    { id: 'headerPosition', group: GROUPS[3], label: 'worldInfoFold.item.headerPosition', find: (entry) => [entry.querySelector('.WIEnteryHeaderControls')].filter(Boolean) },
+    { id: 'headerActions', group: GROUPS[3], label: 'worldInfoFold.item.headerActions', find: (entry) => [...entry.querySelectorAll('.move_entry_button,.duplicate_entry_button,.delete_entry_button')] },
+    { id: 'bottomLegacy', group: GROUPS[3], label: 'worldInfoFold.item.bottomLegacy', recommended: true, find: (entry) => [entry.querySelector('[name="WIEntryBottomControls"]')].filter(Boolean) },
 ];
 
 const RECOMMENDED = Object.fromEntries(ITEMS.map((item) => [item.id, Boolean(item.recommended)]));
@@ -274,7 +274,7 @@ export const WorldInfoFold = {
             row.hidden = !enabled;
             const count = this.selectedCount();
             const slot = row.querySelector('.stmd-wi-fold-count');
-            if (slot) slot.textContent = count ? `已折 ${count} 项` : '';
+            if (slot) slot.textContent = count ? t('worldInfoFold.selected', { count }) : '';
         });
         if (!enabled) this.closePanel();
     },
@@ -358,25 +358,25 @@ export const WorldInfoFold = {
         panel.classList.toggle('stmd-wi-light', isLightTheme());
         panel.innerHTML = `
             <div class="stmd-wi-fold-panel-head">
-                <span>世界书条目显示</span>
+                <span>${t('worldInfoFold.panelTitle')}</span>
                 <span class="stmd-wi-fold-panel-close" data-fold-close="1">×</span>
             </div>
-            <div class="stmd-wi-fold-panel-note">勾选的项会在展开条目里默认收起；条目底部可临时显示。</div>
+            <div class="stmd-wi-fold-panel-note">${t('worldInfoFold.panelNote')}</div>
             <div class="stmd-wi-fold-panel-list">
                 ${GROUPS.map((group) => `
                     <div class="stmd-wi-fold-group">
-                        <div class="stmd-wi-fold-group-title">${group}</div>
+                        <div class="stmd-wi-fold-group-title">${t(group)}</div>
                         ${ITEMS.filter((item) => item.group === group).map((item) => `
                             <label class="stmd-wi-fold-check">
                                 <input type="checkbox" data-fold-id="${item.id}" ${getDisplaySettings().wiFoldBlocks[item.id] ? 'checked' : ''}>
-                                <span>${escapeHtml(item.label)}</span>
+                                <span>${escapeHtml(t(item.label))}</span>
                             </label>`).join('')}
                     </div>`).join('')}
             </div>
             <div class="stmd-wi-fold-panel-foot">
-                <button type="button" class="menu_button" data-fold-action="recommended">推荐折叠</button>
-                <button type="button" class="menu_button" data-fold-action="none">全不选</button>
-                <button type="button" class="menu_button" data-fold-action="close">关闭</button>
+                <button type="button" class="menu_button" data-fold-action="recommended">${t('worldInfoFold.recommended')}</button>
+                <button type="button" class="menu_button" data-fold-action="none">${t('worldInfoFold.clearAll')}</button>
+                <button type="button" class="menu_button" data-fold-action="close">${t('common.close')}</button>
             </div>`;
         host.append(panel);
         this._state.panel = panel;
@@ -457,6 +457,5 @@ export const WorldInfoFold = {
         }
     },
 };
-
 
 

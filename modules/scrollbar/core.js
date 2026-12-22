@@ -1,4 +1,5 @@
 import { script, extension_settings, ThemeColorModule, showToast, escapeHtml, debug } from './deps.js';
+import { t } from '../shared/messages.js';
 
 /** 从 Scrollbar.js 拆出：core（字段 + 方法）。成员在门面里合并成同一个对象，this 指向不变。 */
 export const coreFields = {
@@ -23,7 +24,7 @@ export const coreFields = {
         side: 'right',         // 自绘条贴哪一侧：right | left（照顾左撇子）
         hitPad: 10,            // 命中区左右外扩 px（只扩命中，不改视觉宽度）
         shape: 'bar',          // bar | text | image | svg
-        thumbText: '一心不乱', // 文字形态的内容（符号或任意文字都行）
+        get thumbText() { return t('scrollbarCore.defaultThumbText'); }, // 文字形态的内容（符号或任意文字都行）
         textAlign: 'center',   // left | center | right（沿条宽方向）
         textDir: 'down',       // down | up | left | right（字的朝向）
         imageUrl: '',          // 图片形态的地址
@@ -44,10 +45,10 @@ export const coreFields = {
     OVERLAY_ID: 'stmd-sb-overlay',
     // 白名单可选项（面板里多选；默认只勾对话/欢迎界面）
     WHITELIST_OPTIONS: [
-        { sel: '#chat', label: '对话/欢迎界面' },
-        { sel: '#right-nav-panel', label: '角色/聊天列表' },
-        { sel: '#extensions_settings', label: '扩展设置面板' },
-        { sel: '.drawer-content', label: '侧边抽屉' },
+        { sel: '#chat', get label() { return t('scrollbarCore.wl.chat'); } },
+        { sel: '#right-nav-panel', get label() { return t('scrollbarCore.wl.characters'); } },
+        { sel: '#extensions_settings', get label() { return t('scrollbarCore.wl.extensions'); } },
+        { sel: '.drawer-content', get label() { return t('scrollbarCore.wl.drawer'); } },
     ],
     // 设置类面板容器：这里的滚动区不算聊天区（不按输入框裁剪、不被 document 抢）
     PANEL_SELECTORS: '#extensions_settings, #extensions_settings2, #right-nav-panel, .drawer-content, #character_popup',
@@ -193,8 +194,8 @@ export const coreMethods = {
         }
         this.saveSettings();
         this.refreshUi();
-        const modeName = { fade: '系统', overlay: '自绘' }[settings.mode] || settings.mode;
-        if (!silent) showToast(`滚动条已应用（${modeName}）`);
+        const modeName = { fade: t('scrollbarSettings.mode.system'), overlay: t('scrollbarSettings.mode.custom') }[settings.mode] || settings.mode;
+        if (!silent) showToast(t('scrollbarCore.appliedToast', { mode: modeName }));
         debug('[模块-滚动条] 已注入样式，模式:', settings.mode);
     },
 
@@ -278,7 +279,7 @@ export const coreMethods = {
         this._applied = this._snapshot(settings);   // 清除后也重置基线，提示条不要挂着
         this.saveSettings();
         this.refreshUi();
-        showToast('已清除，恢复原生滚动条');
+        showToast(t('scrollbarCore.clearedToast'));
         debug('[模块-滚动条] 已清除样式（恢复原生）');
     },
 

@@ -5,6 +5,8 @@
  * 平时不加载这个 chunk、不发 /terminal/* 或 /log 请求、不创建任何终端子进程。
  * 每次页面刷新默认关闭（不写 localStorage）。
  */
+import { t } from '../shared/messages.js';
+
 const TERMINAL_IDLE_POLL_MS = 60_000;
 
 export const Devtools = {
@@ -29,39 +31,39 @@ export const Devtools = {
                             <details class="stmd-term" id="stmd_backend_terminal_box">
                                 <summary class="stmd-term-summary">
                                     <span class="stmd-term-dot"></span>
-                                    <span>后端终端（黑框）</span>
-                                    <span class="stmd-term-platform" id="stmd_terminal_platform">检测中…</span>
+                                    <span>${t('betaDevtools.terminal.title')}</span>
+                                    <span class="stmd-term-platform" id="stmd_terminal_platform">${t('betaDevtools.terminal.detecting')}</span>
                                 </summary>
                                 <div class="stmd-term-body">
-                                    <div class="stmd-term-note">同一台后端机器、运行酒馆的账号、当前目录 <span id="stmd_terminal_cwd">…</span>。持久管道会话：可逐行回答 Y/n；不是酒馆自身的控制台输入，也不支持 vim/nano 等全屏 TUI。仅管理员账户可用。</div>
+                                    <div class="stmd-term-note">${t('betaDevtools.terminal.noteBefore')}<span id="stmd_terminal_cwd">…</span>${t('betaDevtools.terminal.noteAfter')}</div>
                                     <pre class="stmd-term-output" id="stmd_terminal_output"></pre>
                                     <div class="stmd-term-row">
                                         <span class="stmd-term-prompt" id="stmd_terminal_prompt">$</span>
-                                        <textarea id="stmd_terminal_input" rows="1" spellcheck="false" autocomplete="off" placeholder="输入命令或回答，Ctrl+Enter 发送"></textarea>
-                                        <button type="button" id="stmd_terminal_send">发送</button>
+                                        <textarea id="stmd_terminal_input" rows="1" spellcheck="false" autocomplete="off" placeholder="${t('betaDevtools.terminal.inputPlaceholder')}"></textarea>
+                                        <button type="button" id="stmd_terminal_send">${t('betaDevtools.terminal.send')}</button>
                                     </div>
                                     <div class="stmd-term-meta" id="stmd_terminal_meta"></div>
                                     <div class="stmd-code-tools stmd-term-actions">
-                                        <button type="button" id="stmd_terminal_refresh">刷新会话</button>
-                                        <button type="button" id="stmd_terminal_restart">重开会话</button>
+                                        <button type="button" id="stmd_terminal_refresh">${t('betaDevtools.terminal.refreshSession')}</button>
+                                        <button type="button" id="stmd_terminal_restart">${t('betaDevtools.terminal.restartSession')}</button>
                                     </div>
                                 </div>
                             </details>
                             <details class="stmd-codebox" id="stmd_backend_log_box">
                                 <summary class="stmd-code-summary">
                                     <span class="stmd-code-dot"></span>
-                                    <span>实时后端</span>
-                                    <span class="stmd-code-sub" id="stmd_log_source">点开读取</span>
+                                    <span>${t('betaDevtools.log.title')}</span>
+                                    <span class="stmd-code-sub" id="stmd_log_source">${t('betaDevtools.log.clickToLoad')}</span>
                                 </summary>
                                 <div class="stmd-code-body">
-                                    <div class="stmd-code-note">酒馆控制台（点 开始.bat 出来的那个黑框）的最近输出，只读。可手动刷新，也可设 3 秒 / 10 秒自动刷新；仅管理员账户可用。</div>
+                                    <div class="stmd-code-note">${t('betaDevtools.log.note')}</div>
                                     <div class="stmd-code-tools">
-                                        <select id="stmd_log_poll" aria-label="实时后端日志自动刷新间隔">
-                                            <option value="0">手动刷新</option>
-                                            <option value="3000">每 3 秒自动刷新</option>
-                                            <option value="10000">每 10 秒自动刷新</option>
+                                        <select id="stmd_log_poll" aria-label="${t('betaDevtools.log.pollAriaLabel')}">
+                                            <option value="0">${t('betaDevtools.log.manualRefresh')}</option>
+                                            <option value="3000">${t('betaDevtools.log.poll3s')}</option>
+                                            <option value="10000">${t('betaDevtools.log.poll10s')}</option>
                                         </select>
-                                        <button type="button" id="stmd_log_refresh">刷新最新</button>
+                                        <button type="button" id="stmd_log_refresh">${t('betaDevtools.log.refreshLatest')}</button>
                                     </div>
                                     <div class="stmd-code-meta" id="stmd_log_meta"></div>
                                     <pre class="stmd-code-view" id="stmd_log_view"></pre>
@@ -152,11 +154,11 @@ export const Devtools = {
                 if (result.status === 403) {
                     this._terminalInfo = { available: false, admin: false, reason: 'admin-only' };
                     const platform = document.getElementById('stmd_terminal_platform');
-                    if (platform) platform.textContent = '无权限';
+                    if (platform) platform.textContent = t('betaDevtools.terminal.noPermission');
                 } else {
                     this._terminalInfo = { available: false, reason: result.status === 404 ? 'old-backend' : 'offline' };
                     const platform = document.getElementById('stmd_terminal_platform');
-                    if (platform) platform.textContent = result.status === 404 ? '旧后端' : '不可用';
+                    if (platform) platform.textContent = result.status === 404 ? t('betaDevtools.terminal.oldBackend') : t('betaDevtools.terminal.unavailable');
                 }
                 return this._terminalInfo;
             } catch {
@@ -178,13 +180,13 @@ export const Devtools = {
         const prompt = document.getElementById('stmd_terminal_prompt');
         if (prompt) prompt.textContent = info.prompt || '$';
         const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('stmd_terminal_input'));
-        if (input) input.placeholder = '输入命令或回答，Ctrl+Enter 发送';
+        if (input) input.placeholder = t('betaDevtools.terminal.inputPlaceholder');
         const output = document.getElementById('stmd_terminal_output');
         if (output && !output.textContent) {
-            output.textContent = `${info.label || '后端'} · ${info.cwd || ''}\n发送第一条命令会自动开启持久会话；Y/n 提示直接输入回答。\n`;
+            output.textContent = `${info.label || t('betaDevtools.terminal.backend')} · ${info.cwd || ''}\n${t('betaDevtools.terminal.firstRunHint')}\n`;
         }
         const meta = document.getElementById('stmd_terminal_meta');
-        if (meta && !meta.textContent) meta.textContent = '尚未开始会话';
+        if (meta && !meta.textContent) meta.textContent = t('betaDevtools.terminal.noSession');
     },
 
     /** 确保有一个运行中的持久 shell；有就复用，没有就开。 */
@@ -195,7 +197,7 @@ export const Devtools = {
         });
         if (result.status !== 200 || !result.body?.ok || !result.body.sessionId) {
             const meta = document.getElementById('stmd_terminal_meta');
-            if (meta) meta.textContent = `会话启动失败（${result.body?.reason || result.status || '无响应'}）`;
+            if (meta) meta.textContent = t('betaDevtools.terminal.sessionStartFailed', { reason: result.body?.reason || result.status || t('betaDevtools.terminal.noResponse') });
             return false;
         }
         this._sessionId = result.body.sessionId;
@@ -203,7 +205,7 @@ export const Devtools = {
         this._sessionRunning = result.body.running === true;
         this._sessionLastActivityAt = Date.now();
         const meta = document.getElementById('stmd_terminal_meta');
-        if (meta) meta.textContent = this._sessionRunning ? '会话运行中 · 自动刷新' : '会话未运行';
+        if (meta) meta.textContent = this._sessionRunning ? t('betaDevtools.terminal.sessionRunning') : t('betaDevtools.terminal.sessionNotRunning');
         return this._sessionRunning;
     },
 
@@ -239,7 +241,7 @@ export const Devtools = {
                 return;
             }
             if (result.status !== 200) {
-                if (meta) meta.textContent = `发送失败（${result.body?.reason || result.status}）`;
+                if (meta) meta.textContent = t('betaDevtools.terminal.sendFailed', { reason: result.body?.reason || result.status });
                 return;
             }
             this._sessionRunning = result.body.running === true;
@@ -271,7 +273,7 @@ export const Devtools = {
             if (this._sessionLastActivityAt && Date.now() - this._sessionLastActivityAt > TERMINAL_IDLE_POLL_MS) {
                 this.stopTerminalPollTimer();
                 const meta = document.getElementById('stmd_terminal_meta');
-                if (meta) meta.textContent = '空闲 · 自动刷新已暂停；发送或点「刷新会话」继续';
+                if (meta) meta.textContent = t('betaDevtools.terminal.idlePaused');
                 return;
             }
             if (this._sessionPolling) return;
@@ -300,7 +302,7 @@ export const Devtools = {
                     return false;
                 }
                 if (result.status !== 200 || !result.body?.ok) {
-                    if (meta) meta.textContent = `读取会话失败（${result.body?.reason || result.status}）`;
+                    if (meta) meta.textContent = t('betaDevtools.terminal.readSessionFailed', { reason: result.body?.reason || result.status });
                     return false;
                 }
                 const body = result.body;
@@ -309,7 +311,7 @@ export const Devtools = {
                     this._sessionRunning = false;
                     this._sessionOffset = 0;
                     this.stopTerminalPollTimer();
-                    if (meta) meta.textContent = '会话已不存在；发送命令会重新开启会话';
+                    if (meta) meta.textContent = t('betaDevtools.terminal.sessionGone');
                     return false;
                 }
                 if (reset || body.reset) {
@@ -322,10 +324,11 @@ export const Devtools = {
                 this._sessionRunning = body.running === true;
                 if (output) output.scrollTop = output.scrollHeight;
                 if (this._sessionRunning) {
-                    if (meta) meta.textContent = '会话运行中 · 自动刷新';
+                    if (meta) meta.textContent = t('betaDevtools.terminal.sessionRunning');
                 } else {
                     this.stopTerminalPollTimer();
-                    if (meta) meta.textContent = `会话已结束${body.exitCode !== null && body.exitCode !== undefined ? ` · 退出码 ${body.exitCode}` : ''}`;
+                    if (meta) meta.textContent = t('betaDevtools.terminal.sessionEnded')
+                        + (body.exitCode !== null && body.exitCode !== undefined ? t('betaDevtools.terminal.exitCode', { code: body.exitCode }) : '');
                 }
                 return true;
             } catch (error) {
@@ -351,7 +354,7 @@ export const Devtools = {
     /** 重开会话：结束当前 shell/前台命令，再开新的。 */
     async restartTerminalSession() {
         if (this._terminalRestarting) return;
-        if (!window.confirm('重开会话会结束当前 shell 和正在运行的命令。继续？')) return;
+        if (!window.confirm(t('betaDevtools.terminal.restartConfirm'))) return;
         this._terminalRestarting = true;
         try {
             await this._host.fetchJson('/api/plugins/tavern-tools/terminal/session/stop', { method: 'POST', body: '{}', timeoutMs: 15000 });
@@ -364,7 +367,7 @@ export const Devtools = {
             this.startTerminalPollTimer();
         } catch {
             const meta = document.getElementById('stmd_terminal_meta');
-            if (meta) meta.textContent = '重开会话失败';
+            if (meta) meta.textContent = t('betaDevtools.terminal.restartFailed');
         } finally {
             this._terminalRestarting = false;
         }
@@ -384,8 +387,8 @@ export const Devtools = {
             output.textContent += text;
             output.scrollTop = output.scrollHeight;
         };
-        append(`\n[连接中断（${status || '无响应'}）：后端可能在重启，等它回来…]\n`);
-        if (meta) meta.textContent = '等待后端重启…';
+        append(t('betaDevtools.disconnect.interrupted', { reason: status || t('betaDevtools.terminal.noResponse') }));
+        if (meta) meta.textContent = t('betaDevtools.disconnect.waiting');
         this._terminalReconnect = (async () => {
             try {
                 return await this.waitForTerminalBackend();
@@ -418,23 +421,23 @@ export const Devtools = {
             await new Promise((resolve) => setTimeout(resolve, 1500));
         }
         if (!health) {
-            append(`\n[等待 ${Math.round(maxMs / 1000)}s 后端没有回来；如果这是停止命令，请手动启动酒馆后刷新页面]\n`);
-            if (meta) meta.textContent = '后端未回来';
+            append(t('betaDevtools.disconnect.timeout', { seconds: Math.round(maxMs / 1000) }));
+            if (meta) meta.textContent = t('betaDevtools.disconnect.notBack');
             return false;
         }
-        append(`\n[后端已恢复 v${health.version || '?'}，正在重新获取状态…]\n`);
-        if (meta) meta.textContent = '后端已恢复，刷新状态…';
+        append(t('betaDevtools.disconnect.recovered', { version: health.version || '?' }));
+        if (meta) meta.textContent = t('betaDevtools.disconnect.refreshing');
         // 后端已经换成新进程：丢掉旧缓存的能力 / 终端信息 / 会话，再走一次完整探测。
         this._terminalInfo = null;
         const logSource = document.getElementById('stmd_log_source');
-        if (logSource) logSource.textContent = '点开读取';
+        if (logSource) logSource.textContent = t('betaDevtools.log.clickToLoad');
         try { await this._host.probeAll({ force: true }); } catch { /* 探测错误留给面板状态 */ }
         await this.ensureTerminalInfo();
         const logBox = /** @type {HTMLDetailsElement | null} */ (document.getElementById('stmd_backend_log_box'));
         if (logBox?.open) await this.refreshBackendLog();
-        append(`[状态已重新获取 · v${this._host.backendVersion() || health.version || '?'}]\n`);
-        append('[会话已断开；发送下一条命令会自动开启新会话]\n');
-        if (meta) meta.textContent = '后端已恢复，等待新命令开启会话';
+        append(t('betaDevtools.disconnect.statusRefetched', { version: this._host.backendVersion() || health.version || '?' }));
+        append(t('betaDevtools.disconnect.sessionReset'));
+        if (meta) meta.textContent = t('betaDevtools.disconnect.waitingNewCommand');
         return true;
     },
 
@@ -466,32 +469,35 @@ export const Devtools = {
         const source = document.getElementById('stmd_log_source');
         const button = /** @type {HTMLButtonElement | null} */ (document.getElementById('stmd_log_refresh'));
         if (button) button.disabled = true;
-        if (meta && !meta.textContent) meta.textContent = '读取中…';
+        if (meta && !meta.textContent) meta.textContent = t('betaDevtools.log.loading');
         this._logLoading = (async () => {
             try {
                 const result = await this._host.fetchJson('/api/plugins/tavern-tools/log?lines=300', { method: 'GET', timeoutMs: 30000 });
                 if (result.status === 200 && result.body?.ok) {
                     if (view) {
-                        view.textContent = result.body.text || '(控制台暂时没有输出)';
+                        view.textContent = result.body.text || t('betaDevtools.log.emptyOutput');
                         view.scrollTop = view.scrollHeight;
                     }
                     const labels = Array.isArray(result.body.sources) ? result.body.sources.map((item) => item.label).filter(Boolean) : [];
-                    if (source) source.textContent = labels.length ? labels.join(' + ') : '已读取';
+                    if (source) source.textContent = labels.length ? labels.join(' + ') : t('betaDevtools.log.loaded');
                     if (meta) {
-                        meta.textContent = `${new Date(result.body.fetchedAt || Date.now()).toLocaleTimeString()} 刷新 · 最近 ${result.body.lineCount ?? 300} 行`
-                            + `${result.body.truncated ? ' · 已截断' : ''}${result.body.note ? ` · ${result.body.note}` : ''}`
-                            + `${this._logPollMs ? ` · 每 ${this._logPollMs / 1000} 秒自动` : ''}`;
+                        meta.textContent = t('betaDevtools.log.updated', {
+                            time: new Date(result.body.fetchedAt || Date.now()).toLocaleTimeString(),
+                            lines: result.body.lineCount ?? 300,
+                        })
+                            + `${result.body.truncated ? t('betaDevtools.log.truncated') : ''}${result.body.note ? ` · ${result.body.note}` : ''}`
+                            + `${this._logPollMs ? t('betaDevtools.log.pollSuffix', { seconds: this._logPollMs / 1000 }) : ''}`;
                     }
                     return true;
                 }
-                if (view) view.textContent = `读取失败（${result.body?.reason || result.status}）${result.body?.hint ? `\n${result.body.hint}` : ''}`;
-                if (meta) meta.textContent = '读取失败';
-                if (source) source.textContent = '读取失败';
+                if (view) view.textContent = t('betaDevtools.log.readFailed', { reason: result.body?.reason || result.status, hint: result.body?.hint ? `\n${result.body.hint}` : '' });
+                if (meta) meta.textContent = t('betaDevtools.log.readFailedShort');
+                if (source) source.textContent = t('betaDevtools.log.readFailedShort');
                 return false;
             } catch (error) {
-                if (view) view.textContent = `读取失败：${error?.message || error}`;
-                if (meta) meta.textContent = '读取失败';
-                if (source) source.textContent = '读取失败';
+                if (view) view.textContent = t('betaDevtools.log.readFailedError', { error: error?.message || error });
+                if (meta) meta.textContent = t('betaDevtools.log.readFailedShort');
+                if (source) source.textContent = t('betaDevtools.log.readFailedShort');
                 return false;
             } finally {
                 this._logLoading = null;

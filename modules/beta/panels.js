@@ -2,15 +2,16 @@
 import { classifyHttp } from './classify.js';
 import { featureRowHtml } from './render.js';
 import { escapeHtml } from '../util.js';
+import { t } from '../shared/messages.js';
 
 export const PATCH_STATUS = {
-    applied: { text: '已启用', tone: 'ok' },
-    pending: { text: '已关闭', tone: 'off' },
-    partial: { text: '部分应用', tone: 'warn' },
-    conflict: { text: '冲突（酒馆版本变了）', tone: 'warn' },
-    missing: { text: '目标文件不存在', tone: 'off' },
-    'official-fixed': { text: '官方修复', tone: 'ok' },
-    unsupported: { text: '未兼容', tone: 'warn' },
+    applied: { get text() { return t('betaPanels.patch.status.applied'); }, tone: 'ok' },
+    pending: { get text() { return t('betaPanels.patch.status.pending'); }, tone: 'off' },
+    partial: { get text() { return t('betaPanels.patch.status.partial'); }, tone: 'warn' },
+    conflict: { get text() { return t('betaPanels.patch.status.conflict'); }, tone: 'warn' },
+    missing: { get text() { return t('betaPanels.patch.status.missing'); }, tone: 'off' },
+    'official-fixed': { get text() { return t('betaPanels.patch.status.officialFixed'); }, tone: 'ok' },
+    unsupported: { get text() { return t('betaPanels.patch.status.unsupported'); }, tone: 'warn' },
 };
 
 /**
@@ -25,7 +26,7 @@ export function renderPatchesPanel(feature, module) {
     const patches = body.patches || [];
     const runtime = body.runtime === true;
     const materialized = body.materialized === true;
-    if (!patches.length) return '<div class="stmd-beta-line">后端没有找到补丁</div>';
+    if (!patches.length) return `<div class="stmd-beta-line">${t('betaPanels.patches.none')}</div>`;
     const rows = patches.map((item) => {
         const status = PATCH_STATUS[item.status] || { text: item.status, tone: 'idle' };
         const enabled = item.status === 'applied';
@@ -36,35 +37,35 @@ export function renderPatchesPanel(feature, module) {
                                 <div class="stmd-beta-actions">
                                     <label class="checkbox_label stmd-patch-toggle">
                                         <input type="checkbox" data-patch-toggle="${item.id}"${enabled ? ' checked' : ''}${unsupported ? ' disabled' : ''}>
-                                        <span>${unsupported ? '未兼容' : (enabled ? '已启用' : '已关闭')}${item.restart ? '（需重启）' : ''}</span>
+                                        <span>${unsupported ? t('betaPanels.patch.status.unsupported') : (enabled ? t('betaPanels.patch.status.applied') : t('betaPanels.patch.status.pending'))}${item.restart ? t('betaPanels.patches.restartSuffix') : ''}</span>
                                     </label>
                                 </div>`
             : `
                                 <div class="stmd-beta-actions">
-                                    <button type="button" data-patch-apply="${item.id}"${enabled || item.status === 'partial' || upstreamFixed || unsupported ? ' disabled' : ''}>应用</button>
-                                    <button type="button" data-patch-revert="${item.id}"${enabled || item.status === 'partial' ? '' : ' disabled'}>还原</button>
+                                    <button type="button" data-patch-apply="${item.id}"${enabled || item.status === 'partial' || upstreamFixed || unsupported ? ' disabled' : ''}>${t('betaPanels.patches.apply')}</button>
+                                    <button type="button" data-patch-revert="${item.id}"${enabled || item.status === 'partial' ? '' : ' disabled'}>${t('betaPanels.patches.revert')}</button>
                                 </div>`;
         return `
                             <div class="stmd-patch" data-patch="${item.id}">
                                 <div class="stmd-patch-head">
                                     <span class="stmd-patch-title">${item.title}</span>
                                     <button type="button" class="stmd-beta-helpbtn" data-help-patch="${item.id}"
-                                        title="查看说明" aria-label="查看说明">?</button>
+                                        title="${t('betaPanels.patches.viewHelp')}" aria-label="${t('betaPanels.patches.viewHelp')}">?</button>
                                     <span class="stmd-beta-chip" data-tone="${status.tone}">${status.text}</span>
                                 </div>
                                 <div class="stmd-beta-note" id="stmd_patch_note_${item.id}" style="display: none;">
                                     <div>${item.why}</div>
-                                    <div>修复：${item.fix}</div>
-                                    <div class="stmd-patch-meta">${item.target}${item.upstream ? ' · 上游 ' + item.upstream : ''}</div>
+                                    <div>${t('betaPanels.patches.fixLine', { fix: item.fix })}</div>
+                                    <div class="stmd-patch-meta">${item.upstream ? t('betaPanels.patches.metaUpstream', { target: item.target, upstream: item.upstream }) : item.target}</div>
                                 </div>
 ${actions}
                             </div>`;
     }).join('');
     const hint = runtime
-        ? '运行时补丁：开关只改内存、不落盘。前端补丁刷新页面生效；服务端补丁要重启酒馆。全部关闭 = 酒馆原版。'
+        ? t('betaPanels.patches.hint.runtime')
         : (materialized
-            ? '物化模式：关掉一个补丁 = 该文件还原原版 → 按当前开关全量重放（同文件上的其它补丁不会丢）。改完刷新页面生效，改到 src/** 的要重启酒馆。'
-            : '改的是酒馆前端文件：应用后刷新页面生效。');
+            ? t('betaPanels.patches.hint.materialized')
+            : t('betaPanels.patches.hint.frontend'));
     const applied = patches.filter((item) => item.status === 'applied').length;
     const fixedByUpstream = patches.filter((item) => item.status === 'official-fixed').length;
     const unsupportedCount = patches.filter((item) => item.status === 'unsupported').length;
@@ -94,7 +95,7 @@ ${actions}
     ];
     return `<div class="stmd-beta-line" id="stmd_patch_line">${hint}</div>
                             <details class="stmd-patch-details">
-                                <summary id="stmd_patch_summary_${feature.id}">逐项开关（${enabledItems}/${totalItems} 已启用）${fixedByUpstream ? ` · ${fixedByUpstream} 项官方修复` : ''}${unsupportedCount ? ` · ${unsupportedCount} 项未兼容${body.stVersion ? `（酒馆 ${body.stVersion} 不在已审计区间）` : ''}` : ''}${offNames.length ? `<span class="stmd-beta-summary-off"> · 未启用：${offNames.join('、')}</span>` : ''}</summary>
+                                <summary id="stmd_patch_summary_${feature.id}">${t('betaPanels.patches.summary.title', { enabled: enabledItems, total: totalItems })}${fixedByUpstream ? t('betaPanels.patches.summary.fixedUpstream', { count: fixedByUpstream }) : ''}${unsupportedCount ? (body.stVersion ? t('betaPanels.patches.summary.unsupportedInRange', { count: unsupportedCount, version: body.stVersion }) : t('betaPanels.patches.summary.unsupported', { count: unsupportedCount })) : ''}${offNames.length ? `<span class="stmd-beta-summary-off">${t('betaPanels.patches.summary.off', { names: offNames.join(t('betaPanels.sep.list')) })}</span>` : ''}</summary>
                                 ${rows}
                                 ${childRows}
                             </details>`;
@@ -112,25 +113,21 @@ export function bindPatchesPanel(feature, module, panel) {
     };
     const action = async (id, direction) => {
         if (direction === 'apply') {
-            const ok = confirm('应用这个补丁？\n\n会修改酒馆自己的前端文件（改动前自动备份）。应用后刷新页面生效。');
+            const ok = confirm(t('betaPanels.patches.confirmApply'));
             if (!ok) return;
         }
-        setMessage(direction === 'apply' ? '应用中…' : '还原中…');
+        setMessage(direction === 'apply' ? t('betaPanels.patches.applying') : t('betaPanels.patches.reverting'));
         let result = await module.fetchJson(`/api/plugins/tavern-tools/patches/${direction}`, {
             method: 'POST',
             body: JSON.stringify({ id }),
         });
         if (result.status !== 200 && Array.isArray(result.body?.conflicts) && result.body.conflicts.length) {
             const targets = result.body.conflicts.map((item) => item.target).filter(Boolean);
-            const ok = confirm(
-                `检测到 ${targets.length} 个文件不是当前版本的官方原版，可能被其他插件或手工修改过：\n`
-                + targets.slice(0, 8).map((target) => `  · ${target}`).join('\n')
-                + (targets.length > 8 ? `\n  …等 ${targets.length} 个文件` : '')
-                + '\n\n“确定” = 先另存冲突快照，再用我们的原版基线和补丁替换；可能影响依赖这些修改的插件。\n'
-                + '“取消” = 不替换，所有冲突文件保持原样。',
-            );
+            const list = targets.slice(0, 8).map((target) => `  · ${target}`).join('\n');
+            const more = targets.length > 8 ? t('betaPanels.patches.conflictMore', { count: targets.length }) : '';
+            const ok = confirm(t('betaPanels.patches.conflictConfirm', { count: targets.length, list, more }));
             if (!ok) {
-                setMessage('已取消替换：冲突文件保持原样，没有写入任何源码');
+                setMessage(t('betaPanels.patches.conflictCancelled'));
                 await module.probe(feature);
                 setMessage(message, true);
                 return;
@@ -142,27 +139,27 @@ export function bindPatchesPanel(feature, module, panel) {
         }
         if (result.status !== 200) {
             const reasonMap = {
-                conflict: '冲突：酒馆这段代码和补丁不匹配（可能升级过），未做任何修改',
-                'version-gate': '酒馆版本不在已审计区间，整次拒绝（一个文件都没动）',
-                'requires-disabled': '前置补丁没开，先打开它再试',
-                'modified-externally': '有文件被外部改过（可能升级过酒馆），要人工确认',
-                'missing-backup': '备份缺失，拒绝替换',
+                conflict: 'betaPanels.patches.reason.conflict',
+                'version-gate': 'betaPanels.patches.reason.versionGate',
+                'requires-disabled': 'betaPanels.patches.reason.requiresDisabled',
+                'modified-externally': 'betaPanels.patches.reason.modifiedExternally',
+                'missing-backup': 'betaPanels.patches.reason.missingBackup',
             };
             const key = result.body?.reason;
             const extra = key === 'requires-disabled'
-                ? `（${(result.body?.blocked || []).map((item) => item.id).join('、')}）`
-                : (result.body?.errors?.length ? `（${result.body.errors[0].reason || ''} ${result.body.errors[0].target || ''}）` : '');
-            const reason = reasonMap[key] || `${key || ''}${extra}` || `HTTP ${result.status}`;
-            setMessage(`失败：${reason}`);
+                ? t('betaPanels.patches.parenthesized', { text: (result.body?.blocked || []).map((item) => item.id).join(t('betaPanels.sep.list')) })
+                : (result.body?.errors?.length ? t('betaPanels.patches.errorDetail', { reason: result.body.errors[0].reason || '', target: result.body.errors[0].target || '' }) : '');
+            const reason = reasonMap[key] ? t(reasonMap[key]) : (`${key || ''}${extra}` || `HTTP ${result.status}`);
+            setMessage(t('betaPanels.patches.failed', { reason }));
             return;
         }
         if (result.body?.materialized) {
             const list = direction === 'apply' ? (result.body.changed || []) : (result.body.restored || []);
-            setMessage(`已更新 ${list.length} 个文件，刷新页面生效（改了 src/** 要重启酒馆）`);
+            setMessage(t('betaPanels.patches.updatedFiles', { count: list.length }));
         } else {
             setMessage(direction === 'apply'
-                ? `已应用（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`
-                : `已还原（改了 ${result.body?.changedHunks ?? 0} 处），刷新页面生效`);
+                ? t('betaPanels.patches.appliedHunks', { count: result.body?.changedHunks ?? 0 })
+                : t('betaPanels.patches.revertedHunks', { count: result.body?.changedHunks ?? 0 }));
         }
         await module.probe(feature);
         // 改了一个补丁后，物化总开关的「已物化 / 已还原」也要跟着重探。
@@ -188,29 +185,29 @@ export function bindPatchesPanel(feature, module, panel) {
                 const id = input.dataset.patchToggle;
                 const enabled = input.checked;
                 const wrap = input.closest('.stmd-patch-toggle');
-                if (line) line.textContent = enabled ? '启用中…' : '关闭中…';
+                if (line) line.textContent = enabled ? t('betaPanels.patches.enabling') : t('betaPanels.patches.disabling');
                 const result = await module.fetchJson('/api/plugins/tavern-tools/runtime-patches/toggle', {
                     method: 'POST',
                     body: JSON.stringify({ id, enabled }),
                 });
                 if (result.status !== 200) {
                     input.checked = !enabled;
-                    if (line) line.textContent = `失败：${result.body?.reason || `HTTP ${result.status}`}`;
+                    if (line) line.textContent = t('betaPanels.patches.failed', { reason: result.body?.reason || `HTTP ${result.status}` });
                     return;
                 }
                 const needsRestart = result.body?.needsRestart === true;
                 if (line) {
                     line.textContent = enabled
-                        ? (needsRestart ? '已启用（服务端补丁，需重启酒馆）' : '已启用，刷新页面生效')
-                        : (needsRestart ? '已关闭（服务端补丁，需重启酒馆）' : '已关闭，刷新页面生效');
+                        ? (needsRestart ? t('betaPanels.patches.enabledRestart') : t('betaPanels.patches.enabledReload'))
+                        : (needsRestart ? t('betaPanels.patches.disabledRestart') : t('betaPanels.patches.disabledReload'));
                 }
                 const chip = panel.querySelector(`.stmd-patch[data-patch="${id}"] .stmd-beta-chip`);
                 if (chip) {
-                    chip.textContent = enabled ? '已启用' : '已关闭';
+                    chip.textContent = enabled ? t('betaPanels.patch.status.applied') : t('betaPanels.patch.status.pending');
                     chip.dataset.tone = enabled ? 'ok' : 'off';
                 }
                 const span = wrap?.querySelector('span');
-                if (span) span.textContent = (enabled ? '已启用' : '已关闭') + (needsRestart ? '（需重启）' : '');
+                if (span) span.textContent = (enabled ? t('betaPanels.patch.status.applied') : t('betaPanels.patch.status.pending')) + (needsRestart ? t('betaPanels.patches.restartSuffix') : '');
                 await module.probe(feature);
             });
         });
@@ -233,21 +230,21 @@ export function renderLogoPanel(feature, module) {
     const stamp = Number(info.updatedAt) || 0;
     const sizeKB = Math.max(1, Math.round((Number(info.size) || 0) / 1024));
     return `${renderPatchesPanel(feature, module)}
-                            <div class="stmd-beta-line" style="margin-top:10px;"><b>自定义图片</b></div>
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.logo.section')}</b></div>
                             <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-                                <img id="stmd_logo_preview" src="/img/stmd-logo.png?t=${stamp}" alt="当前 Logo"
+                                <img id="stmd_logo_preview" src="/img/stmd-logo.png?t=${stamp}" alt="${t('betaPanels.logo.alt')}"
                                     style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">
                                 <div>
-                                    <div class="stmd-beta-note" id="stmd_logo_info">当前显示：${info.custom ? `自定义 Logo（${sizeKB} KB）` : '官方 Logo（还没上传自定义图）'}</div>
+                                    <div class="stmd-beta-note" id="stmd_logo_info">${info.custom ? t('betaPanels.logo.currentCustom', { size: sizeKB }) : t('betaPanels.logo.currentDefault')}</div>
                                     <div class="stmd-beta-actions">
-                                        <button type="button" id="stmd_logo_upload">上传图片…</button>
-                                        <button type="button" id="stmd_logo_reset">恢复默认图</button>
+                                        <button type="button" id="stmd_logo_upload">${t('betaPanels.image.upload')}</button>
+                                        <button type="button" id="stmd_logo_reset">${t('betaPanels.logo.reset')}</button>
                                         <input type="file" id="stmd_logo_file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;">
                                     </div>
                                 </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_logo_line"></div>
-                            <div class="stmd-beta-note">支持 PNG / JPG / WebP / GIF。PNG / JPG 会自动转成 PNG（最长边 1024 像素，保留透明）；GIF / WebP 原样上传，保留动图（不缩尺寸）。关闭上面的开关会恢复官方 Logo（上传的图会保留，下次开启不用重传）。上传或换图后刷新页面才能看到新图。</div>${renderSplashCustomPanel(body)}`;
+                            <div class="stmd-beta-note">${t('betaPanels.logo.note')}</div>${renderSplashCustomPanel(body)}`;
 }
 
 /** 启动画面「旋转齿轮 / 初始化文字」两个自定义点的面板（后端 0.8.101+）。 */
@@ -260,42 +257,42 @@ function renderSplashCustomPanel(body) {
     const gearSpin = splash.gearSpin !== false;
     const previewBox = 'width:96px;height:96px;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);';
     const gearPreview = gear.custom
-        ? `<img id="stmd_gear_preview" class="${gearSpin ? 'fa-spin' : ''}" src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="当前齿轮" style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">`
+        ? `<img id="stmd_gear_preview" class="${gearSpin ? 'fa-spin' : ''}" src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="${t('betaPanels.gear.alt')}" style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">`
         : `<div id="stmd_gear_preview" aria-hidden="true" style="${previewBox}"><i class="fa-solid fa-gear fa-spin" style="font-size:2.5rem;opacity:.8;"></i></div>`;
     return `
-                            <div class="stmd-beta-line" style="margin-top:10px;"><b>旋转齿轮</b></div>
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.gear.section')}</b></div>
                             <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
                                 ${gearPreview}
                                 <div>
-                                    <div class="stmd-beta-note" id="stmd_gear_info">当前显示：${gear.custom ? `自定义齿轮（${gearKB} KB）` : '酒馆默认齿轮'}</div>
+                                    <div class="stmd-beta-note" id="stmd_gear_info">${gear.custom ? t('betaPanels.gear.currentCustom', { size: gearKB }) : t('betaPanels.gear.currentDefault')}</div>
                                     <div class="stmd-beta-actions">
-                                        <button type="button" id="stmd_gear_upload">上传图片…</button>
-                                        <button type="button" id="stmd_gear_reset">恢复默认齿轮</button>
+                                        <button type="button" id="stmd_gear_upload">${t('betaPanels.image.upload')}</button>
+                                        <button type="button" id="stmd_gear_reset">${t('betaPanels.gear.reset')}</button>
                                         <input type="file" id="stmd_gear_file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;">
                                     </div>
-                                    <label class="checkbox_label" title="酒馆原本用 CSS 的 fa-spin 让 Font Awesome 齿轮每 2 秒转一圈；上传静态图时沿用这种旋转。">
+                                    <label class="checkbox_label" title="${t('betaPanels.gear.spinTitle')}">
                                         <input type="checkbox" id="stmd_gear_spin" ${gearSpin ? 'checked' : ''}>
-                                        <span>跟随酒馆旋转（CSS 2 秒一圈；动图自带动画时可关）</span>
+                                        <span>${t('betaPanels.gear.spinLabel')}</span>
                                     </label>
                                 </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_gear_line"></div>
-                            <div class="stmd-beta-note">齿轮原本是 Font Awesome 的 fa-gear 字形，靠 CSS 的 fa-spin（2 秒线性转一圈，不是 GIF）旋转。上传 PNG / JPG / WebP / GIF：静态图仍用这个 CSS 旋转；GIF / 动画 WebP 会保留自己的动画，这时可以取消上面的勾选，别让两层动画叠在一起。</div>
+                            <div class="stmd-beta-note">${t('betaPanels.gear.note')}</div>
 
-                            <div class="stmd-beta-line" style="margin-top:10px;"><b>初始化文字</b></div>
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.splash.textSection')}</b></div>
                             <div style="display:flex;flex-direction:column;gap:6px;align-items:stretch;">
                                 <textarea id="stmd_splash_text_input" class="text_pole" maxlength="120" rows="2"
-                                    placeholder="输入启动文字（留空 = 默认；可换行）" style="width:100%;min-width:0;resize:vertical;">${escapeHtml(text)}</textarea>
+                                    placeholder="${t('betaPanels.splash.textPlaceholder')}" style="width:100%;min-width:0;resize:vertical;">${escapeHtml(text)}</textarea>
                                 <div class="stmd-beta-actions">
-                                    <button type="button" id="stmd_splash_text_save">保存文字</button>
-                                    <button type="button" id="stmd_splash_text_reset">恢复默认文字</button>
+                                    <button type="button" id="stmd_splash_text_save">${t('betaPanels.splash.saveText')}</button>
+                                    <button type="button" id="stmd_splash_text_reset">${t('betaPanels.splash.resetText')}</button>
                                 </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_splash_text_line"></div>
-                            <div class="stmd-beta-note">只改打开酒馆时启动遮罩上的那行字（酒馆自己的默认是 Initializing…，会跟随语言）。可以换行（每行居中）；最多 120 个字符（换行也占一个），纯文本，不会当作 HTML。留空保存 = 恢复默认。</div>
+                            <div class="stmd-beta-note">${t('betaPanels.splash.textNote')}</div>
                             <div class="stmd-beta-note" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                想错落？点这个小方块复制一个全角空格（U+3000），粘贴到某一行行首即可：
-                                <button type="button" id="stmd_copy_fullwidth_space" title="点击复制全角空格（U+3000）" aria-label="复制全角空格"
+                                ${t('betaPanels.splash.fullwidth.prompt')}
+                                <button type="button" id="stmd_copy_fullwidth_space" title="${t('betaPanels.splash.fullwidth.title')}" aria-label="${t('betaPanels.splash.fullwidth.aria')}"
                                     style="font-family:monospace;line-height:1.25;padding:1px 8px;border-radius:4px;border:1px dashed currentColor;background:transparent;color:inherit;cursor:pointer;">&#12288;</button>
                                 <span id="stmd_copy_fullwidth_space_line" aria-live="polite"></span>
                             </div>`;
@@ -306,7 +303,7 @@ function readFileAsDataUrl(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(reader.error || new Error('读取图片失败'));
+        reader.onerror = () => reject(reader.error || new Error(t('betaPanels.image.readFailed')));
         reader.readAsDataURL(file);
     });
 }
@@ -337,7 +334,7 @@ async function imageFileToDataUrl(file) {
     const ctx = canvas.getContext('2d');
     ctx.drawImage(bitmap, 0, 0, width, height);
     const dataUrl = canvas.toDataURL('image/png');
-    if (dataUrl.length > 24 * 1024 * 1024) throw new Error('转换后的 PNG 太大');
+    if (dataUrl.length > 24 * 1024 * 1024) throw new Error(t('betaPanels.image.tooLargePng'));
     return dataUrl;
 }
 
@@ -358,17 +355,17 @@ export function bindLogoPanel(feature, module, panel) {
         input.value = '';
         if (!file) return;
         if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
-            setLine('只支持 PNG / JPG / WebP / GIF 图片');
+            setLine(t('betaPanels.image.unsupported'));
             return;
         }
         if (file.size > 12 * 1024 * 1024) {
-            setLine('图片太大了（请小于 12 MB）');
+            setLine(t('betaPanels.image.tooBig'));
             return;
         }
-        setLine('正在处理图片…');
+        setLine(t('betaPanels.image.processing'));
         try {
             const dataUrl = await imageFileToDataUrl(file);
-            setLine('正在上传…');
+            setLine(t('betaPanels.image.uploading'));
             const result = await module.fetchJson('/api/plugins/tavern-tools/custom-logo', {
                 method: 'POST',
                 body: JSON.stringify({ dataUrl }),
@@ -378,13 +375,13 @@ export function bindLogoPanel(feature, module, panel) {
                 throw new Error(result.body?.reason || `HTTP ${result.status}`);
             }
             await module.probe(feature);
-            setLine('已上传。打开上面的补丁开关后，登录页 / 欢迎页 / 启动画面会显示这张图。');
+            setLine(t('betaPanels.logo.uploaded'));
         } catch (error) {
-            setLine(`上传失败：${error?.message || error}`);
+            setLine(t('betaPanels.image.uploadFailed', { message: error?.message || error }));
         }
     });
     reset?.addEventListener('click', async () => {
-        setLine('正在恢复默认图…');
+        setLine(t('betaPanels.logo.restoring'));
         try {
             const result = await module.fetchJson('/api/plugins/tavern-tools/custom-logo', {
                 method: 'POST',
@@ -393,9 +390,9 @@ export function bindLogoPanel(feature, module, panel) {
             });
             if (result.status !== 200 || result.body?.ok !== true) throw new Error(result.body?.reason || `HTTP ${result.status}`);
             await module.probe(feature);
-            setLine('已恢复默认图（官方 Logo 的副本）。');
+            setLine(t('betaPanels.logo.resetDone'));
         } catch (error) {
-            setLine(`恢复失败：${error?.message || error}`);
+            setLine(t('betaPanels.image.restoreFailed', { message: error?.message || error }));
         }
     });
     bindSplashCustomPanel(feature, module, panel);
@@ -420,17 +417,17 @@ function bindSplashCustomPanel(feature, module, panel) {
         gearInput.value = '';
         if (!file) return;
         if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
-            setGearLine('只支持 PNG / JPG / WebP / GIF 图片');
+            setGearLine(t('betaPanels.image.unsupported'));
             return;
         }
         if (file.size > 12 * 1024 * 1024) {
-            setGearLine('图片太大了（请小于 12 MB）');
+            setGearLine(t('betaPanels.image.tooBig'));
             return;
         }
-        setGearLine('正在处理图片…');
+        setGearLine(t('betaPanels.image.processing'));
         try {
             const dataUrl = await imageFileToDataUrl(file);
-            setGearLine('正在上传…');
+            setGearLine(t('betaPanels.image.uploading'));
             const result = await module.fetchJson('/api/plugins/tavern-tools/custom-gear', {
                 method: 'POST',
                 body: JSON.stringify({ dataUrl }),
@@ -440,13 +437,13 @@ function bindSplashCustomPanel(feature, module, panel) {
                 throw new Error(result.body?.reason || `HTTP ${result.status}`);
             }
             await module.probe(feature);
-            setGearLine('已上传。刷新页面后打开酒馆时，启动遮罩会显示这个齿轮。');
+            setGearLine(t('betaPanels.gear.uploaded'));
         } catch (error) {
-            setGearLine(`上传失败：${error?.message || error}`);
+            setGearLine(t('betaPanels.image.uploadFailed', { message: error?.message || error }));
         }
     });
     gearReset?.addEventListener('click', async () => {
-        setGearLine('正在恢复默认齿轮…');
+        setGearLine(t('betaPanels.gear.restoring'));
         try {
             const result = await module.fetchJson('/api/plugins/tavern-tools/custom-gear', {
                 method: 'POST',
@@ -455,9 +452,9 @@ function bindSplashCustomPanel(feature, module, panel) {
             });
             if (result.status !== 200 || result.body?.ok !== true) throw new Error(result.body?.reason || `HTTP ${result.status}`);
             await module.probe(feature);
-            setGearLine('已恢复默认齿轮（Font Awesome 的 fa-gear）。');
+            setGearLine(t('betaPanels.gear.resetDone'));
         } catch (error) {
-            setGearLine(`恢复失败：${error?.message || error}`);
+            setGearLine(t('betaPanels.image.restoreFailed', { message: error?.message || error }));
         }
     });
 
@@ -472,33 +469,33 @@ function bindSplashCustomPanel(feature, module, panel) {
             await module.probe(feature);
             setLine(doneText);
         } catch (error) {
-            setLine(`保存失败：${error?.message || error}`);
+            setLine(t('betaPanels.image.saveFailed', { message: error?.message || error }));
         }
     };
 
     gearSpin?.addEventListener('change', async () => {
-        setGearLine(gearSpin.checked ? '正在开启 CSS 旋转…' : '正在关闭 CSS 旋转…');
+        setGearLine(gearSpin.checked ? t('betaPanels.gear.enabling') : t('betaPanels.gear.disabling'));
         await saveSplashSettings({ gearSpin: gearSpin.checked }, setGearLine,
-            gearSpin.checked ? '已开启 CSS 旋转（2 秒一圈）。' : '已关闭 CSS 旋转，图片按自己的帧动画播放。');
+            gearSpin.checked ? t('betaPanels.gear.enabled') : t('betaPanels.gear.disabled'));
     });
     panel.querySelector('#stmd_splash_text_save')?.addEventListener('click', async () => {
         const input = lineOf('stmd_splash_text_input');
         const value = String(input?.value || '').trim();
-        if (value.length > 120) { setTextLine('文字太长了（最多 120 个字符）'); return; }
-        setTextLine(value ? '正在保存文字…' : '正在恢复默认文字…');
+        if (value.length > 120) { setTextLine(t('betaPanels.splash.textTooLong')); return; }
+        setTextLine(value ? t('betaPanels.splash.savingText') : t('betaPanels.splash.restoringText'));
         await saveSplashSettings({ text: value }, setTextLine,
-            value ? '已保存。刷新页面后打开酒馆时，启动遮罩会显示这行字。' : '已恢复酒馆默认文字。');
+            value ? t('betaPanels.splash.savedText') : t('betaPanels.splash.restoredDefaultText'));
     });
     panel.querySelector('#stmd_splash_text_reset')?.addEventListener('click', async () => {
-        setTextLine('正在恢复默认文字…');
-        await saveSplashSettings({ text: '' }, setTextLine, '已恢复酒馆默认文字。');
+        setTextLine(t('betaPanels.splash.restoringText'));
+        await saveSplashSettings({ text: '' }, setTextLine, t('betaPanels.splash.restoredDefaultText'));
     });
     copySpace?.addEventListener('click', async () => {
         const status = lineOf('stmd_copy_fullwidth_space_line');
         const show = (text) => { if (status) status.textContent = text; };
         try {
             await navigator.clipboard.writeText('\u3000');
-            show('已复制，粘贴到行首即可');
+            show(t('betaPanels.splash.copiedSpace'));
         } catch {
             try {
                 const helper = document.createElement('textarea');
@@ -509,9 +506,9 @@ function bindSplashCustomPanel(feature, module, panel) {
                 helper.select();
                 const ok = document.execCommand('copy');
                 helper.remove();
-                show(ok ? '已复制，粘贴到行首即可' : '复制失败，请手动输入全角空格');
+                show(ok ? t('betaPanels.splash.copiedSpace') : t('betaPanels.splash.copySpaceFailed'));
             } catch {
-                show('复制失败，请手动输入全角空格');
+                show(t('betaPanels.splash.copySpaceFailed'));
             }
         }
     });
@@ -557,23 +554,35 @@ function extEst(report) {
 
 export const EXT_ACTIONS = [
     {
-        id: 'gc', label: '压实 git 历史（安全）', short: '压实 git', risk: 'safe',
-        desc: 'git gc --prune=now：保留完整历史，只把松散对象压实。',
+        id: 'gc',
+        get label() { return t('betaPanels.ext.action.gc.label'); },
+        get short() { return t('betaPanels.ext.action.gc.short'); },
+        risk: 'safe',
+        get desc() { return t('betaPanels.ext.action.gc.desc'); },
         estimate: (report) => extEst(report).gcMB,
     },
     {
-        id: 'junk', label: '删垃圾文件（安全）', short: '垃圾文件', risk: 'safe',
-        desc: '只删 *.bak / *.orig / *.log / .DS_Store 这类文件，不动源码。',
+        id: 'junk',
+        get label() { return t('betaPanels.ext.action.junk.label'); },
+        get short() { return t('betaPanels.ext.action.junk.short'); },
+        risk: 'safe',
+        get desc() { return t('betaPanels.ext.action.junk.desc'); },
         estimate: (report) => extEst(report).junkMB,
     },
     {
-        id: 'nodeModules', label: '删依赖 / 缓存目录（谨慎）', short: '依赖目录', risk: 'warn',
-        desc: 'node_modules、__pycache__ 等。若扩展运行时要靠它，删掉可能报错，需要重装扩展。',
+        id: 'nodeModules',
+        get label() { return t('betaPanels.ext.action.nodeModules.label'); },
+        get short() { return t('betaPanels.ext.action.nodeModules.short'); },
+        risk: 'warn',
+        get desc() { return t('betaPanels.ext.action.nodeModules.desc'); },
         estimate: (report) => extEst(report).nodeModulesMB,
     },
     {
-        id: 'shallow', label: '裁掉 git 历史（危险）', short: '裁掉历史', risk: 'danger',
-        desc: 'git fetch --depth=1：体积骤降，但历史不可回滚，之后扩展「更新」可能失败，需要重装。',
+        id: 'shallow',
+        get label() { return t('betaPanels.ext.action.shallow.label'); },
+        get short() { return t('betaPanels.ext.action.shallow.short'); },
+        risk: 'danger',
+        get desc() { return t('betaPanels.ext.action.shallow.desc'); },
         estimate: (report) => extEst(report).shallowMB,
     },
 ];
@@ -619,12 +628,12 @@ function extRowHtml(item) {
     const open = extState.expanded.has(item.name);
     const picked = extState.selected.has(item.name);
     const sizeText = size === null
-        ? (report ? '探测失败' : (extState.scanning ? '扫描中…' : '未扫描'))
+        ? (report ? t('betaPanels.ext.sizeProbeFailed') : (extState.scanning ? t('betaPanels.ext.scanning') : t('betaPanels.ext.notScanned')))
         : extMb(size);
-    const title = total === null ? '' : `总体积 ${extMb(total)} · 安全可省 ${extMb(safe)}`;
+    const title = total === null ? '' : t('betaPanels.ext.sizeTitle', { total: extMb(total), safe: extMb(safe) });
     return `
                                 <div class="stmd-ext-item${open ? ' is-open' : ''}" data-ext-item="${escapeHtml(item.name)}">
-                                    <label class="stmd-ext-pick" title="选中这个扩展">
+                                    <label class="stmd-ext-pick" title="${t('betaPanels.ext.selectTitle')}">
                                         <input type="checkbox" data-ext-pick="${escapeHtml(item.name)}"${picked ? ' checked' : ''}>
                                     </label>
                                     <button type="button" class="stmd-ext-head" data-ext-head="${escapeHtml(item.name)}" aria-expanded="${open ? 'true' : 'false'}">
@@ -643,11 +652,11 @@ function extDetailHtml(item) {
     const cleaned = extState.cleaned.get(item.name);
     if (!report) {
         return extState.scanning
-            ? '<div class="stmd-ext-line">正在扫描…</div>'
-            : '<div class="stmd-ext-line">还没扫描：点上方「全部扫描」看这个扩展的体积构成。</div>';
+            ? `<div class="stmd-ext-line">${t('betaPanels.ext.scanningDetail')}</div>`
+            : `<div class="stmd-ext-line">${t('betaPanels.ext.notScannedHint')}</div>`;
     }
     if (report.ok !== true) {
-        return `<div class="stmd-ext-line stmd-ext-fail">探测失败：${escapeHtml(report.reason || '未知原因')}</div>`;
+        return `<div class="stmd-ext-line stmd-ext-fail">${t('betaPanels.ext.probeFailed', { reason: escapeHtml(report.reason || t('betaPanels.ext.unknownReason')) })}</div>`;
     }
     const parts = report.parts || {};
     const est = extEst(report);
@@ -655,30 +664,33 @@ function extDetailHtml(item) {
         const value = Number(action.estimate(report) || 0);
         return `<div class="stmd-ext-est${value > 0 ? '' : ' is-dim'}"><span>${action.short}</span><b>${value > 0 ? `~${extMb(value)}` : '—'}</b></div>`;
     }).join('');
-    const junk = (report.junkExamples || []).slice(0, 4).map(escapeHtml).join('、');
+    const junk = (report.junkExamples || []).slice(0, 4).map(escapeHtml).join(t('betaPanels.sep.list'));
     const where = report.isRepo
-        ? (report.branch ? `分支 ${escapeHtml(report.branch)}` : 'git 仓库')
-        : '非 git 目录';
+        ? (report.branch ? t('betaPanels.ext.branch', { branch: escapeHtml(report.branch) }) : t('betaPanels.ext.gitRepo'))
+        : t('betaPanels.ext.notGit');
     const git = report.git
-        ? ` · 松散对象 ${extMb((report.git.sizeKB || 0) / 1024)}（${report.git.count ?? '?'} 个）`
-            + ` / 打包 ${extMb((report.git.inPackKB || 0) / 1024)}`
+        ? t('betaPanels.ext.gitDetail', {
+            loose: extMb((report.git.sizeKB || 0) / 1024),
+            count: report.git.count ?? '?',
+            packed: extMb((report.git.inPackKB || 0) / 1024),
+        })
         : '';
-    const shallowNote = report.git?.shallow ? ' · 已是浅克隆，没有历史可裁' : '';
+    const shallowNote = report.git?.shallow ? t('betaPanels.ext.shallowNote') : '';
     const lastClean = cleaned
-        ? `<div class="stmd-ext-line stmd-ext-cleaned">上次清理省 ${extMb(cleaned.savedMB)}：`
-            + `${(cleaned.results || []).map((row) => `${row.ok ? '✓' : '✗'} ${escapeHtml(row.action)} ${escapeHtml(row.detail || '')}`).join('；')}</div>`
+        ? `<div class="stmd-ext-line stmd-ext-cleaned">${t('betaPanels.ext.lastClean', { size: extMb(cleaned.savedMB) })}`
+            + `${(cleaned.results || []).map((row) => `${row.ok ? '✓' : '✗'} ${escapeHtml(row.action)} ${escapeHtml(row.detail || '')}`).join(t('betaPanels.sep.semicolon'))}</div>`
         : '';
     return `
                                         <div class="stmd-ext-bars">
-                                            <div><span>源码</span><b>${extMb(parts.sourceMB)}</b></div>
-                                            <div><span>git 历史</span><b>${extMb(parts.gitMB)}</b></div>
-                                            <div><span>依赖/缓存</span><b>${extMb(parts.nodeModulesMB)}</b></div>
-                                            <div><span>垃圾文件</span><b>${extMb(parts.junkMB)}</b></div>
+                                            <div><span>${t('betaPanels.ext.source')}</span><b>${extMb(parts.sourceMB)}</b></div>
+                                            <div><span>${t('betaPanels.ext.gitHistory')}</span><b>${extMb(parts.gitMB)}</b></div>
+                                            <div><span>${t('betaPanels.ext.depsCache')}</span><b>${extMb(parts.nodeModulesMB)}</b></div>
+                                            <div><span>${t('betaPanels.ext.junkFiles')}</span><b>${extMb(parts.junkMB)}</b></div>
                                         </div>
-                                        <div class="stmd-ext-line">${report.files ?? '?'} 个文件 · ${where}${git}</div>
-                                        <div class="stmd-ext-line stmd-ext-safe-line">安全可省 ~${extMb(est.safeMB)}（松散对象 + 垃圾文件，不动历史）${shallowNote}</div>
+                                        <div class="stmd-ext-line">${t('betaPanels.ext.filesLine', { count: report.files ?? '?', where: `${where}${git}` })}</div>
+                                        <div class="stmd-ext-line stmd-ext-safe-line">${t('betaPanels.ext.safeLine', { size: extMb(est.safeMB), shallowNote })}</div>
                                         <div class="stmd-ext-est-grid">${estimates}</div>
-                                        ${junk ? `<div class="stmd-ext-line stmd-ext-junk">垃圾示例：${junk}</div>` : ''}
+                                        ${junk ? `<div class="stmd-ext-line stmd-ext-junk">${t('betaPanels.ext.junkExamples', { examples: junk })}</div>` : ''}
                                         ${lastClean}`;
 }
 
@@ -686,14 +698,14 @@ function extDetailHtml(item) {
 export function renderDedupePanel(feature, module) {
     const body = module.stateOf(feature.id).body || {};
     return `
-                            <div class="stmd-beta-line" id="stmd_dedupe_line">${body.cards ? `${body.cards} 张卡 · ${Number(body.totalMB ?? 0).toFixed(1)} MB` : ''}</div>
+                            <div class="stmd-beta-line" id="stmd_dedupe_line">${body.cards ? t('betaPanels.dedupe.cardsLine', { count: body.cards, size: Number(body.totalMB ?? 0).toFixed(1) }) : ''}</div>
                             <div class="stmd-beta-actions">
-                                <button type="button" id="stmd_dedupe_compare">对比两份数据</button>
-                                <button type="button" id="stmd_dedupe_clean">清理完全相同的</button>
+                                <button type="button" id="stmd_dedupe_compare">${t('betaPanels.dedupe.compare')}</button>
+                                <button type="button" id="stmd_dedupe_clean">${t('betaPanels.dedupe.clean')}</button>
                             </div>
                             <label class="stmd-dedupe-auto">
                                 <input type="checkbox" id="stmd_dedupe_auto"${body.auto ? ' checked' : ''}>
-                                <span>保存角色卡后自动去重（默认关，需要才勾）</span>
+                                <span>${t('betaPanels.dedupe.auto')}</span>
                             </label>`;
 }
 
@@ -707,26 +719,26 @@ export function bindDedupePanel(feature, module, panel) {
     });
 
     panel.querySelector('#stmd_dedupe_compare')?.addEventListener('click', async () => {
-        setLine('对比中…（107 张卡大约几秒）');
+        setLine(t('betaPanels.dedupe.comparing'));
         const result = await post('/api/plugins/tavern-tools/maintenance/dedupe', { compare: true });
         if (result.status !== 200) { module.setState(feature, classifyHttp(result.status)); return; }
         const report = result.body?.report;
-        if (!report) { setLine('对比失败：后端没有返回报告'); return; }
-        const names = (report.differentCards || []).slice(0, 3).map((item) => item.name).join('、');
-        setLine(`可清 ${report.identical ?? 0} 张（内容完全相同）`
-            + ` · 内容不同 ${report.different ?? 0} 张${names ? `（已跳过：${names}）` : ''}`
-            + ` · 只有一份 ${report.single ?? 0} 张`);
+        if (!report) { setLine(t('betaPanels.dedupe.compareFailed')); return; }
+        const names = (report.differentCards || []).slice(0, 3).map((item) => item.name).join(t('betaPanels.sep.list'));
+        setLine(t('betaPanels.dedupe.resultIdentical', { count: report.identical ?? 0 })
+            + t('betaPanels.dedupe.resultDifferent', { count: report.different ?? 0, skipped: names ? t('betaPanels.dedupe.skippedNames', { names }) : '' })
+            + t('betaPanels.dedupe.resultSingle', { count: report.single ?? 0 }));
     });
 
     panel.querySelector('#stmd_dedupe_clean')?.addEventListener('click', async () => {
-        const ok = confirm('只清理「chara 与 ccv3 内容完全相同」的角色卡，保留 V2（chara）那份。\n内容不同的会跳过，不会动。\n\n继续吗？');
+        const ok = confirm(t('betaPanels.dedupe.confirmClean'));
         if (!ok) return;
-        setLine('清理中…');
+        setLine(t('betaPanels.dedupe.cleaning'));
         const result = await post('/api/plugins/tavern-tools/maintenance/dedupe', { keep: 'chara', scope: 'all' });
         if (result.status !== 200) { module.setState(feature, classifyHttp(result.status)); return; }
         const report = result.body?.report;
-        if (!report) { setLine(result.body?.output || '清理完成（没有返回报告）'); return; }
-        setLine(`已清 ${report.deduped ?? 0} 张 · 跳过内容不同的 ${report.skippedDifferentCount ?? 0} 张 · 省 ${report.savedMB ?? 0} MB`);
+        if (!report) { setLine(result.body?.output || t('betaPanels.dedupe.cleanNoReport')); return; }
+        setLine(t('betaPanels.dedupe.cleanedLine', { deduped: report.deduped ?? 0, skipped: report.skippedDifferentCount ?? 0, saved: report.savedMB ?? 0 }));
         await module.probe(feature);
     });
 
@@ -735,12 +747,12 @@ export function bindDedupePanel(feature, module, panel) {
         const result = await post('/api/plugins/tavern-tools/maintenance/auto', { enabled });
         if (result.status !== 200) {
             event.target.checked = !enabled;
-            setLine('切换失败：后端没响应');
+            setLine(t('betaPanels.dedupe.toggleFailed'));
             return;
         }
         setLine(enabled
-            ? '已开启：每次保存角色卡后自动清理完全相同的两份（内容不同的仍会跳过）'
-            : '已关闭：不再自动清理，需要时点上面的按钮');
+            ? t('betaPanels.dedupe.autoOn')
+            : t('betaPanels.dedupe.autoOff'));
         await module.probe(feature);
     });
 }
@@ -766,14 +778,14 @@ export function renderExtPanel(feature, module) {
     const collapsed = extState.collapsed !== false;
     return `
                             <div class="stmd-ext-toolbar">
-                                <button type="button" id="stmd_ext_scan_all">全部扫描</button>
-                                <button type="button" id="stmd_ext_all">全选</button>
-                                <button type="button" id="stmd_ext_invert">反选</button>
-                                <span class="stmd-ext-sort" role="group" aria-label="排序">
-                                    <button type="button" data-ext-sort="total" aria-pressed="${extState.sort === 'total'}" class="${extState.sort === 'total' ? 'is-on' : ''}">总体积</button>
-                                    <button type="button" data-ext-sort="safe" aria-pressed="${extState.sort === 'safe'}" class="${extState.sort === 'safe' ? 'is-on' : ''}">安全可省</button>
+                                <button type="button" id="stmd_ext_scan_all">${t('betaPanels.ext.scanAll')}</button>
+                                <button type="button" id="stmd_ext_all">${t('betaPanels.ext.selectAll')}</button>
+                                <button type="button" id="stmd_ext_invert">${t('betaPanels.ext.invert')}</button>
+                                <span class="stmd-ext-sort" role="group" aria-label="${t('betaPanels.ext.sortLabel')}">
+                                    <button type="button" data-ext-sort="total" aria-pressed="${extState.sort === 'total'}" class="${extState.sort === 'total' ? 'is-on' : ''}">${t('betaPanels.ext.sortTotal')}</button>
+                                    <button type="button" data-ext-sort="safe" aria-pressed="${extState.sort === 'safe'}" class="${extState.sort === 'safe' ? 'is-on' : ''}">${t('betaPanels.ext.sortSafe')}</button>
                                 </span>
-                                <button type="button" class="stmd-ext-toggle" id="stmd_ext_toggle" aria-expanded="${collapsed ? 'false' : 'true'}" aria-controls="stmd_ext_collapsible" title="展开 / 收起扩展列表与清理设置">
+                                <button type="button" class="stmd-ext-toggle" id="stmd_ext_toggle" aria-expanded="${collapsed ? 'false' : 'true'}" aria-controls="stmd_ext_collapsible" title="${t('betaPanels.ext.toggleTitle')}">
                                     <span class="stmd-ext-toggle-caret" aria-hidden="true">${collapsed ? '▸' : '▾'}</span><span class="stmd-ext-hint" id="stmd_ext_hint"></span>
                                 </button>
                             </div>
@@ -782,7 +794,7 @@ export function renderExtPanel(feature, module) {
                                 <div class="stmd-ext-list" id="stmd_ext_list"></div>
                                 <div class="stmd-ext-actions">${actionsHtml}</div>
                                 <div class="stmd-beta-actions">
-                                    <button type="button" id="stmd_ext_run" disabled>清理所选…</button>
+                                    <button type="button" id="stmd_ext_run" disabled>${t('betaPanels.ext.cleanSelected')}</button>
                                 </div>
                             </div>`;
 }
@@ -805,7 +817,7 @@ export function bindExtPanel(feature, module, panel) {
 
     const updateHint = () => {
         if (!hintEl) return;
-        const count = `${extState.list.length} 个扩展`;
+        const count = t('betaPanels.ext.count', { count: extState.list.length });
         if (extState.collapsed) {
             hintEl.textContent = count;
             return;
@@ -814,10 +826,10 @@ export function bindExtPanel(feature, module, panel) {
         const total = scanned.reduce((sum, report) => sum + Number(report.totalMB || 0), 0);
         const pickedMB = [...extState.selected].reduce((sum, name) => sum + (extMetric(name) || 0), 0);
         const parts = [count];
-        if (scanned.length) parts.push(`已扫 ${scanned.length} · 合计 ${extMb(total)}`);
+        if (scanned.length) parts.push(t('betaPanels.ext.hintScanned', { count: scanned.length, total: extMb(total) }));
         if (extState.selected.size) {
-            const metricLabel = extState.sort === 'safe' ? '可省' : '合计';
-            parts.push(`已选 ${extState.selected.size} 个 · ${metricLabel} ${extMb(pickedMB)}`);
+            const metricLabel = extState.sort === 'safe' ? t('betaPanels.ext.metricSavings') : t('betaPanels.ext.metricTotal');
+            parts.push(t('betaPanels.ext.hintSelected', { count: extState.selected.size, metric: metricLabel, size: extMb(pickedMB) }));
         }
         hintEl.textContent = parts.join(' · ');
     };
@@ -843,7 +855,7 @@ export function bindExtPanel(feature, module, panel) {
     const renderList = () => {
         if (!listEl) return;
         if (!extState.list.length) {
-            listEl.innerHTML = '<div class="stmd-beta-line">后端没有列出任何扩展。</div>';
+            listEl.innerHTML = `<div class="stmd-beta-line">${t('betaPanels.ext.noList')}</div>`;
             updateHint();
             updateRun();
             return;
@@ -871,8 +883,8 @@ export function bindExtPanel(feature, module, panel) {
         extState.total = extState.list.length;
         extState.reports.clear();
         extState.cleaned.clear();
-        if (scanBtn) { scanBtn.disabled = true; scanBtn.textContent = '扫描中…'; }
-        note('准备扫描…');
+        if (scanBtn) { scanBtn.disabled = true; scanBtn.textContent = t('betaPanels.ext.scanning'); }
+        note(t('betaPanels.ext.preparing'));
         renderList();
         const queue = extState.list.map((item) => item.name);
         let cursor = 0;
@@ -888,52 +900,55 @@ export function bindExtPanel(feature, module, panel) {
                     });
                     report = result.status === 200
                         ? result.body
-                        : { ok: false, reason: result.status ? `HTTP ${result.status}` : '没连上后端（超时）' };
+                        : { ok: false, reason: result.status ? `HTTP ${result.status}` : t('betaPanels.ext.noBackendTimeout') };
                 } catch (error) {
                     report = { ok: false, reason: String(error?.message || error) };
                 }
                 extState.reports.set(name, report);
                 extState.done += 1;
-                note(`扫描中 ${extState.done}/${extState.total}：${name}`);
+                note(t('betaPanels.ext.scanProgress', { done: extState.done, total: extState.total, name }));
                 renderList();
             }
         };
         // 并发 3：串行扫二十几个太慢；全并发会把酒馆的同步目录遍历挤成一条长队
         await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
         extState.scanning = false;
-        if (scanBtn) { scanBtn.disabled = false; scanBtn.textContent = '重新扫描'; }
+        if (scanBtn) { scanBtn.disabled = false; scanBtn.textContent = t('betaPanels.ext.rescan'); }
         const reports = [...extState.reports.values()];
         const failed = reports.filter((report) => report?.ok !== true).length;
         const total = reports.reduce((sum, report) => sum + (report?.ok === true ? Number(report.totalMB || 0) : 0), 0);
-        note(`扫描完成：${reports.length - failed} 个成功${failed ? `、${failed} 个失败` : ''}，合计 ${extMb(total)}。`
-            + `点行首展开看构成；按${extState.sort === 'safe' ? '安全可省' : '总体积'}从大到小排在上面`);
+        const sortLabel = extState.sort === 'safe' ? t('betaPanels.ext.sortSafe') : t('betaPanels.ext.sortTotal');
+        note(failed
+            ? t('betaPanels.ext.scanDone', { success: reports.length - failed, failed, total: extMb(total), sort: sortLabel })
+            : t('betaPanels.ext.scanDoneNoFail', { success: reports.length, total: extMb(total), sort: sortLabel }));
         renderList();
     };
 
     const cleanSelected = async () => {
         const names = [...extState.selected];
         const actions = checkedActions();
-        if (!names.length) { alert('先勾选要清理的扩展。'); return; }
-        if (!actions.length) { alert('先勾选要清理的项目。'); return; }
+        if (!names.length) { alert(t('betaPanels.ext.selectExtFirst')); return; }
+        if (!actions.length) { alert(t('betaPanels.ext.selectActionFirst')); return; }
         const picked = EXT_ACTIONS.filter((action) => actions.includes(action.id));
         const estimate = names.reduce((sum, name) => {
             const report = extState.reports.get(name);
             if (report?.ok !== true) return sum;
             return sum + picked.reduce((inner, action) => inner + Number(action.estimate(report) || 0), 0);
         }, 0);
-        const lines = names.map((name) => `· ${name}（${extTotal(name) === null ? '未扫描' : extMb(extTotal(name))}）`);
-        const first = confirm(
-            `即将清理 ${names.length} 个扩展：\n\n${lines.join('\n')}\n\n`
-            + `清理动作：\n${picked.map((action) => `· ${action.label}\n  ${action.risk === 'danger' ? '⚠ ' : ''}${action.desc}`).join('\n')}\n\n`
-            + `预计可省 ~${extMb(estimate)}\n\n继续吗？`,
-        );
+        const lines = names.map((name) => t('betaPanels.ext.cleanItem', {
+            name,
+            size: extTotal(name) === null ? t('betaPanels.ext.notScanned') : extMb(extTotal(name)),
+        }));
+        const actionsText = picked.map((action) => `· ${action.label}\n  ${action.risk === 'danger' ? '⚠ ' : ''}${action.desc}`).join('\n');
+        const first = confirm(t('betaPanels.ext.confirmClean', {
+            count: names.length,
+            list: lines.join('\n'),
+            actions: actionsText,
+            estimate: extMb(estimate),
+        }));
         if (!first) return;
         if (picked.some((action) => action.risk !== 'safe')) {
-            const second = confirm(
-                '其中包含「不可完全回滚」的动作。\n\n'
-                + 'git 历史被裁掉后无法恢复；依赖目录被删后扩展可能报错，需要重装。\n\n'
-                + '确认要继续吗？（这一步是最后确认）',
-            );
+            const second = confirm(t('betaPanels.ext.confirmDanger'));
             if (!second) return;
         }
         updateRun();
@@ -941,20 +956,20 @@ export function bindExtPanel(feature, module, panel) {
         const problems = [];
         for (let index = 0; index < names.length; index += 1) {
             const name = names[index];
-            note(`清理中 ${index + 1}/${names.length}：${name}`);
+            note(t('betaPanels.ext.cleaningProgress', { index: index + 1, total: names.length, name }));
             const result = await module.fetchJson('/api/plugins/tavern-tools/extensions/clean', {
                 method: 'POST',
                 body: JSON.stringify({ name, actions, dryRun: false }),
             });
             if (result.status !== 200) {
-                problems.push(`${name}（${result.status ? `HTTP ${result.status}` : '没连上后端'}）`);
+                problems.push(t('betaPanels.ext.problemItem', { name, reason: result.status ? `HTTP ${result.status}` : t('betaPanels.ext.noBackend') }));
                 continue;
             }
             const body = result.body || {};
             saved += Number(body.savedMB || 0);
             if (body.ok !== true) {
-                const bad = (body.results || []).filter((row) => !row.ok).map((row) => `${row.action}：${row.detail}`);
-                problems.push(`${name}（${bad.join('；') || '部分动作失败'}）`);
+                const bad = (body.results || []).filter((row) => !row.ok).map((row) => t('betaPanels.ext.actionFailed', { action: row.action, detail: row.detail }));
+                problems.push(t('betaPanels.ext.problemItem', { name, reason: bad.join(t('betaPanels.sep.semicolon')) || t('betaPanels.ext.someActionsFailed') }));
             }
             extState.cleaned.set(name, { savedMB: Number(body.savedMB || 0), results: body.results || [] });
             // 清完立刻重扫这一个：列表里的数字要跟着变，不然看着像没生效
@@ -965,8 +980,8 @@ export function bindExtPanel(feature, module, panel) {
             if (rescan.status === 200) extState.reports.set(name, rescan.body);
         }
         note(problems.length
-            ? `清理结束：省 ${extMb(saved)}；${problems.length} 个有问题：${problems.join('；')}`
-            : `清理完成：${names.length} 个扩展，省 ${extMb(saved)}`);
+            ? t('betaPanels.ext.cleanFinishedProblems', { saved: extMb(saved), count: problems.length, problems: problems.join(t('betaPanels.sep.semicolon')) })
+            : t('betaPanels.ext.cleanFinished', { count: names.length, saved: extMb(saved) }));
         renderList();
     };
 
@@ -998,8 +1013,8 @@ export function bindExtPanel(feature, module, panel) {
                 other.setAttribute('aria-pressed', on ? 'true' : 'false');
             }
             note(sort === 'safe'
-                ? '按「安全可省」排：只算不动 git 历史就能拿回的空间（松散对象 + 垃圾文件）'
-                : '按「总体积」排：整个扩展目录占多大');
+                ? t('betaPanels.ext.sortNoteSafe')
+                : t('betaPanels.ext.sortNoteTotal'));
             renderList();
         });
     });
@@ -1036,11 +1051,11 @@ export function bindExtPanel(feature, module, panel) {
     // 重新挂载（关掉开关再打开）时，把上次的扫描结果直接画回来
     renderList();
     if (extState.scanning) {
-        if (scanBtn) { scanBtn.disabled = true; scanBtn.textContent = '扫描中…'; }
-        note('上一次扫描还在进行，等它跑完…');
+        if (scanBtn) { scanBtn.disabled = true; scanBtn.textContent = t('betaPanels.ext.scanning'); }
+        note(t('betaPanels.ext.previousScanRunning'));
     } else if (extState.reports.size) {
-        note('这是上次扫描的结果。需要最新数字就再点一次「重新扫描」。');
-        if (scanBtn) scanBtn.textContent = '重新扫描';
+        note(t('betaPanels.ext.previousScanResult'));
+        if (scanBtn) scanBtn.textContent = t('betaPanels.ext.rescan');
     }
 }
 
@@ -1055,37 +1070,38 @@ export function renderTavernUpdatePanel(feature, module) {
     const body = module.stateOf(feature.id).body || {};
     const current = body.current || {};
     const tags = Array.isArray(body.tags) ? body.tags : [];
-    const where = current.detached ? `tag ${current.tag || '?'}` : `分支 ${current.branch || '?'}`;
-    const latestLabel = body.tagsPending ? '查询中…'
-        : (body.latest || (body.tagsError ? '查不到' : '未知')) + (body.tagsRefreshing ? '（刷新中…）' : '');
+    const where = current.detached ? `tag ${current.tag || '?'}` : t('betaPanels.tavern.branch', { branch: current.branch || '?' });
+    const latestBase = body.latest || t(body.tagsError ? 'betaPanels.tavern.notFound' : 'betaPanels.tavern.unknown');
+    const latestLabel = body.tagsPending ? t('betaPanels.tavern.checking')
+        : latestBase + (body.tagsRefreshing ? t('betaPanels.tavern.refreshingSuffix') : '');
     const options = tags
-        .map((tag) => `<option value="${tag}"${tag === current.version ? ' selected' : ''}>${tag}${tag === body.latest ? '（最新）' : ''}</option>`)
+        .map((tag) => `<option value="${tag}"${tag === current.version ? ' selected' : ''}>${tag}${tag === body.latest ? t('betaPanels.tavern.latestTagSuffix') : ''}</option>`)
         .join('');
     return `<div class="stmd-beta-line">
-        当前 ${current.version || '?'}（${where} · ${current.commit || '?'}）· 官方最新 ${latestLabel}
+        ${t('betaPanels.tavern.currentLine', { version: current.version || '?', where, commit: current.commit || '?', latest: latestLabel })}
     </div>
     <div class="stmd-beta-line stmd-tavern-pick">
         <select id="stmd_tavern_tag" class="text_pole"${options ? '' : ' disabled'}>
-            ${options || `<option value="">（${body.tagsPending || body.tagsRefreshing ? '官方 tag 正在后台查询，查到后自动刷新' : '没查到版本列表'}）</option>`}
+            ${options || `<option value="">${t('betaPanels.tavern.emptyOption', { text: body.tagsPending || body.tagsRefreshing ? t('betaPanels.tavern.tagsLoading') : t('betaPanels.tavern.noTags') })}</option>`}
         </select>
-        <button type="button" data-tavern-upgrade="selected"${options ? '' : ' disabled'}>升级到所选版本</button>
+        <button type="button" data-tavern-upgrade="selected"${options ? '' : ' disabled'}>${t('betaPanels.tavern.upgradeSelected')}</button>
     </div>
     <div class="stmd-beta-line stmd-beta-action-line" id="stmd_beta_${feature.id}_line"></div>
     <div class="stmd-beta-actions">
-        <button type="button" id="stmd_beta_${feature.id}_reload" style="display: none;">刷新页面</button>
-        <button type="button" data-tavern-upgrade="latest">升级到最新正式版</button>
-        <button type="button" data-tavern-upgrade="release">切到 release 分支跟随</button>
-        <button type="button" data-tavern-refresh>重新检查</button>
+        <button type="button" id="stmd_beta_${feature.id}_reload" style="display: none;">${t('betaPanels.tavern.reloadPage')}</button>
+        <button type="button" data-tavern-upgrade="latest">${t('betaPanels.tavern.upgradeLatest')}</button>
+        <button type="button" data-tavern-upgrade="release">${t('betaPanels.tavern.trackRelease')}</button>
+        <button type="button" data-tavern-refresh>${t('betaPanels.tavern.recheck')}</button>
     </div>`;
 }
 
 export function bindTavernUpdatePanel(feature, module, panel) {
     const upgrade = (kind, ref) => {
         const confirmText = kind === 'tag'
-            ? `升级到 tag ${ref}？\n\n会先自动撤离：还原物化文件、停辅助服务 → 抓取并检出该版本 → 必要时装依赖 → 新版仍在审计区间就自动重新物化 → 重启酒馆。\n页面会断开几秒。`
-            : `切到 ${ref} 分支并跟随更新？\n\n会先自动撤离：还原物化文件、停辅助服务 → 检出该分支 → 重新物化 → 重启酒馆。\n页面会断开几秒。`;
+            ? t('betaPanels.tavern.confirmTag', { ref })
+            : t('betaPanels.tavern.confirmBranch', { ref });
         return module.runAction(feature, {
-            label: kind === 'tag' ? `升级到 ${ref}` : `切到 ${ref}`,
+            label: kind === 'tag' ? t('betaPanels.tavern.upgradeLabel', { ref }) : t('betaPanels.tavern.switchLabel', { ref }),
             path: '/api/plugins/tavern-tools/update/tavern',
             method: 'POST',
             body: { kind, ref },
@@ -1106,22 +1122,22 @@ export function bindTavernUpdatePanel(feature, module, panel) {
         const button = event.currentTarget;
         if (button.disabled) return;
         button.disabled = true;
-        button.textContent = '检查中…';
+        button.textContent = t('betaPanels.tavern.checkingShort');
         module._tavernRecheckTries = 0;
-        module.renderLine(feature, '正在查询官方最新版本…');
+        module.renderLine(feature, t('betaPanels.tavern.queryingLatest'));
         await module.probe(feature);
         const after = module.stateOf(feature.id);
         // probe 结束后如果拿到了新数据，面板已经被重画（按钮、提示行都是新节点），要重新找。
         const freshButton = document.querySelector(`#stmd_beta_${feature.id}_panel [data-tavern-refresh]`);
         if (freshButton) {
             freshButton.disabled = false;
-            freshButton.textContent = '重新检查';
+            freshButton.textContent = t('betaPanels.tavern.recheck');
         }
         if (after.state === 'ready') {
             const body = after.body || {};
             module.renderLine(feature, (body.tagsPending || body.tagsRefreshing)
-                ? '官方 tag 还在查询中…查到后会自动刷新'
-                : `检查完成：官方最新 ${body.latest || '未知'}`);
+                ? t('betaPanels.tavern.tagsStillLoading')
+                : t('betaPanels.tavern.checked', { latest: body.latest || t('betaPanels.tavern.unknown') }));
         }
     });
 }

@@ -20,6 +20,7 @@ import { deleteWorldInfo, world_names } from '../../../../../scripts/world-info.
 import { otherCardsLinkedToWorld, worldBookOf } from './shared/worldbook-links.js';
 import { showToast } from './Toast.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { deleteCharWorldbook: true };
 
@@ -53,21 +54,23 @@ function buildPopup(characterName, worldName, others) {
     wrapper.className = 'stmd-delete-worldbook-popup';
 
     const head = document.createElement('strong');
-    head.textContent = `要一起删除关联的世界书「${worldName}」吗？`;
+    head.textContent = t('characterDeleteWorldbook.head', { name: worldName });
     wrapper.appendChild(head);
 
     const lead = document.createElement('p');
-    lead.textContent = `角色「${characterName}」已删除。`;
+    lead.textContent = t('characterDeleteWorldbook.deletedLead', { name: characterName });
     wrapper.appendChild(lead);
 
     if (others.length > 0) {
         const note = document.createElement('p');
         const label = document.createElement('strong');
-        label.textContent = '注意：';
+        label.textContent = t('characterDeleteWorldbook.noteLabel');
         note.appendChild(label);
         note.appendChild(document.createTextNode(
-            `另有 ${others.length} 张卡也关联这本世界书：${others.map((item) => item.name).join('、')}。`
-            + '删除后它们会失去这个关联。',
+            t('characterDeleteWorldbook.note', {
+                count: others.length,
+                names: others.map((item) => item.name).join(t('characterDeleteWorldbook.listSeparator')),
+            }),
         ));
         wrapper.appendChild(note);
     }
@@ -155,16 +158,16 @@ export const CharacterDeleteWorldbook = {
             if (Array.isArray(world_names) && !world_names.includes(worldName)) return;
 
             const others = otherCardsLinkedToWorld(characterList(), worldName, Array.from(this._deletedAvatars));
-            const content = buildPopup(String(character.name || avatar || '未命名角色'), worldName, others);
+            const content = buildPopup(String(character.name || avatar || t('characterDeleteWorldbook.unnamedCharacter')), worldName, others);
             const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
-                okButton: '一起删除',
-                cancelButton: '保留世界书',
+                okButton: t('characterDeleteWorldbook.deleteTogether'),
+                cancelButton: t('characterDeleteWorldbook.keepWorldbook'),
             });
             if (result !== POPUP_RESULT.AFFIRMATIVE) return;
 
             const deleted = await deleteWorldInfo(worldName);
-            if (deleted) showToast(`已删除世界书「${worldName}」`);
-            else showToast(`删除世界书「${worldName}」失败`, 'error');
+            if (deleted) showToast(t('characterDeleteWorldbook.deletedToast', { name: worldName }));
+            else showToast(t('characterDeleteWorldbook.deleteFailedToast', { name: worldName }), 'error');
         } catch (error) {
             debug('[显示优化] 删除角色提示世界书失败', error);
         }

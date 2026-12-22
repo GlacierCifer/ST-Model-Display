@@ -10,6 +10,7 @@
  */
 
 import * as script from '../../../../../script.js';
+import { t, currentLocale } from './shared/messages.js';
 
 const STYLE_ID = 'stmd-global-chat-search-style';
 const OVERLAY_ID = 'stmd-global-chat-search';
@@ -159,7 +160,7 @@ function context() {
 function toast(message, kind = 'info') {
     try {
         const fn = globalThis.toastr?.[kind] || globalThis.toastr?.info;
-        if (fn) fn(message, '全局查找');
+        if (fn) fn(message, t('globalChatSearch.title'));
     } catch { /* ignore */ }
 }
 
@@ -201,7 +202,7 @@ function formatDate(value) {
     if (!value) return '';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
-    return date.toLocaleString('zh-CN', { hour12: false });
+    return date.toLocaleString(currentLocale() || 'zh-CN', { hour12: false });
 }
 
 export const GlobalChatSearch = {
@@ -251,23 +252,23 @@ export const GlobalChatSearch = {
         overlay.id = OVERLAY_ID;
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-modal', 'true');
-        overlay.setAttribute('aria-label', '全局查找聊天记录');
+        overlay.setAttribute('aria-label', t('globalChatSearch.ariaLabel'));
         overlay.innerHTML = `
             <div class="stmd-gs-dialog">
                 <div class="stmd-gs-head">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <b>全局查找</b>
-                    <small>搜索所有聊天记录（角色聊天 / 群聊）</small>
-                    <button type="button" class="stmd-gs-close" title="关闭 (Esc)" aria-label="关闭">×</button>
+                    <b>${t('globalChatSearch.title')}</b>
+                    <small>${t('globalChatSearch.subtitle')}</small>
+                    <button type="button" class="stmd-gs-close" title="${t('globalChatSearch.closeTitle')}" aria-label="${t('common.close')}">×</button>
                 </div>
                 <div class="stmd-gs-searchrow">
                     <input id="stmd-global-search-input" class="text_pole" type="search" autocomplete="off"
-                        placeholder="输入关键词，多个词用空格分开；回车搜索">
-                    <button type="button" class="menu_button" id="stmd-global-search-go">搜索</button>
+                        placeholder="${t('globalChatSearch.placeholder')}">
+                    <button type="button" class="menu_button" id="stmd-global-search-go">${t('globalChatSearch.search')}</button>
                 </div>
-                <div class="stmd-gs-status" id="stmd-global-search-status">输入关键词后自动搜索（最多显示 ${SEARCH_LIMIT} 条）。</div>
+                <div class="stmd-gs-status" id="stmd-global-search-status">${t('globalChatSearch.initialHint', { limit: SEARCH_LIMIT })}</div>
                 <div class="stmd-gs-results" id="stmd-global-search-results"></div>
-                <div class="stmd-gs-foot">Ctrl+Shift+F 打开 / 关闭 · 只读搜索，不改聊天内容 · 定位楼层需要打开对应聊天</div>
+                <div class="stmd-gs-foot">${t('globalChatSearch.footer')}</div>
             </div>`;
         document.body.appendChild(overlay);
         this._overlay = overlay;
@@ -360,7 +361,7 @@ export const GlobalChatSearch = {
             this._searching = false;
             this._query = '';
             this._results = [];
-            if (this._status) this._status.textContent = `输入关键词后自动搜索（最多显示 ${SEARCH_LIMIT} 条）。`;
+            if (this._status) this._status.textContent = t('globalChatSearch.initialHint', { limit: SEARCH_LIMIT });
             if (this._resultsEl) this._resultsEl.replaceChildren();
             return;
         }
@@ -370,11 +371,11 @@ export const GlobalChatSearch = {
         try { this._controller?.abort(); } catch { /* ignore */ }
         this._controller = new AbortController();
         this._searching = true;
-        if (this._status) this._status.textContent = '正在搜索所有聊天…';
+        if (this._status) this._status.textContent = t('globalChatSearch.searching');
         if (this._resultsEl) this._resultsEl.replaceChildren();
         try {
             const ctx = context();
-            if (!ctx?.getRequestHeaders) throw new Error('拿不到 SillyTavern 上下文');
+            if (!ctx?.getRequestHeaders) throw new Error(t('globalChatSearch.noContext'));
             const response = await fetch('/api/chats/search', {
                 method: 'POST',
                 headers: ctx.getRequestHeaders(),
@@ -388,7 +389,7 @@ export const GlobalChatSearch = {
             this._renderResults(this._results, normalized);
         } catch (error) {
             if (error?.name === 'AbortError') return;
-            if (this._status && this._overlay) this._status.textContent = `搜索失败：${error?.message || error}`;
+            if (this._status && this._overlay) this._status.textContent = t('globalChatSearch.searchFailed', { message: error?.message || error });
         } finally {
             this._searching = false;
         }
@@ -398,17 +399,17 @@ export const GlobalChatSearch = {
         if (!this._overlay) return;
         if (this._resultsEl) this._resultsEl.replaceChildren();
         if (!results.length) {
-            if (this._status) this._status.textContent = '没有找到匹配的聊天记录。';
+            if (this._status) this._status.textContent = t('globalChatSearch.noResults');
             const empty = document.createElement('div');
             empty.className = 'stmd-gs-empty';
-            empty.textContent = '换个关键词试试（接口会匹配聊天正文和聊天文件名）。';
+            empty.textContent = t('globalChatSearch.retryHint');
             this._resultsEl?.appendChild(empty);
             return;
         }
         if (this._status) {
             this._status.textContent = results.length >= SEARCH_LIMIT
-                ? `找到至少 ${SEARCH_LIMIT} 条，仅显示前 ${SEARCH_LIMIT} 条；继续缩小关键词能更精确。`
-                : `找到 ${results.length} 条结果，点一条打开聊天并定位。`;
+                ? t('globalChatSearch.limitedResults', { limit: SEARCH_LIMIT })
+                : t('globalChatSearch.foundResults', { count: results.length });
         }
         const ctx = context();
         const chars = ctx?.characters || [];
@@ -422,9 +423,9 @@ export const GlobalChatSearch = {
 
             const title = document.createElement('div');
             title.className = 'stmd-gs-title';
-            let owner = '未归属聊天';
+            let owner = t('globalChatSearch.unassigned');
             if (r.group) {
-                owner = groups.find((g) => g.id === r.group)?.name || '群聊';
+                owner = groups.find((g) => g.id === r.group)?.name || t('globalChatSearch.groupChat');
             } else if (r.avatar) {
                 owner = chars.find((c) => c.avatar === r.avatar)?.name || String(r.avatar).replace(/\.[^.]+$/, '');
             }
@@ -441,7 +442,7 @@ export const GlobalChatSearch = {
             const meta = document.createElement('small');
             meta.style.opacity = '.6';
             const bits = [];
-            if (r.message_count != null) bits.push(`${r.message_count} 条消息`);
+            if (r.message_count != null) bits.push(t('globalChatSearch.messageCount', { count: r.message_count }));
             if (r.last_mes) bits.push(formatDate(r.last_mes));
             meta.textContent = bits.join(' · ');
 
@@ -455,10 +456,10 @@ export const GlobalChatSearch = {
         this.close();
         const ctx = context();
         if (!ctx) {
-            toast('打不开：拿不到 SillyTavern 上下文', 'error');
+            toast(t('globalChatSearch.cannotOpenNoContext'), 'error');
             return;
         }
-        toast('正在打开聊天并定位命中楼层…', 'info');
+        toast(t('globalChatSearch.opening'), 'info');
         try {
             if (result.group) {
                 const groupChats = await import(GROUP_CHATS_MODULE_URL);
@@ -466,16 +467,16 @@ export const GlobalChatSearch = {
                 await groupChats.openGroupChat(result.group, result.file_name);
             } else if (result.avatar) {
                 const characterId = ctx.characters.findIndex((character) => character.avatar === result.avatar);
-                if (characterId < 0) throw new Error(`找不到角色头像：${result.avatar}`);
+                if (characterId < 0) throw new Error(t('globalChatSearch.avatarNotFound', { avatar: result.avatar }));
                 await ctx.selectCharacterById(characterId);
                 await ctx.openCharacterChat(result.file_name);
             } else {
-                throw new Error('这条搜索结果没有归属角色或群组，无法自动打开');
+                throw new Error(t('globalChatSearch.resultNoOwner'));
             }
             await new Promise((resolve) => setTimeout(resolve, 80));
             await this.revealMatch(query);
         } catch (error) {
-            toast(`打开聊天失败：${error?.message || error}`, 'error');
+            toast(t('globalChatSearch.openFailed', { message: error?.message || error }), 'error');
         }
     },
 
@@ -484,13 +485,13 @@ export const GlobalChatSearch = {
         const chat = ctx?.chat;
         let index = findMatchingMessageIndex(chat, query);
         if (index < 0) {
-            toast('已打开聊天；这次可能只命中了文件名，没有具体楼层可定位', 'info');
+            toast(t('globalChatSearch.openedNoFloor'), 'info');
             return;
         }
         await this.ensureMessageRendered(index);
         const el = document.querySelector(`#chat > .mes[mesid="${index}"]`);
         if (!el) {
-            toast('已打开聊天，但命中楼层没能加载出来（可能被其他设置隐藏）', 'warning');
+            toast(t('globalChatSearch.openedButHidden'), 'warning');
             return;
         }
         el.scrollIntoView({ block: 'center', behavior: 'smooth' });

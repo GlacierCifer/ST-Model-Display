@@ -11,6 +11,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const SETTINGS_KEY = 'display';
 const DEFAULTS = {
@@ -162,12 +163,12 @@ export const WorldInfoUI = {
             <div class="stmd-wi-dropdown" data-role="dropdown" hidden>
                 <div class="stmd-wi-search">
                     <span class="stmd-wi-search-ico">⌕</span>
-                    <input type="search" data-role="search" placeholder="搜索世界书…" autocomplete="off">
+                    <input type="search" data-role="search" placeholder="${t('worldInfoUi.searchPlaceholder')}" autocomplete="off">
                 </div>
                 <div class="stmd-wi-list" data-role="list"></div>
                 <div class="stmd-wi-foot">
                     <span data-role="count"></span>
-                    <button type="button" data-role="done">完成</button>
+                    <button type="button" data-role="done">${t('worldInfoUi.done')}</button>
                 </div>
             </div>`;
 
@@ -279,12 +280,12 @@ export const WorldInfoUI = {
         const selected = selectedOptions(state.select);
         const chips = selected.map((option) => `
             <span class="stmd-wi-chip" title="${escapeHtml(option.textContent)}">
-                <button type="button" class="stmd-wi-chip-open" data-open="${escapeHtml(option.value)}" title="编辑这本书">${escapeHtml(option.textContent)}</button>
-                <button type="button" class="stmd-wi-chip-x" data-remove="${escapeHtml(option.value)}" title="取消激活">×</button>
+                <button type="button" class="stmd-wi-chip-open" data-open="${escapeHtml(option.value)}" title="${t('worldInfoUi.editBook')}">${escapeHtml(option.textContent)}</button>
+                <button type="button" class="stmd-wi-chip-x" data-remove="${escapeHtml(option.value)}" title="${t('worldInfoUi.deactivate')}">×</button>
             </span>`).join('');
 
-        state.chips.innerHTML = `${selected.length ? chips : '<span class="stmd-wi-empty">未激活世界书</span>'}
-            <button type="button" class="stmd-wi-add" data-role="add" title="激活更多世界书">＋</button>`;
+        state.chips.innerHTML = `${selected.length ? chips : `<span class="stmd-wi-empty">${t('worldInfoUi.noneActive')}</span>`}
+            <button type="button" class="stmd-wi-add" data-role="add" title="${t('worldInfoUi.activateMore')}">＋</button>`;
     },
 
     renderPickerList() {
@@ -301,10 +302,10 @@ export const WorldInfoUI = {
                     <span class="stmd-wi-check">${option.selected ? '✓' : ''}</span>
                     <span class="stmd-wi-name">${escapeHtml(option.textContent)}</span>
                 </button>`).join('')
-            : '<div class="stmd-wi-noresult">没有匹配的世界书</div>';
+            : `<div class="stmd-wi-noresult">${t('worldInfoUi.noMatch')}</div>`;
 
         const total = selectedOptions(state.select).length;
-        state.count.textContent = `已激活 ${total} 本 · 生成时全部参与`;
+        state.count.textContent = t('worldInfoUi.activeCount', { count: total });
     },
 
     handlePickerClick(event) {
@@ -592,6 +593,4 @@ export const WorldInfoUI = {
         content.querySelectorAll('.WIEnteryHeaderControls.stmd-wi-header-controls-body').forEach((node) => this.restoreNode(node, header));
     },
 };
-
-
 

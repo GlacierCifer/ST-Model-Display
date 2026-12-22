@@ -1,4 +1,15 @@
 import { showToast, escapeHtml } from './deps.js';
+import { t } from '../shared/messages.js';
+
+const SHAPE_LABEL_KEYS = {
+    bar: 'scrollbarSettings.shape.bar',
+    text: 'scrollbarSettings.shape.textShort',
+    image: 'scrollbarSettings.shape.image',
+    svg: 'scrollbarSettings.shape.svg',
+};
+function shapeLabel(shape) {
+    return t(SHAPE_LABEL_KEYS[shape] || SHAPE_LABEL_KEYS.bar);
+}
 
 /** 从 Scrollbar.js 拆出：settings。成员在门面里合并成同一个对象，this 指向不变。 */
 export const settingsMethods = {
@@ -230,17 +241,17 @@ export const settingsMethods = {
             const el = document.getElementById(id);
             if (el && el.textContent !== text) el.textContent = text;
         };
-        const shapeName = { bar: '色条', text: '文字', image: '图片', svg: 'SVG' }[s.shape] || '色条';
+        const shapeName = shapeLabel(s.shape);
         sum('stmd_sect_look_sum', s.shape === 'bar'
-            ? `${shapeName} · 宽 ${s.width}`
+            ? t('scrollbarSettings.summaryBar', { shape: shapeName, width: s.width })
             : `${shapeName} · ${s.sizeUnit === 'px' ? `${s.size}px` : `${s.size}×`}`);
-        sum('stmd_sect_place_sum', `${s.side === 'left' ? '贴左' : '贴右'} · 偏移 ${s.thumbOffset}`);
+        sum('stmd_sect_place_sum', t('scrollbarSettings.summaryPlace', { side: t(s.side === 'left' ? 'scrollbarSettings.side.left' : 'scrollbarSettings.side.right'), offset: s.thumbOffset }));
         const wlLabel = (sel) => (this.WHITELIST_OPTIONS.find((o) => o.sel === sel)?.label || sel);
         const wlPick = Array.isArray(s.whitelistSel) && s.whitelistSel.length ? s.whitelistSel : ['#chat'];
         sum('stmd_sect_scope_sum', s.onlyChat === false
-            ? '全部界面'
-            : (wlPick.length === 1 ? wlLabel(wlPick[0]) : `${wlLabel(wlPick[0])} 等 ${wlPick.length} 处`));
-        sum('stmd_sect_perf_sum', s.useTimeline !== false ? '时间轴' : '事件驱动');
+            ? t('scrollbarSettings.scopeAll')
+            : (wlPick.length === 1 ? wlLabel(wlPick[0]) : t('scrollbarSettings.summaryScopeMore', { label: wlLabel(wlPick[0]), count: wlPick.length })));
+        sum('stmd_sect_perf_sum', s.useTimeline !== false ? t('scrollbarSettings.perf.timeline') : t('scrollbarSettings.perf.eventDriven'));
 
         this.renderPreview();
 
@@ -293,19 +304,19 @@ export const settingsMethods = {
 
         const colorRow = `
             <div class="stmd-row">
-                <label class="checkbox_label"><input type="radio" name="stmd_sb_color_source" value="theme" ${s.colorSource === 'theme' ? 'checked' : ''}> <span>用壁纸重点色</span></label>
-                <label class="checkbox_label"><input type="radio" name="stmd_sb_color_source" value="custom" ${s.colorSource === 'custom' ? 'checked' : ''}> <span>自定义</span></label>
+                <label class="checkbox_label"><input type="radio" name="stmd_sb_color_source" value="theme" ${s.colorSource === 'theme' ? 'checked' : ''}> <span>${t('scrollbarSettings.colorSource.theme')}</span></label>
+                <label class="checkbox_label"><input type="radio" name="stmd_sb_color_source" value="custom" ${s.colorSource === 'custom' ? 'checked' : ''}> <span>${t('scrollbarSettings.colorSource.custom')}</span></label>
                 <input type="color" id="stmd_sb_color" value="${s.color}">
             </div>
             <div class="stmd-row stmd-alpha">
-                <span class="stmd-hint">透明度</span>
+                <span class="stmd-hint">${t('scrollbarSettings.alpha')}</span>
                 <input type="range" id="stmd_sb_alpha" min="0.02" max="1" step="0.01" value="${s.alpha}">
                 <code id="stmd_sb_alpha_val">${Number(s.alpha).toFixed(2)}</code>
-                <i id="stmd_sb_swatch" class="stmd-swatch-dot" title="当前颜色预览"></i>
+                <i id="stmd_sb_swatch" class="stmd-swatch-dot" title="${t('scrollbarSettings.currentColorPreview')}"></i>
             </div>
             <div class="stmd-row" id="stmd_sb_alpha_warn" style="display:none">
                 <span class="stmd-hint" style="color:#e0b060">
-                    透明度太低，滚动条会看不见（淡出模式尤其明显，建议 ≥ 0.25）
+                    ${t('scrollbarSettings.alphaWarning')}
                 </span>
             </div>`;
 
@@ -313,42 +324,42 @@ export const settingsMethods = {
         const shapeRow = `
             <div class="stmd-row stmd-three-up" data-bar-row="1">
                 <label class="stmd-cell">
-                    <span class="stmd-hint">宽度</span>
+                    <span class="stmd-hint">${t('scrollbarSettings.width')}</span>
                     <input type="number" id="stmd_sb_width" min="2" max="20" step="1" value="${s.width}" class="text_pole stmd-num">
                 </label>
                 <label class="stmd-cell">
-                    <span class="stmd-hint">圆角</span>
+                    <span class="stmd-hint">${t('scrollbarSettings.radius')}</span>
                     <input type="number" id="stmd_sb_radius" min="0" max="999" step="1" value="${s.radius}" class="text_pole stmd-num">
                 </label>
                 <label class="stmd-cell">
-                    <span class="stmd-hint">最短</span>
+                    <span class="stmd-hint">${t('scrollbarSettings.minLen')}</span>
                     <input type="number" id="stmd_sb_minlen" min="4" max="200" step="1" value="${s.minLen}" class="text_pole stmd-num">
                 </label>
             </div>
             <div class="stmd-row" data-bar-row="1">
-                <label class="checkbox_label"><input type="checkbox" id="stmd_sb_hollow" ${s.hollow ? 'checked' : ''}> <span>空心描边</span></label>
+                <label class="checkbox_label"><input type="checkbox" id="stmd_sb_hollow" ${s.hollow ? 'checked' : ''}> <span>${t('scrollbarSettings.hollow')}</span></label>
             </div>`;
 
         // 文字/图片/SVG 共用「大小」：倍率或像素，始终等比
         const sizeRow = `
             <div class="stmd-row" id="stmd_sb_material_size">
-                <span class="stmd-hint">大小</span>
+                <span class="stmd-hint">${t('scrollbarSettings.size')}</span>
                 <input type="number" id="stmd_sb_size" min="0.1" max="400" step="0.1" value="${s.size}" class="text_pole stmd-num">
                 <select id="stmd_sb_size_unit" class="text_pole">
-                    <option value="x" ${s.sizeUnit !== 'px' ? 'selected' : ''}>倍率</option>
+                    <option value="x" ${s.sizeUnit !== 'px' ? 'selected' : ''}>${t('scrollbarSettings.unitScale')}</option>
                     <option value="px" ${s.sizeUnit === 'px' ? 'selected' : ''}>px</option>
                 </select>
-                <span class="stmd-hint">等比缩放；倍率 1 = 现在的大小</span>
+                <span class="stmd-hint">${t('scrollbarSettings.sizeHint')}</span>
             </div>`;
 
         const wlLabel = (sel) => (this.WHITELIST_OPTIONS.find((o) => o.sel === sel)?.label || sel);
         const wlPick = Array.isArray(s.whitelistSel) && s.whitelistSel.length ? s.whitelistSel : ['#chat'];
         const wlSum = s.onlyChat === false
-            ? '全部界面'
-            : (wlPick.length === 1 ? wlLabel(wlPick[0]) : `${wlLabel(wlPick[0])} 等 ${wlPick.length} 处`);
-        const shapeName = { bar: '色条', text: '文字', image: '图片', svg: 'SVG' }[s.shape] || '色条';
+            ? t('scrollbarSettings.scopeAll')
+            : (wlPick.length === 1 ? wlLabel(wlPick[0]) : t('scrollbarSettings.summaryScopeMore', { label: wlLabel(wlPick[0]), count: wlPick.length }));
+        const shapeName = shapeLabel(s.shape);
         const lookSum = s.shape === 'bar'
-            ? `${shapeName} · 宽 ${s.width}`
+            ? t('scrollbarSettings.summaryBar', { shape: shapeName, width: s.width })
             : `${shapeName} · ${s.sizeUnit === 'px' ? `${s.size}px` : `${s.size}×`}`;
 
         const sect = (key, title, sumId, sumText, body) => `
@@ -363,11 +374,11 @@ export const settingsMethods = {
 
         const lookBody = `
             <div class="stmd-field stmd-field-stack">
-                <span class="stmd-field-label">材质</span>
+                <span class="stmd-field-label">${t('scrollbarSettings.material')}</span>
                 <div class="stmd-opts stmd-opts-2x2">
-                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="bar" ${s.shape === 'bar' ? 'checked' : ''}> <span>色条</span></label>
-                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="text" ${s.shape === 'text' ? 'checked' : ''}> <span>文字/符号</span></label>
-                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="image" ${s.shape === 'image' ? 'checked' : ''}> <span>图片</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="bar" ${s.shape === 'bar' ? 'checked' : ''}> <span>${t('scrollbarSettings.shape.bar')}</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="text" ${s.shape === 'text' ? 'checked' : ''}> <span>${t('scrollbarSettings.shape.text')}</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="image" ${s.shape === 'image' ? 'checked' : ''}> <span>${t('scrollbarSettings.shape.image')}</span></label>
                     <label class="checkbox_label"><input type="radio" name="stmd_sb_shape" value="svg" ${s.shape === 'svg' ? 'checked' : ''}> <span>SVG</span></label>
                 </div>
             </div>
@@ -375,28 +386,28 @@ export const settingsMethods = {
             ${sizeRow}
             <div class="stmd-shape-panel" data-shape-panel="text">
                 <div class="stmd-row">
-                    <span class="stmd-hint">内容</span>
-                    <textarea id="stmd_sb_thumb_text" class="text_pole stmd-grow" rows="2" placeholder="符号或任意文字（回车换行）">${this.escapeHtml(s.thumbText)}</textarea>
+                    <span class="stmd-hint">${t('scrollbarSettings.content')}</span>
+                    <textarea id="stmd_sb_thumb_text" class="text_pole stmd-grow" rows="2" placeholder="${t('scrollbarSettings.contentPlaceholder')}">${this.escapeHtml(s.thumbText)}</textarea>
                 </div>
                 <div class="stmd-row">
-                    <span class="stmd-hint">方向</span>
+                    <span class="stmd-hint">${t('scrollbarSettings.direction')}</span>
                     <select id="stmd_sb_text_dir" class="text_pole">
-                        <option value="down" ${s.textDir === 'down' ? 'selected' : ''}>字底朝下</option>
-                        <option value="up" ${s.textDir === 'up' ? 'selected' : ''}>字底朝上</option>
-                        <option value="left" ${s.textDir === 'left' ? 'selected' : ''}>字底朝左</option>
-                        <option value="right" ${s.textDir === 'right' ? 'selected' : ''}>字底朝右</option>
+                        <option value="down" ${s.textDir === 'down' ? 'selected' : ''}>${t('scrollbarSettings.directionDown')}</option>
+                        <option value="up" ${s.textDir === 'up' ? 'selected' : ''}>${t('scrollbarSettings.directionUp')}</option>
+                        <option value="left" ${s.textDir === 'left' ? 'selected' : ''}>${t('scrollbarSettings.directionLeft')}</option>
+                        <option value="right" ${s.textDir === 'right' ? 'selected' : ''}>${t('scrollbarSettings.directionRight')}</option>
                     </select>
                 </div>
             </div>
             <div class="stmd-shape-panel" data-shape-panel="image">
                 <div class="stmd-row">
-                    <span class="stmd-hint">图片地址</span>
-                    <input type="text" id="stmd_sb_image_url" class="text_pole stmd-grow" value="${this.escapeHtml(s.imageUrl)}" placeholder="https://… 或 backgrounds/xx.png">
+                    <span class="stmd-hint">${t('scrollbarSettings.imageUrl')}</span>
+                    <input type="text" id="stmd_sb_image_url" class="text_pole stmd-grow" value="${this.escapeHtml(s.imageUrl)}" placeholder="${t('scrollbarSettings.imageUrlPlaceholder')}">
                 </div>
                 <div class="stmd-row">
-                    <button id="stmd_sb_image_pick" class="menu_button menu_button_icon"><i class="fa-solid fa-upload"></i><span>从本机选择图片</span></button>
+                    <button id="stmd_sb_image_pick" class="menu_button menu_button_icon"><i class="fa-solid fa-upload"></i><span>${t('scrollbarSettings.pickImage')}</span></button>
                     <input type="file" id="stmd_sb_image_file" accept="image/*" style="display:none">
-                    <span id="stmd_sb_image_info" class="stmd-hint">上传的图会压缩后存进设置，不需要图床</span>
+                    <span id="stmd_sb_image_info" class="stmd-hint">${t('scrollbarSettings.imageHint')}</span>
                 </div>
             </div>
             <div class="stmd-shape-panel" data-shape-panel="svg">
@@ -405,94 +416,94 @@ export const settingsMethods = {
 
         const placeBody = `
             <div class="stmd-field">
-                <span class="stmd-field-label">位置</span>
+                <span class="stmd-field-label">${t('scrollbarSettings.position')}</span>
                 <div class="stmd-opts">
-                    <label class="checkbox_label"><input type="radio" name="stmd_sb_side" value="right" ${s.side !== 'left' ? 'checked' : ''}> <span>贴右</span></label>
-                    <label class="checkbox_label"><input type="radio" name="stmd_sb_side" value="left" ${s.side === 'left' ? 'checked' : ''}> <span>贴左</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_side" value="right" ${s.side !== 'left' ? 'checked' : ''}> <span>${t('scrollbarSettings.side.right')}</span></label>
+                    <label class="checkbox_label"><input type="radio" name="stmd_sb_side" value="left" ${s.side === 'left' ? 'checked' : ''}> <span>${t('scrollbarSettings.side.left')}</span></label>
                 </div>
             </div>
             <div class="stmd-field">
-                <span class="stmd-field-label">位置偏移</span>
+                <span class="stmd-field-label">${t('scrollbarSettings.offset')}</span>
                 <span class="stmd-field-ctl">
                     <input type="number" id="stmd_sb_offset" min="-200" max="200" step="1" value="${s.thumbOffset}" class="text_pole stmd-num">
                     <span class="stmd-unit">px</span>
                 </span>
             </div>
             <div class="stmd-field">
-                <span class="stmd-field-label">命中区</span>
+                <span class="stmd-field-label">${t('scrollbarSettings.hitArea')}</span>
                 <span class="stmd-field-ctl">
                     <input type="number" id="stmd_sb_hitpad" min="0" max="24" step="1" value="${s.hitPad}" class="text_pole stmd-num">
                     <span class="stmd-unit">px</span>
                 </span>
             </div>
-            <div class="stmd-hint">偏移：负数左移、正数右移；命中区：0 = 只按视觉范围，细条调大更好抓。</div>`;
+            <div class="stmd-hint">${t('scrollbarSettings.offsetHint')}</div>`;
 
         const scopeBody = `
-            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_onlychat" ${s.onlyChat !== false ? 'checked' : ''}> <span>只在勾选的界面显示</span></label>
-            <div class="stmd-hint" id="stmd_sb_wl_hint" style="${s.onlyChat === false ? 'display:none' : ''}">其他面板不响应，更稳也更省。</div>
+            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_onlychat" ${s.onlyChat !== false ? 'checked' : ''}> <span>${t('scrollbarSettings.onlyInChecked')}</span></label>
+            <div class="stmd-hint" id="stmd_sb_wl_hint" style="${s.onlyChat === false ? 'display:none' : ''}">${t('scrollbarSettings.otherPanelsHint')}</div>
             <div class="stmd-wl-grid" id="stmd_sb_wl_row" style="${s.onlyChat === false ? 'display:none' : ''}">
                 ${this.WHITELIST_OPTIONS.map((opt, i) => `<label class="checkbox_label"><input type="checkbox" class="stmd-wl-opt" id="stmd_wl_${i}" data-sel="${opt.sel}" ${Array.isArray(s.whitelistSel) && s.whitelistSel.includes(opt.sel) ? 'checked' : ''}> <span>${opt.label}</span></label>`).join('')}
             </div>`;
 
         const perfBody = `
-            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_usetimeline" ${s.useTimeline !== false ? 'checked' : ''}> <span>使用滚动时间轴（更跟手）</span></label>
-            <div class="stmd-hint">关掉退回事件驱动，滑块可能抖，但一定能用。</div>
+            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_usetimeline" ${s.useTimeline !== false ? 'checked' : ''}> <span>${t('scrollbarSettings.useTimeline')}</span></label>
+            <div class="stmd-hint">${t('scrollbarSettings.eventDrivenHint')}</div>
             <div id="stmd_sb_autosmooth_row">
-                <label class="checkbox_label"><input type="checkbox" id="stmd_sb_autosmooth" ${s.autoSmooth !== false ? 'checked' : ''}> <span>自动补间（旧内核回退用）</span></label>
-                <div class="stmd-hint">这台机器可能不支持滚动时间轴；补间会按机型产生轻微抖动，慎用。</div>
+                <label class="checkbox_label"><input type="checkbox" id="stmd_sb_autosmooth" ${s.autoSmooth !== false ? 'checked' : ''}> <span>${t('scrollbarSettings.autoSmooth')}</span></label>
+                <div class="stmd-hint">${t('scrollbarSettings.autoSmoothHint')}</div>
             </div>
             <div class="stmd-warn">
                 <i class="fa-solid fa-triangle-exclamation"></i>
-                <span>自绘会多画一个浮层，低端机可能轻微掉帧；不占布局宽度，松手会淡出。</span>
+                <span>${t('scrollbarSettings.customLoadHint')}</span>
             </div>`;
 
         return `
             <div class="stmd-sb">
                 <div class="stmd-sb-core">
                     <div class="stmd-modes">
-                        ${modeItem('fade', '系统', '只换颜色；宽度不可调')}
-                        ${modeItem('overlay', '自绘', '尺寸/材质都能调')}
+                        ${modeItem('fade', t('scrollbarSettings.mode.system'), t('scrollbarSettings.mode.systemDesc'))}
+                        ${modeItem('overlay', t('scrollbarSettings.mode.custom'), t('scrollbarSettings.mode.customDesc'))}
                     </div>
 
                     <div class="stmd-shared">${colorRow}</div>
 
                     <div class="stmd-preview">
                         <div class="stmd-preview-box stmd-preview-compact">
-                            <textarea id="stmd_sb_preview_text" class="stmd-preview-text" spellcheck="false">${this.escapeHtml(this.previewText || '灯影落在旧木桌上，茶凉了也没人续。\n滚动这个框，就能看到滚动条的样子：宽度、圆角、颜色、透明度、材质、位置都按上面的设置来。\n\n窗外的雨把街灯揉成一团暖黄，\n远处的钟声敲了七下。\n她说等这场雨停了就走，\n可雨一直没停，\n她也没再提。\n\n—— 剩下的空白，留给你自己填。')}</textarea>
+                            <textarea id="stmd_sb_preview_text" class="stmd-preview-text" spellcheck="false">${this.escapeHtml(this.previewText || t('scrollbarSettings.previewText'))}</textarea>
                             <div class="stmd-preview-bar" id="stmd_sb_preview_bar"><i id="stmd_sb_preview_thumb"></i></div>
                         </div>
-                        <div class="stmd-hint">可直接改字、滚动看效果；不点「应用」不会生效。</div>
+                        <div class="stmd-hint">${t('scrollbarSettings.previewHint')}</div>
                     </div>
                 </div>
 
-                ${sect('look', '外观', 'stmd_sect_look_sum', lookSum, lookBody)}
-                ${sect('place', '位置', 'stmd_sect_place_sum', `${s.side === 'left' ? '贴左' : '贴右'} · 偏移 ${s.thumbOffset}`, placeBody)}
-                ${sect('scope', '显示范围', 'stmd_sect_scope_sum', wlSum, scopeBody)}
-                ${sect('perf', '性能', 'stmd_sect_perf_sum', s.useTimeline !== false ? '时间轴' : '事件驱动', perfBody)}
+                ${sect('look', t('scrollbarSettings.section.look'), 'stmd_sect_look_sum', lookSum, lookBody)}
+                ${sect('place', t('scrollbarSettings.position'), 'stmd_sect_place_sum', t('scrollbarSettings.summaryPlace', { side: t(s.side === 'left' ? 'scrollbarSettings.side.left' : 'scrollbarSettings.side.right'), offset: s.thumbOffset }), placeBody)}
+                ${sect('scope', t('scrollbarSettings.section.scope'), 'stmd_sect_scope_sum', wlSum, scopeBody)}
+                ${sect('perf', t('scrollbarSettings.section.perf'), 'stmd_sect_perf_sum', s.useTimeline !== false ? t('scrollbarSettings.perf.timeline') : t('scrollbarSettings.perf.eventDriven'), perfBody)}
 
                 <div class="stmd-adv" id="stmd_sb_adv">
                     <button type="button" class="stmd-adv-toggle" id="stmd_sb_adv_toggle">
-                        <i class="fa-solid fa-bug"></i><span>调试与自检</span>
+                        <i class="fa-solid fa-bug"></i><span>${t('scrollbarSettings.debugTitle')}</span>
                         <i class="fa-solid fa-chevron-down stmd-adv-arrow"></i>
                     </button>
                     <div class="stmd-adv-body" id="stmd_sb_adv_body" style="display: none;">
                         <div class="stmd-row">
-                            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_debug" ${s.debugHud ? 'checked' : ''}> <span>显示调试 HUD</span></label>
-                            <span class="stmd-hint">屏幕上显示帧率/时间线状态，排查卡顿用</span>
+                            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_debug" ${s.debugHud ? 'checked' : ''}> <span>${t('scrollbarSettings.debugHud')}</span></label>
+                            <span class="stmd-hint">${t('scrollbarSettings.debugHudHint')}</span>
                         </div>
                         <div class="stmd-row">
-                            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_selftest" ${s.selfTest ? 'checked' : ''}> <span>设备自检（显示断言结果）</span></label>
-                            <span class="stmd-hint">屏幕上显示 ✓/✗ 断言清单，真机排查用</span>
+                            <label class="checkbox_label"><input type="checkbox" id="stmd_sb_selftest" ${s.selfTest ? 'checked' : ''}> <span>${t('scrollbarSettings.selfTest')}</span></label>
+                            <span class="stmd-hint">${t('scrollbarSettings.selfTestHint')}</span>
                         </div>
-                        <div class="stmd-hint">报错时把这块截图发我：自检会直接写出是哪一项、偏了多少。</div>
+                        <div class="stmd-hint">${t('scrollbarSettings.selfTestReportHint')}</div>
                     </div>
                 </div>
 
                 <div class="stmd-sb-actions">
-                    <span class="stmd-dirty" id="stmd_sb_dirty" style="display:none"><i class="fa-solid fa-circle-exclamation"></i> 有未应用的改动</span>
+                    <span class="stmd-dirty" id="stmd_sb_dirty" style="display:none"><i class="fa-solid fa-circle-exclamation"></i> ${t('scrollbarSettings.unapplied')}</span>
                     <div class="stmd-sb-actions-btns">
-                        <button id="stmd_sb_apply" class="stmd-sb-btn"><i class="fa-solid fa-paintbrush"></i><span>应用</span></button>
-                        <button id="stmd_sb_clear" class="stmd-sb-btn"><i class="fa-solid fa-eraser"></i><span>清除样式</span></button>
+                        <button id="stmd_sb_apply" class="stmd-sb-btn"><i class="fa-solid fa-paintbrush"></i><span>${t('scrollbarSettings.apply')}</span></button>
+                        <button id="stmd_sb_clear" class="stmd-sb-btn"><i class="fa-solid fa-eraser"></i><span>${t('scrollbarSettings.clear')}</span></button>
                     </div>
                 </div>
             </div>
@@ -667,7 +678,7 @@ export const settingsMethods = {
             const valid = raw !== '' && Number.isFinite(num) && num >= rule.min && num <= rule.max;
             if (!valid) {
                 el.value = el.dataset.prevValue ?? String(this.getSettings()[rule.key] ?? rule.min);
-                showToast('数值不合法，已还原', 'error');
+                showToast(t('scrollbarSettings.invalidNumber'), 'error');
                 return;
             }
             el.value = String(num);
@@ -714,12 +725,12 @@ export const settingsMethods = {
                 this.saveSettings();
                 const urlEl = document.getElementById('stmd_sb_image_url');
                 if (urlEl) urlEl.value = dataUrl;
-                if (info) info.textContent = `已嵌入 ${Math.round(dataUrl.length / 1024)} KB（${w}×${h}），点「应用」生效`;
+                if (info) info.textContent = t('scrollbarSettings.embedded', { size: Math.round(dataUrl.length / 1024), width: w, height: h });
                 this.refreshUi();
-                showToast('图片已读入，点「应用」生效');
+                showToast(t('scrollbarSettings.imageLoaded'));
             } catch (e) {
-                if (info) info.textContent = '读取失败：' + (e?.message || e);
-                showToast('图片读取失败', 'error');
+                if (info) info.textContent = t('scrollbarSettings.imageReadFailed', { message: e?.message || e });
+                showToast(t('scrollbarSettings.imageReadError'), 'error');
             }
         });
 
@@ -737,12 +748,12 @@ export const settingsMethods = {
             try {
                 this.apply();
                 if (label) {
-                    label.textContent = '已应用';
-                    setTimeout(() => { label.textContent = '应用'; }, 1200);
+                    label.textContent = t('scrollbarSettings.applied');
+                    setTimeout(() => { label.textContent = t('scrollbarSettings.apply'); }, 1200);
                 }
             } catch (e) {
                 console.error('[模块-滚动条] 应用失败', e);
-                showToast('应用失败：' + (e?.message || e), 'error');
+                showToast(t('scrollbarSettings.applyFailed', { message: e?.message || e }), 'error');
             }
         };
         $(document).on('pointerdown.miscBeautify', '#stmd_sb_apply', () => fireApply(true));

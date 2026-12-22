@@ -18,6 +18,7 @@
 import { extension_settings } from '../../../../extensions.js';
 import { callGenericPopup, POPUP_TYPE, POPUP_RESULT } from '../../../../popup.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 import {
     BRANCH_TITLE,
     rootOf,
@@ -203,7 +204,7 @@ export const PersonaBranchModule = {
         const ctx = this.ctx();
         const headers = ctx?.getRequestHeaders?.() ?? {};
         const res = await fetch(`/User Avatars/${encodeURIComponent(avatar)}`, { headers });
-        if (!res.ok) throw new Error(`读取原头像失败（HTTP ${res.status}）`);
+        if (!res.ok) throw new Error(t('personaBranch.readAvatarFailed', { status: res.status }));
         const blob = await res.blob();
         const ext = (String(avatar).match(/\.([a-z0-9]+)$/i) || [, 'png'])[1].toLowerCase();
         const name = `${Date.now()}.${ext}`;
@@ -212,7 +213,7 @@ export const PersonaBranchModule = {
         form.append('overwrite_name', name);
         // 注意：不能带 application/json，multipart 的 boundary 交给浏览器
         const up = await fetch('/api/avatars/upload', { method: 'POST', headers: this.uploadHeaders(), body: form });
-        if (!up.ok) throw new Error(`上传新头像失败（HTTP ${up.status}）`);
+        if (!up.ok) throw new Error(t('personaBranch.uploadNewAvatarFailed', { status: up.status }));
         const data = await up.json().catch(() => ({}));
         return String(data?.path || name);
     },
@@ -220,7 +221,7 @@ export const PersonaBranchModule = {
     async createBranch() {
         if (this._busy) return '';
         const avatar = this.currentAvatar();
-        if (!avatar) return toast('warning', '先选一个当前人设再建立分支');
+        if (!avatar) return toast('warning', t('personaBranch.needPersonaForBranch'));
         this._busy = true;
         try {
             const s = this.settings();
@@ -232,7 +233,7 @@ export const PersonaBranchModule = {
             const picked = await this.pickAvatarMode();
             if (!picked) return '';
             const newAvatar = picked.file ? await this.uploadAvatar(picked.file) : await this.copyAvatar(avatar);
-            if (this.personas()[newAvatar]) throw new Error('新头像名已存在');
+            if (this.personas()[newAvatar]) throw new Error(t('personaBranch.avatarNameExists'));
 
             // 和酒馆 initPersona 写的是同一处：姓名照抄、描述/位置/世界书全继承、只改备注
             const pu = this.ctx().powerUserSettings;
@@ -250,13 +251,13 @@ export const PersonaBranchModule = {
                 es?.emit?.('persona_updated', payload);
             } catch { /* ignore */ }
 
-            toast('success', `已建立分支：${branchLabel(parent, BRANCH_TITLE(index))}`);
+            toast('success', t('personaBranch.created', { label: branchLabel(parent, BRANCH_TITLE(index)) }));
             this.scheduleInject();
             await this.refreshVisiblePage();
             return newAvatar;
         } catch (error) {
             debug('[人设分支] 建立分支失败:', error);
-            toast('error', `建立分支失败：${error?.message || error}`);
+            toast('error', t('personaBranch.createFailed', { error: error?.message || error }));
             return '';
         } finally {
             this._busy = false;
@@ -272,7 +273,7 @@ export const PersonaBranchModule = {
         form.append('avatar', new File([file], name, { type: file.type || 'image/png' }));
         form.append('overwrite_name', name);
         const up = await fetch('/api/avatars/upload', { method: 'POST', headers: this.uploadHeaders(), body: form });
-        if (!up.ok) throw new Error(`上传头像失败（HTTP ${up.status}）`);
+        if (!up.ok) throw new Error(t('personaBranch.uploadAvatarFailed', { status: up.status }));
         const data = await up.json().catch(() => ({}));
         return String(data?.path || name);
     },
@@ -287,10 +288,10 @@ export const PersonaBranchModule = {
         content.className = 'stmd-native-picker';
         const title = document.createElement('div');
         title.className = 'stmd-picker-title';
-        title.textContent = '新分支用什么头像？';
+        title.textContent = t('personaBranch.pickAvatarTitle');
         const note = document.createElement('div');
         note.className = 'stmd-picker-note';
-        note.textContent = '沿用：复制当前头像；上传：用你选的新图。';
+        note.textContent = t('personaBranch.pickAvatarNote');
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = 'image/png,image/jpeg,image/webp,image/gif';
@@ -306,11 +307,11 @@ export const PersonaBranchModule = {
 
         const result = await callGenericPopup(content, POPUP_TYPE.TEXT, '', {
             okButton: false,
-            cancelButton: '取消',
+            cancelButton: t('personaBranch.cancel'),
             defaultResult: POPUP_RESULT.NEGATIVE,
             customButtons: [
-                { text: '沿用原头像', icon: 'fa-clone', result: POPUP_RESULT.CUSTOM1 },
-                { text: '上传新头像', icon: 'fa-upload', action: () => input.click() },
+                { text: t('personaBranch.reuseAvatar'), icon: 'fa-clone', result: POPUP_RESULT.CUSTOM1 },
+                { text: t('personaBranch.uploadNewAvatar'), icon: 'fa-upload', action: () => input.click() },
             ],
             onOpen: (instance) => { popup = instance; },
         });
@@ -347,7 +348,7 @@ export const PersonaBranchModule = {
         content.className = 'stmd-native-picker';
         const title = document.createElement('div');
         title.className = 'stmd-picker-title';
-        title.textContent = '把这个人设挂到谁下面？';
+        title.textContent = t('personaBranch.pickParentTitle');
         const select = document.createElement('select');
         select.className = 'text_pole';
         for (const item of list) {
@@ -360,10 +361,10 @@ export const PersonaBranchModule = {
 
         const result = await callGenericPopup(content, POPUP_TYPE.TEXT, '', {
             okButton: false,
-            cancelButton: '取消',
+            cancelButton: t('personaBranch.cancel'),
             defaultResult: POPUP_RESULT.CUSTOM1,
             customButtons: [
-                { text: '成为分支', icon: 'fa-sitemap', result: POPUP_RESULT.CUSTOM1 },
+                { text: t('personaBranch.becomeBranch'), icon: 'fa-sitemap', result: POPUP_RESULT.CUSTOM1 },
             ],
         });
 
@@ -373,9 +374,9 @@ export const PersonaBranchModule = {
     async becomeBranch() {
         if (this._busy) return '';
         const avatar = this.currentAvatar();
-        if (!avatar) return toast('warning', '先选一个当前人设再操作');
+        if (!avatar) return toast('warning', t('personaBranch.needPersona'));
         const list = this.candidates();
-        if (!list.length) return toast('warning', '没有可以挂靠的其它人设');
+        if (!list.length) return toast('warning', t('personaBranch.noParentCandidates'));
 
         const parent = await this.pickParent(list);
         if (!parent) return '';
@@ -400,13 +401,16 @@ export const PersonaBranchModule = {
             this.ensureTreeOrder();
 
             const title = this.descriptions()[avatar]?.title || '';
-            toast('success', `已成为「${this.personas()[parent] || parent}」的分支${title ? `：${title}` : ''}`);
+            const parentName = this.personas()[parent] || parent;
+            toast('success', title
+                ? t('personaBranch.becameWithTitle', { parent: parentName, title })
+                : t('personaBranch.became', { parent: parentName }));
             this.scheduleInject();
             await this.refreshVisiblePage();
             return parent;
         } catch (error) {
             debug('[人设分支] 成为分支失败:', error);
-            toast('error', `成为分支失败：${error?.message || error}`);
+            toast('error', t('personaBranch.becomeFailed', { error: error?.message || error }));
             return '';
         } finally {
             this._busy = false;
@@ -435,17 +439,17 @@ export const PersonaBranchModule = {
                 const content = document.createElement('div');
                 content.className = 'stmd-branch-confirm';
                 const heading = document.createElement('strong');
-                heading.textContent = '移除分支？';
+                heading.textContent = t('personaBranch.removeTitle');
                 const text = document.createElement('p');
                 if (!record) {
-                    text.textContent = `「${label}」是这棵分支树的主角色。移除后，其下的 ${children.length} 个角色会全部解组为独立人设；主角色本身保留。`;
+                    text.textContent = t('personaBranch.removeRootConfirm', { label, count: children.length });
                 } else {
-                    text.textContent = `「${label}」下面还有 ${children.length} 个角色。移除后，它和其下的角色都会解组为独立人设。`;
+                    text.textContent = t('personaBranch.removeNodeConfirm', { label, count: children.length });
                 }
                 content.append(heading, text);
                 const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
-                    okButton: '移除',
-                    cancelButton: '取消',
+                    okButton: t('personaBranch.remove'),
+                    cancelButton: t('personaBranch.cancel'),
                 });
                 if (result !== POPUP_RESULT.AFFIRMATIVE) return;
             }
@@ -460,14 +464,14 @@ export const PersonaBranchModule = {
             await this.refreshVisiblePage();
             if (record) {
                 toast('success', children.length
-                    ? `已移除分支：${label}，其下 ${children.length} 个角色已解组`
-                    : `已移除分支：${label}（现在是独立人设）`);
+                    ? t('personaBranch.removedWithChildren', { label, count: children.length })
+                    : t('personaBranch.removedIndependent', { label }));
             } else {
-                toast('success', `已移除分支：其下 ${children.length} 个角色已解组`);
+                toast('success', t('personaBranch.removedChildrenOnly', { count: children.length }));
             }
         } catch (error) {
             debug('[人设分支] 移除分支失败:', error);
-            toast('error', `移除分支失败：${error?.message || error}`);
+            toast('error', t('personaBranch.removeFailed', { error: error?.message || error }));
         } finally {
             this._busy = false;
         }
@@ -506,7 +510,7 @@ export const PersonaBranchModule = {
         try {
             const mod = await this.nativePersonas();
             if (typeof mod?.setUserAvatar !== 'function') {
-                throw new Error('原生 setUserAvatar 不可用');
+                throw new Error(t('personaBranch.nativeSwitchUnavailable'));
             }
             // 分支的文件夹锚在主干位：切完后翻到主干所在页，不是分支自己的页。
             const root = rootOf(this.syncRecords(), avatar);
@@ -524,7 +528,7 @@ export const PersonaBranchModule = {
             return true;
         } catch (error) {
             debug('[人设分支] 目标卡未渲染，原生切换失败:', error);
-            toast('warning', '切换失败，请刷新后重试');
+            toast('warning', t('personaBranch.switchFailed'));
             return false;
         }
     },
@@ -661,19 +665,19 @@ export const PersonaBranchModule = {
         if (!root || !order.includes(root)) return;
         const parsed = Math.round(Number(rawPosition));
         if (!Number.isFinite(parsed)) {
-            toast('warning', '请输入位置数字');
+            toast('warning', t('personaBranch.enterPosition'));
             return;
         }
         const position = Math.max(1, Math.min(order.length, parsed));
         const next = order.filter((id) => id !== root);
         next.splice(position - 1, 0, root);
         if (next.join('|') === order.join('|')) {
-            toast('info', `已经在第 ${position} 位`);
+            toast('info', t('personaBranch.alreadyAtPosition', { position }));
             return;
         }
         this.settings().treeOrder = next;
         this.save();
-        toast('success', `已移动到第 ${position} 位`);
+        toast('success', t('personaBranch.movedToPosition', { position }));
         await this.showPage(root);
     },
 
@@ -745,7 +749,7 @@ export const PersonaBranchModule = {
             if (!others.length) return;
             const og = document.createElement('optgroup');
             og.setAttribute(MARK, '1');
-            og.label = '切换分支';
+            og.label = t('personaBranch.switchBranch');
             for (const item of others) {
                 const option = document.createElement('option');
                 option.setAttribute(MARK, '1');
@@ -774,7 +778,7 @@ export const PersonaBranchModule = {
         const leadIcon = document.createElement('i');
         leadIcon.className = 'fa-solid fa-code-branch';
         leadIcon.setAttribute('aria-hidden', 'true');
-        lead.append(leadIcon, document.createTextNode('人设分支'));
+        lead.append(leadIcon, document.createTextNode(t('personaBranch.title')));
         mainRow.appendChild(lead);
 
         if (others.length) {
@@ -783,7 +787,7 @@ export const PersonaBranchModule = {
             select.setAttribute(MARK, '1');
             const head = document.createElement('option');
             head.value = '';
-            head.textContent = '切换分支';
+            head.textContent = t('personaBranch.switchBranch');
             select.appendChild(head);
             for (const item of others) {
                 const option = document.createElement('option');
@@ -801,11 +805,11 @@ export const PersonaBranchModule = {
         }
 
         mainRow.append(
-            makeButton('建立分支', 'fa-plus', (event) => { event.preventDefault(); void this.createBranch(); }),
-            makeButton('成为分支', 'fa-sitemap', (event) => { event.preventDefault(); void this.becomeBranch(); }),
+            makeButton(t('personaBranch.createBranch'), 'fa-plus', (event) => { event.preventDefault(); void this.createBranch(); }),
+            makeButton(t('personaBranch.becomeBranch'), 'fa-sitemap', (event) => { event.preventDefault(); void this.becomeBranch(); }),
         );
         if (canRemove) {
-            mainRow.append(makeButton('移除分支', 'fa-unlink', (event) => {
+            mainRow.append(makeButton(t('personaBranch.removeBranch'), 'fa-unlink', (event) => {
                 event.preventDefault();
                 void this.removeBranch();
             }));
@@ -814,18 +818,18 @@ export const PersonaBranchModule = {
         if (this.group(avatar).length > 1) {
             hint = document.createElement('span');
             hint.className = 'stmd-branch-hint';
-            hint.textContent = `共 ${this.group(avatar).length} 个`;
+            hint.textContent = t('personaBranch.groupCount', { count: this.group(avatar).length });
             mainRow.appendChild(hint);
         }
 
         const sortWrap = document.createElement('label');
         sortWrap.className = 'stmd-sort-wrap';
-        sortWrap.title = '默认排序跟随酒馆自己的人设排序；衍生优先把有分支的主干排在最前';
+        sortWrap.title = t('personaBranch.sortTip');
         const sortLabel = document.createElement('span');
-        sortLabel.textContent = '排序';
+        sortLabel.textContent = t('personaBranch.sort');
         const sortSelect = document.createElement('select');
         sortSelect.className = 'text_pole stmd-sort-select';
-        for (const [value, label] of [['native', '默认排序'], ['derived', '衍生优先']]) {
+        for (const [value, label] of [[ 'native', t('personaBranch.sortNative') ], [ 'derived', t('personaBranch.sortDerived') ]]) {
             const option = document.createElement('option');
             option.value = value;
             option.textContent = label;
@@ -840,9 +844,9 @@ export const PersonaBranchModule = {
         if (sortMode === 'derived' && treeRoot && group.length > 1) {
             const moveWrap = document.createElement('span');
             moveWrap.className = 'stmd-move-wrap';
-            moveWrap.title = '分支树在「衍生优先」里的位置，1 最靠前';
+            moveWrap.title = t('personaBranch.rankTip');
             const before = document.createElement('span');
-            before.textContent = `当前第 ${Math.max(1, rank)} 位，移动到第`;
+            before.textContent = t('personaBranch.moveFrom', { rank: Math.max(1, rank) });
             const input = document.createElement('input');
             input.type = 'number';
             input.min = '1';
@@ -850,8 +854,8 @@ export const PersonaBranchModule = {
             input.value = String(Math.max(1, rank));
             input.className = 'text_pole stmd-move-input';
             const after = document.createElement('span');
-            after.textContent = '位';
-            const moveBtn = makeButton('移动', 'fa-arrows-up-down', (event) => {
+            after.textContent = t('personaBranch.moveSuffix');
+            const moveBtn = makeButton(t('personaBranch.move'), 'fa-arrows-up-down', (event) => {
                 event.preventDefault();
                 void this.moveTreeTo(treeRoot, input.value);
             });
@@ -994,10 +998,10 @@ export const PersonaBranchModule = {
         const head = document.createElement('div');
         head.className = 'stmd-branch-picker-head';
         const title = document.createElement('span');
-        title.textContent = '切换分支';
+        title.textContent = t('personaBranch.switchBranch');
         const count = document.createElement('span');
         count.className = 'stmd-branch-picker-count';
-        count.textContent = `共 ${group.length} 个`;
+        count.textContent = t('personaBranch.groupCount', { count: group.length });
         head.append(title, count);
 
         const grid = document.createElement('div');
@@ -1052,7 +1056,7 @@ export const PersonaBranchModule = {
         try {
             result = await callGenericPopup(content, POPUP_TYPE.TEXT, '', {
                 okButton: false,
-                cancelButton: '关闭',
+                cancelButton: t('common.close'),
                 defaultResult: POPUP_RESULT.NEGATIVE,
                 allowVerticalScrolling: true,
                 onOpen: (instance) => {
@@ -1165,7 +1169,7 @@ export const PersonaBranchModule = {
         badge.className = 'stmd-stack-count';
         badge.setAttribute('aria-hidden', 'true');
         badge.textContent = String(tree.members.length);
-        badge.title = `同一棵树共 ${tree.members.length} 个`;
+        badge.title = t('personaBranch.treeCount', { count: tree.members.length });
         avatarEl.appendChild(badge);
     },
 

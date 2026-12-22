@@ -11,6 +11,8 @@
  * 计时从模块加载时就开始（此时页面还在启动），不等到面板渲染。
  */
 
+import { t as msg } from './shared/messages.js';
+
 const RUNS_KEY = 'stmd.boot.runs';
 const TIMELINE_KEY = 'stmd.boot.timeline';
 const MAX_RUNS = 10;
@@ -85,7 +87,7 @@ const num = (value) => (Number.isFinite(value) ? value : 0);
 const fmtSec = (ms) => {
     const seconds = num(ms) / 1000;
     if (!seconds) return '—';
-    return `${seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2)} 秒`;
+    return msg('boot.seconds', { value: seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2) });
 };
 const fmtWhen = (iso) => {
     const date = new Date(iso);
@@ -305,20 +307,20 @@ if (typeof document !== 'undefined') {
 /** 面板里的时间线（手机上没法开控制台，这里是唯一能看到的启动日志）。 */
 function timelineHtml() {
     const t = timeline.loadedAt ? timeline : readTimeline();
-    if (!t) return '<div class="stmd-boot-empty">还没有时间线记录。</div>';
+    if (!t) return `<div class="stmd-boot-empty">${msg('boot.noTimeline')}</div>`;
     const rows = [
-        ['导航 → 遮罩解除', t.splashGone && t.splashGone === t.loadedAt ? `≤ ${fmtSec(t.splashGone)}（扩展加载时已解除）` : fmtSec(t.splashGone)],
-        ['导航 → 输入框可用', fmtSec(t.appReady)],
-        ['导航 → 主页渲染', fmtSec(t.homeReady)],
-        ['设置请求完成', fmtSec(t.settings)],
-        ['角色列表完成', fmtSec(t.characters)],
-        ['最近聊天完成', fmtSec(t.chatsRecent)],
-        ['背景列表完成', fmtSec(t.backgrounds)],
-        ['扩展脚本', `${t.scripts} 个`],
-        ['长任务', `${t.longTasks} 个 / ${fmtSec(t.longTaskMs)}（最长 ${fmtSec(t.maxTaskMs)}）`],
-        ['记录时间', t.at || '—'],
+        [msg('boot.timeline.label.splash'), t.splashGone && t.splashGone === t.loadedAt ? msg('boot.timeline.splashAlreadyGone', { time: fmtSec(t.splashGone) }) : fmtSec(t.splashGone)],
+        [msg('boot.timeline.label.appReady'), fmtSec(t.appReady)],
+        [msg('boot.timeline.label.homeReady'), fmtSec(t.homeReady)],
+        [msg('boot.timeline.label.settings'), fmtSec(t.settings)],
+        [msg('boot.timeline.label.characters'), fmtSec(t.characters)],
+        [msg('boot.timeline.label.chatsRecent'), fmtSec(t.chatsRecent)],
+        [msg('boot.timeline.label.backgrounds'), fmtSec(t.backgrounds)],
+        [msg('boot.timeline.label.scripts'), msg('boot.timeline.scriptCount', { count: t.scripts })],
+        [msg('boot.timeline.label.longTasks'), msg('boot.timeline.longTasks', { count: t.longTasks, total: fmtSec(t.longTaskMs), max: fmtSec(t.maxTaskMs) })],
+        [msg('boot.timeline.label.recordedAt'), t.at || '—'],
     ];
-    return `<div class="stmd-boot-history-title">本次启动明细</div>` +
+    return `<div class="stmd-boot-history-title">${msg('boot.detailsTitle')}</div>` +
         rows.map(([k, v]) => `<div class="stmd-boot-history-row">${k} · ${v}</div>`).join('');
 }
 
@@ -406,16 +408,16 @@ export const BootModule = {
         return `
                             <div class="stmd-boot" id="stmd_boot_panel">
                                 <div class="stmd-boot-top">
-                                    <div class="stmd-boot-total" id="stmd_boot_total">本次启动：测量中…</div>
+                                    <div class="stmd-boot-total" id="stmd_boot_total">${msg('boot.measuring')}</div>
                                     <div class="stmd-boot-actions">
-                                        <button type="button" data-boot-action="copy">复制日志</button>
-                                        <button type="button" data-boot-action="clear">清空记录</button>
+                                        <button type="button" data-boot-action="copy">${msg('boot.copyLog')}</button>
+                                        <button type="button" data-boot-action="clear">${msg('boot.clearRecords')}</button>
                                     </div>
                                 </div>
                                 <div class="stmd-boot-sub" id="stmd_boot_sub"></div>
                                 <div class="stmd-boot-timeline" id="stmd_boot_timeline"></div>
                                 <div class="stmd-boot-history" id="stmd_boot_history"></div>
-                                <p class="stmd-boot-note">「欢迎页稳定」= 聊天区已经有内容、且半秒内没有卡顿；「完全稳定」= 所有扩展脚本都到齐、1.2 秒内没有新请求和长任务。都从导航开始算。手机上点「复制日志」把时间线发出来即可。</p>
+                                <p class="stmd-boot-note">${msg('boot.note')}</p>
                             </div>`;
     },
 
@@ -440,13 +442,13 @@ export const BootModule = {
         try {
             if (navigator.clipboard?.writeText) {
                 navigator.clipboard.writeText(data).then(
-                    () => { try { window.toastr?.success?.('启动日志已复制'); } catch { /* ignore */ } },
-                    () => { window.prompt('复制失败，长按下面的文本复制：', data); },
+                    () => { try { window.toastr?.success?.(msg('boot.logCopied')); } catch { /* ignore */ } },
+                    () => { window.prompt(msg('boot.copyFailedPrompt'), data); },
                 );
                 return;
             }
         } catch { /* 落到 prompt */ }
-        window.prompt('启动日志（长按复制）：', data);
+        window.prompt(msg('boot.logPrompt'), data);
     },
 
     fill() {
@@ -456,8 +458,8 @@ export const BootModule = {
         const sub = document.getElementById('stmd_boot_sub');
         this.fillTimeline();
         if (!report) {
-            if (total) total.textContent = '本次启动：测量失败';
-            if (sub) sub.textContent = '浏览器没有提供启动时序，这次只列出历史记录。';
+            if (total) total.textContent = msg('boot.measureFailed');
+            if (sub) sub.textContent = msg('boot.noTimings');
             this.fillHistory();
             return;
         }
@@ -465,13 +467,13 @@ export const BootModule = {
         const welcome = report.welcomeMs || marks.welcome;
         if (total) {
             total.textContent = settled
-                ? `完全稳定：${fmtSec(settled)}`
-                : `完全稳定：等它安静下来…（已经 ${fmtSec(performance.now())}）`;
+                ? msg('boot.total.settled', { time: fmtSec(settled) })
+                : msg('boot.total.waiting', { time: fmtSec(performance.now()) });
         }
         if (sub) {
             const bits = [];
-            bits.push(welcome ? `欢迎页稳定 ${fmtSec(welcome)}` : '欢迎页稳定 等待中');
-            bits.push(`扩展就绪 ${fmtSec(report.totalMs)}`);
+            bits.push(welcome ? msg('boot.sub.welcomeStable', { time: fmtSec(welcome) }) : msg('boot.sub.welcomeWaiting'));
+            bits.push(msg('boot.sub.extensionsReady', { time: fmtSec(report.totalMs) }));
             sub.textContent = bits.join(' · ');
         }
         this.fillHistory();
@@ -491,13 +493,13 @@ export const BootModule = {
         const runs = this.readRuns()
             .filter((run) => run.at !== this.report?.at)
             .slice(0, 5);
-        const title = '<div class="stmd-boot-history-title">历史</div>';
+        const title = `<div class="stmd-boot-history-title">${msg('boot.historyTitle')}</div>`;
         el.innerHTML = runs.length
             ? title + runs.map((run) => {
                 const settled = run.settledMs ? fmtSec(run.settledMs) : '—';
                 const welcome = run.welcomeMs ? fmtSec(run.welcomeMs) : '—';
-                return `<div class="stmd-boot-history-row">${fmtWhen(run.at)} · 完全稳定 ${settled} · 欢迎页 ${welcome}</div>`;
+                return `<div class="stmd-boot-history-row">${msg('boot.historyRow', { when: fmtWhen(run.at), settled, welcome })}</div>`;
             }).join('')
-            : `${title}<div class="stmd-boot-empty">还没有其它记录。</div>`;
+            : `${title}<div class="stmd-boot-empty">${msg('boot.noHistory')}</div>`;
     },
 };

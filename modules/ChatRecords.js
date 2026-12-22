@@ -12,6 +12,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 import { isCooldownSatisfied } from './shared/tool-cadence.js';
 import { installToolHintDecoration, attachInlineToolHint, decorateToolHints } from './shared/tool-hint.js';
 
@@ -20,8 +21,6 @@ const TOOL_NAME = 'read_user_chat_history';
 const PROMPT_KEY = 'stmd_chat_records';
 const PHONE_SETTINGS_KEY = 'stmd_phone_contacts';
 const HINT_FLAG = 'stmdChatRecordHint';
-
-const HINT = '【聊天记录】你可以用只读工具 read_user_chat_history 查看玩家（user）与某位其他角色的最近聊天记录。只有剧情里确实有合理的机会或理由看到这些记录时才可调用（例如对方把屏幕给你看、你偷看到、对方主动展示、你有权限查证）；没有这种情景就不要调用，也不要用它凭空知道没看到的内容。调用时给出准确的对方角色名，并用 count 决定这次只看最近几条——根据情境自己判断（例如偷窥时情况紧急，只看 1～2 条；兴师问罪时间不急，可以慢慢多翻）。返回的消息按时间从旧到新；一次回复最多调用一次，把内容当作你在记录里看到的东西，用角色口吻自然地继续剧情，不要提工具、系统提示或“角色卡”。只在决定是否调用这个工具时，按当前剧情的直觉判断即可，不要反复权衡或逐条分析工具说明；这不影响正文和角色扮演的正常思考与发挥。';
 
 const DEFAULT_SETTINGS = Object.freeze({
     maxMessages: 0,
@@ -96,26 +95,26 @@ export const ChatRecordsModule = {
 
         ctx.registerFunctionTool({
             name: TOOL_NAME,
-            displayName: '查看玩家与别的角色的聊天记录',
-            description: '查看玩家(user)与某位角色的聊天记录，只读。仅在剧情里你确实有合理机会或理由看到这些记录时才调用（对方展示、偷看到屏幕、有权限查证等）；没有这种情景不要调用。用 character 指定对方角色名，用 count 指定这次看最近几条（根据情境自行决定，紧急偷窥可只填 1-2 条）。返回该角色最近一段聊天里最新的 count 条 user/角色消息，按时间从旧到新。只在决定是否调用本工具时按剧情直觉判断即可，不要反复分析工具说明；不影响正文创作与角色扮演。',
+            displayName: t('chatRecords.toolDisplayName'),
+            description: t('chatRecords.toolDescription'),
             parameters: {
                 $schema: 'http://json-schema.org/draft-04/schema#',
                 type: 'object',
                 properties: {
                     character: {
                         type: 'string',
-                        description: '要查看的角色名（用角色卡里的名字）',
+                        description: t('chatRecords.characterParam'),
                     },
                     count: {
                         type: 'integer',
                         minimum: 1,
-                        description: '这次想看最近多少条消息；按情境自己决定（紧急偷窥可只填 1～2）',
+                        description: t('chatRecords.countParam'),
                     },
                 },
                 required: ['character', 'count'],
             },
             action: async (args) => this.readRecords(args),
-            formatMessage: () => '正在翻看聊天记录…',
+            formatMessage: () => t('chatRecords.formatMessage'),
             shouldRegister: () => this.shouldOfferTool(),
         });
 
@@ -142,17 +141,17 @@ export const ChatRecordsModule = {
             const ctx = globalThis.SillyTavern?.getContext?.();
             const characters = Array.isArray(ctx?.characters) ? ctx.characters : [];
             const query = String(args?.character || '').trim();
-            if (!query) return JSON.stringify({ error: 'character 参数不能为空：请填写要查看的角色名。' });
+            if (!query) return JSON.stringify({ error: t('chatRecords.characterRequired') });
             const normalized = query.toLowerCase();
             const target = characters.find(character => String(character?.name || '').trim() === query)
                 || characters.find(character => String(character?.name || '').trim().toLowerCase() === normalized);
-            if (!target) return JSON.stringify({ error: `没有找到角色「${query}」` });
+            if (!target) return JSON.stringify({ error: t('chatRecords.characterNotFound', { query }) });
 
             const hidden = new Set(extension_settings[PHONE_SETTINGS_KEY]?.hiddenAvatars || []);
             if (hidden.has(String(target.avatar ?? ''))) {
-                return JSON.stringify({ error: `角色「${query}」不在可查看范围` });
+                return JSON.stringify({ error: t('chatRecords.characterHidden', { query }) });
             }
-            if (!target.avatar) return JSON.stringify({ error: `角色「${query}」没有可读的聊天目录` });
+            if (!target.avatar) return JSON.stringify({ error: t('chatRecords.characterNoChats', { query }) });
 
             const headers = script.getRequestHeaders();
             const listResponse = await fetch('/api/characters/chats', {
@@ -160,14 +159,14 @@ export const ChatRecordsModule = {
                 headers,
                 body: JSON.stringify({ avatar_url: target.avatar, metadata: true }),
             });
-            if (!listResponse.ok) return JSON.stringify({ error: `读取聊天列表失败（HTTP ${listResponse.status}）` });
+            if (!listResponse.ok) return JSON.stringify({ error: t('chatRecords.chatListHttpFailed', { status: listResponse.status }) });
             const list = await listResponse.json();
-            if (!Array.isArray(list)) return JSON.stringify({ error: '读取聊天列表失败' });
+            if (!Array.isArray(list)) return JSON.stringify({ error: t('chatRecords.chatListFailed') });
             const candidates = list
                 .filter(item => item && item.file_name)
                 .sort((a, b) => Number(b.last_mes || 0) - Number(a.last_mes || 0));
             const chosen = candidates.find(item => Number(item.chat_items ?? 1) > 0) || candidates[0];
-            if (!chosen) return JSON.stringify({ error: `没有找到与「${target.name}」的聊天记录` });
+            if (!chosen) return JSON.stringify({ error: t('chatRecords.chatNotFound', { name: target.name }) });
 
             const fileName = String(chosen.file_name).replace(/\.jsonl$/i, '');
             const chatResponse = await fetch('/api/chats/get', {
@@ -175,9 +174,9 @@ export const ChatRecordsModule = {
                 headers,
                 body: JSON.stringify({ ch_name: target.name, file_name: fileName, avatar_url: target.avatar }),
             });
-            if (!chatResponse.ok) return JSON.stringify({ error: `读取聊天记录失败（HTTP ${chatResponse.status}）` });
+            if (!chatResponse.ok) return JSON.stringify({ error: t('chatRecords.chatHttpFailed', { status: chatResponse.status }) });
             const raw = await chatResponse.json();
-            if (!Array.isArray(raw)) return JSON.stringify({ error: '读取聊天记录失败' });
+            if (!Array.isArray(raw)) return JSON.stringify({ error: t('chatRecords.chatReadFailed') });
 
             // 聊天文件第一行是元数据头；is_system 里还有工具记录/提示，不算聊天内容。
             const rows = raw.filter(message => message && typeof message === 'object'
@@ -204,7 +203,7 @@ export const ChatRecordsModule = {
             });
         } catch (error) {
             debug('[翻聊天记录] 读取失败', error);
-            return JSON.stringify({ error: '读取聊天记录失败。' });
+            return JSON.stringify({ error: t('chatRecords.chatReadFailedPeriod') });
         }
     },
 
@@ -323,9 +322,11 @@ export const ChatRecordsModule = {
     /** 提示文字：有角色名时写成「角色名正在翻看你和XX的聊天记录……」。 */
     buildCheckingHintText(characterName) {
         const ctx = globalThis.SillyTavern?.getContext?.();
-        const name = String(ctx?.name2 || '').trim() || '角色';
+        const name = String(ctx?.name2 || '').trim() || t('chatRecords.characterFallback');
         const other = String(characterName || '').trim();
-        return other ? `${name}正在翻看你和${other}的聊天记录……` : `${name}正在翻看聊天记录……`;
+        return other
+            ? t('chatRecords.checkingHintWithOther', { name, other })
+            : t('chatRecords.checkingHint', { name });
     },
 
     handleToolCallsRendered() {
@@ -493,7 +494,7 @@ export const ChatRecordsModule = {
         try {
             script.setExtensionPrompt(
                 PROMPT_KEY,
-                HINT,
+                t('chatRecords.hint'),
                 script.extension_prompt_types.IN_PROMPT,
                 0,
                 false,
@@ -518,18 +519,18 @@ export const ChatRecordsModule = {
         return `
             <div class="stmd-tool-section">
                 <div class="stmd-tool-section-head">
-                    <span class="stmd-tool-section-title">查看聊天记录</span>
+                    <span class="stmd-tool-section-title">${t('chatRecords.sectionTitle')}</span>
                     <label class="stmd-tool-toggle" for="stmd_chat_records_subtoggle">
                         <input type="checkbox" id="stmd_chat_records_subtoggle"${phoneSettings.chatRecordsEnabled !== false ? ' checked' : ''}>
-                        <span>启用</span>
+                        <span>${t('chatRecords.enable')}</span>
                     </label>
                 </div>
-                <div class="sub-setting-description">角色可以在有机会时查看你和其他角色的最近聊天记录。</div>
-                <label class="stmd-field-label" for="stmd_chat_records_max">单次最多看几条（0 = 不限制）</label>
+                <div class="sub-setting-description">${t('chatRecords.sectionNote')}</div>
+                <label class="stmd-field-label" for="stmd_chat_records_max">${t('chatRecords.maxMessagesLabel')}</label>
                 <input type="number" id="stmd_chat_records_max" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.maxMessages) || 0))}">
-                <label class="stmd-field-label" for="stmd_chat_records_cooldown">两次查看至少隔多少楼（0 = 不限制）</label>
+                <label class="stmd-field-label" for="stmd_chat_records_cooldown">${t('chatRecords.cooldownLabel')}</label>
                 <input type="number" id="stmd_chat_records_cooldown" class="text_pole" min="0" step="1" value="${Math.max(0, Math.floor(Number(settings.cooldownFloors) || 0))}">
-                <div class="sub-setting-description">填 0 时由角色按剧情决定。</div>
+                <div class="sub-setting-description">${t('chatRecords.zeroNote')}</div>
             </div>`;
     },
 

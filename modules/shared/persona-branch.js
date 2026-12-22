@@ -11,7 +11,9 @@
  *   - 同一棵树 = 根 + 所有后代的集合，切换分支就在这个集合里跳
  */
 
-export const BRANCH_TITLE = (n) => `同位异构体 ${n}`;
+import { t as tr } from './messages.js';
+
+export const BRANCH_TITLE = (n) => tr('sharedPersonaBranch.branchTitle', { n });
 
 /** 头像 → 根头像；没记录就是自己；父链最长走 20 步，防环。 */
 export function rootOf(records, avatar, depth = 0) {
@@ -165,5 +167,5 @@ export function branchLabel(name, title) {
     const n = String(name || '').trim();
     const t = String(title || '').trim();
     if (n && t) return `${n} · ${t}`;
-    return n || t || '(未命名)';
+    return n || t || tr('sharedPersonaBranch.unnamed');
 }

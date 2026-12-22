@@ -17,9 +17,10 @@
  */
 import { debug, escapeHtml } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
+import { t } from './shared/messages.js';
 import {
-    INSTALL_COMMAND, INSTALL_COMMAND_ANDROID, INSTALL_COMMAND_WINDOWS, INSTALL_COMMAND_MANUAL, STATE_TEXT,
-    INSTALL_ONECLICK_COMMAND, INSTALL_ONECLICK_COMMAND_ANDROID, INSTALL_ONECLICK_COMMAND_WINDOWS,
+    INSTALL_COMMAND, installCommandAndroid, INSTALL_COMMAND_WINDOWS, INSTALL_COMMAND_MANUAL, STATE_TEXT,
+    INSTALL_ONECLICK_COMMAND, installOneclickCommandAndroid, INSTALL_ONECLICK_COMMAND_WINDOWS,
     RESTART_GRACE_MS, RESTART_MAX_POLLS, RESTART_POLL_MS,
 } from './beta/constants.js';
 import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
@@ -58,8 +59,8 @@ async function probeInBatches(items, limit, worker) {
  */
 export function blockedByEnv(feature, env) {
     if (!feature || !env) return '';
-    if (feature.requiresProxy && env.viaProxy === false) return '仅反代访问可用：当前是直连（127.0.0.1:8000），反代里加的东西不会生效';
-    if (feature.requiresDirect && env.viaProxy === true) return '仅直连可用：当前经过反代';
+    if (feature.requiresProxy && env.viaProxy === false) return t('beta.blockedProxyOnly');
+    if (feature.requiresDirect && env.viaProxy === true) return t('beta.blockedDirectOnly');
     return '';
 }
 
@@ -84,6 +85,35 @@ function updateChanges(value) {
         ? value.filter((item) => item && typeof item === 'object' && item.body)
             .map((item) => ({ title: String(item.title || ''), body: String(item.body) }))
         : [];
+}
+
+/**
+ * 「显示优化」分组的文案 key。以前直接拿 feature.title 按中文冒号切前缀，
+ * 标题本地化后会失效；这里按稳定的功能 id 归类，中文输出保持原来的分组名。
+ */
+function displayGroupKeyOf(feature) {
+    const id = String(feature?.id || '');
+    if (id === 'logoPatches') return 'betaRender.groupLogo';
+    if (id.startsWith('wi') || id === 'deleteCharWorldbook') return 'betaRender.groupWorldInfo';
+    if (id.startsWith('preset')) return 'betaRender.groupPreset';
+    if (id.startsWith('regex')) return 'betaRender.groupRegex';
+    if (id.startsWith('chat')) return 'betaRender.groupRendering';
+    return 'betaRender.groupOther';
+}
+
+/** 酒馆本体升级的步骤名由后端给中文；按稳定的 step id 取当前语言的文案。 */
+function upgradeStepLabel(step) {
+    switch (step?.step) {
+        case 'withdraw': return t('beta.upgradeStep.withdraw');
+        case 'resolve': return t('beta.upgradeStep.resolve');
+        case 'fetch': return t('beta.upgradeStep.fetch');
+        case 'checkout': return t('beta.upgradeStep.checkout');
+        case 'deps': return t('beta.upgradeStep.deps');
+        case 'rematerialize': return t('beta.upgradeStep.rematerialize');
+        case 'restart': return t('beta.upgradeStep.restart');
+        case 'done': return t('beta.upgradeStep.done');
+        default: return String(step?.label || '');
+    }
 }
 
 export const BetaModule = {
@@ -151,72 +181,72 @@ export const BetaModule = {
                     <div class="stmd-group" data-group="beta">
                         <div class="stmd-group-head" role="button" tabindex="0">
                             <span class="stmd-beta-title">
-                                <span>小优化集</span>
-                                <em class="stmd-beta-tag">测试中</em>
+                                <span>${t('beta.name')}</span>
+                                <em class="stmd-beta-tag">${t('beta.tag')}</em>
                             </span>
                             <span class="stmd-group-state" id="stmd_beta_group_state"></span>
                             <i class="fa-solid fa-flask stmd-beta-chevron" aria-hidden="true"></i>
                         </div>
                         <div class="stmd-group-body">
                             <div class="stmd-beta-intro">
-                                依赖你自建的后端；<b>没装就选「未安装」——一个请求都不发，纯前端用</b>。
-                                <a href="#" id="stmd_beta_recheck">重新检测</a>
+                                ${t('beta.intro')}
+                                <a href="#" id="stmd_beta_recheck">${t('beta.recheck')}</a>
                             </div>
                             <div class="stmd-banner" id="stmd_backend_pure_banner" style="display: none;">
-                                <span>纯前端模式：下面所有<b>后端功能</b>已全部关闭（不挂载、不接管）。展开面板只做一次轻量检测用于提示；要启用后端功能，先勾选上面的「这台机器装了后端扩展」。</span>
-                                <button type="button" class="menu_button stmd-backend-detect" id="stmd_backend_detect">检测本机后端</button>
+                                <span>${t('beta.pureBanner')}</span>
+                                <button type="button" class="menu_button stmd-backend-detect" id="stmd_backend_detect">${t('beta.detectLocal')}</button>
                             </div>
                             <div class="stmd-beta-row" data-beta="backendMode">
                                 <div class="stmd-beta-head">
-                                    <label class="checkbox_label" title="装了后端扩展才勾选">
+                                    <label class="checkbox_label" title="${t('beta.tickIfInstalled')}">
                                         <input type="checkbox" id="stmd_backend_mode_toggle">
-                                        <span>这台机器装了「小优化集」后端扩展</span>
+                                        <span>${t('beta.hasBackend')}</span>
                                     </label>
-                                    <span class="stmd-beta-chip stmd-beta-version" id="stmd_backend_mode_state" data-tone="off">纯前端</span>
+                                    <span class="stmd-beta-chip stmd-beta-version" id="stmd_backend_mode_state" data-tone="off">${t('beta.chipPureFrontend')}</span>
                                 </div>
                                 <div class="stmd-beta-update-available" id="stmd_backend_update_banner" style="display: none;">
-                                    <span class="stmd-beta-update-available-text">检测到新版本</span>
-                                    <button type="button" class="stmd-beta-update-btn" id="stmd_backend_update_btn" title="查看更新说明" aria-label="查看更新说明">
-                                        <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>更新</span>
+                                    <span class="stmd-beta-update-available-text">${t('beta.newVersion')}</span>
+                                    <button type="button" class="stmd-beta-update-btn" id="stmd_backend_update_btn" title="${t('beta.viewUpdateNotes')}" aria-label="${t('beta.viewUpdateNotes')}">
+                                        <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>${t('beta.updateWord')}</span>
                                     </button>
                                 </div>
-                <div class="stmd-beta-note" id="stmd_backend_mode_note">不勾选 = 前端关闭：不再探测、不发请求；后端和已经物化的改动保持原样，不会失效。勾选后会重新探测并启用你开着的后端功能。</div>
+                <div class="stmd-beta-note" id="stmd_backend_mode_note">${t('beta.modeNoteOff')}</div>
                                 <div class="stmd-beta-update-progress" id="stmd_beta_selfUpdate_panel" style="display: none;">
                                     <div class="stmd-beta-line" id="stmd_beta_selfUpdate_line"></div>
                                     <div class="stmd-beta-actions">
-                                        <button type="button" id="stmd_beta_selfUpdate_reload" style="display: none;">刷新页面</button>
+                                        <button type="button" id="stmd_beta_selfUpdate_reload" style="display: none;">${t('beta.reloadPage')}</button>
                                     </div>
                                 </div>
                             </div>
                             <details class="stmd-beta-maint" id="stmd_beta_maint"${Backend.mode() === 'installed' ? '' : ' open'}>
-                                <summary class="stmd-beta-maint-summary">运行环境与升级</summary>
+                                <summary class="stmd-beta-maint-summary">${t('beta.runtimeAndUpdates')}</summary>
                                 <div class="stmd-beta-maint-body">
-                            <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">运行环境：检测中…</div>
+                            <div class="stmd-beta-line" id="stmd_beta_env" data-tone="idle">${t('beta.runtimeDetecting')}</div>
                             <div class="stmd-beta-warn" style="margin: 4px 0 8px;">
-                                <b>兼容性提醒</b>：和「鸡尾酒（Cocktail）」「柏宝库」等同样做后端优化 / 请求改写的插件可能冲突
-                                （重复接管设置或生成请求），建议只启用一套；TT酒馆等独立应用暂未做兼容。
+                                <b>${t('beta.compatTitle')}</b>${t('beta.compatBody1')}
+                                ${t('beta.compatBody2')}
                             </div>
                             <div class="stmd-beta-warn" id="stmd_backend_uninstall_box" style="display: none;">
-                                <b>后端已安装</b>：不用了可以一键卸载。先只读预检并列出将保留的文件，确认后才还原物化补丁、停辅助服务、摘掉头像优化注入，
-                                删除主插件和后端程序（旧独立 tavern-avatar 插件升级时已由安装器备份迁移）。<b>默认保留备份和归档</b>，彻底删除会再次询问。
-                                <b>前端小美化集、角色卡和聊天数据不会动。</b>
+                                <b>${t('beta.uninstallTitle')}</b>${t('beta.uninstallBody1')}
+                                ${t('beta.uninstallBody2')}<b>${t('beta.uninstallDefaultKeep')}</b>${t('beta.uninstallAfterKeep')}
+                                <b>${t('beta.uninstallNoTouch')}</b>
                                 <div class="stmd-beta-actions">
-                                    <button type="button" id="stmd_backend_uninstall">一键卸载后端</button>
+                                    <button type="button" id="stmd_backend_uninstall">${t('beta.uninstallButton')}</button>
                                 </div>
                                 <div class="stmd-beta-line" id="stmd_backend_uninstall_note"></div>
                             </div>
                             <div class="stmd-devtools-toggle" id="stmd_devtools_toggle_box" style="display: none;">
                                 <label class="checkbox_label">
                                     <input type="checkbox" id="stmd_devtools_enable">
-                                    <span>启用开发工具：后端终端 / 实时后端（按需加载，默认关闭，刷新后需重新勾选）</span>
+                                    <span>${t('beta.devtoolsEnable')}</span>
                                 </label>
                             </div>
                             <div id="stmd_devtools_slot"></div>
                             <div class="stmd-beta-pinned">
 ${pinnedRows}
-                                <!-- 没装后端的人看到安装指引（默认收起，点开才展开）；已经装好的隐藏。 -->
+                                <!-- ${t('beta.guideComment')} -->
                                 <details class="stmd-beta-guide" id="stmd_beta_guide" style="display: none;">
-                                    <summary class="stmd-beta-guide-title">怎么装后端（只做一次）</summary>
+                                    <summary class="stmd-beta-guide-title">${t('beta.guideTitle')}</summary>
                                     ${guideHtml()}
                                 </details>
                             </div>
@@ -256,20 +286,23 @@ ${perfRows}
             const displayGroups = new Map();
             for (const feature of BETA_FEATURES) {
                 if (feature.page !== 'display' || feature.inFold) continue;
-            const panel = feature.displayGroup || feature.title.split('：')[0].trim() || '其它';
-                if (!displayGroups.has(panel)) displayGroups.set(panel, []);
-                displayGroups.get(panel).push(feature);
+                const groupKey = displayGroupKeyOf(feature);
+                if (!displayGroups.has(groupKey)) displayGroups.set(groupKey, []);
+                displayGroups.get(groupKey).push(feature);
             }
-            const displayGroupsHtml = [...displayGroups].map(([panel, features]) => `
+            const displayGroupsHtml = [...displayGroups].map(([groupKey, features]) => {
+                const panel = t(groupKey);
+                return `
                             <details class="stmd-display-group" data-display-group="${escapeHtml(panel)}">
-                                <summary class="stmd-display-group-head"><span>${escapeHtml(panel)}</span><small>${features.length} 项</small></summary>
+                                <summary class="stmd-display-group-head"><span>${escapeHtml(panel)}</span><small>${t('betaRender.groupCount', { count: features.length })}</small></summary>
                                 <div class="stmd-display-group-body">
 ${features.map((feature) => featureRowHtml(feature)).join('')}
                                 </div>
-                            </details>`).join('');
+                            </details>`;
+            }).join('');
             return `
                             <div class="stmd-tab-panel" data-page="display" hidden>
-                                <div class="stmd-beta-line stmd-display-intro">大多是不依赖后端的显示优化；「酒馆 Logo 替换」需要后端参与（上传图 + 物化），纯前端模式下不可用。按面板分组，点开一组看里面的开关；关掉会恢复酒馆原样。</div>
+                                <div class="stmd-beta-line stmd-display-intro">${t('beta.displayIntro')}</div>
 ${displayGroupsHtml}
                             </div>`;
         }
@@ -295,10 +328,10 @@ ${rows}
             const state = Backend.state();
             const detected = !installed && state.result === 'ok' && state.version;
             note.textContent = installed
-                ? '已启用探测：只会启用你开着的后端功能；取消勾选会立刻摘掉全部接管（SW / fetch 包装 / 头像缩图），回到纯前端。'
+                ? t('beta.probingEnabled')
                 : detected
-                    ? `检测到本机后端 v${state.version}。点下面的按钮启用；不启用就保持纯前端，一个请求都不发。`
-                    : '不勾选 = 前端关闭：不再主动发后端请求，但后端和已经物化的改动保持原样（不会被还原）。勾选后会重新探测。';
+                    ? t('beta.detectedLocalNote', { version: state.version })
+                    : t('beta.modeNoteOff2');
         }
         const detectButton = document.getElementById('stmd_backend_detect');
         if (detectButton) {
@@ -306,7 +339,7 @@ ${rows}
             const detected = !installed && state.result === 'ok' && state.version;
             detectButton.style.display = installed ? 'none' : '';
             detectButton.dataset.ready = detected ? '1' : '';
-            detectButton.textContent = detected ? `检测到后端 v${state.version}，启用` : '检测本机后端';
+            detectButton.textContent = detected ? t('beta.detectedEnable', { version: state.version }) : t('beta.detectLocal');
         }
         const recheck = document.getElementById('stmd_beta_recheck');
         if (recheck) recheck.style.display = installed ? '' : 'none';
@@ -317,8 +350,8 @@ ${rows}
             const state = Backend.state();
             const detected = state.result === 'ok' && state.version;
             env.textContent = detected
-                ? `运行环境：检测到后端 v${state.version}（未启用）`
-                : '运行环境：纯前端模式（未启用后端）';
+                ? t('beta.runtimeDetectedNotEnabled', { version: state.version })
+                : t('beta.runtimePureFrontend');
             env.dataset.tone = 'idle';
         }
         this.renderUpdateUi();
@@ -330,10 +363,10 @@ ${rows}
         if (!chip) return;
         const installed = Backend.mode() === 'installed';
         const parts = [];
-        if (globalThis.__STMD_VERSION__) parts.push(`前端 ${globalThis.__STMD_VERSION__}`);
-        if (installed && Backend.version()) parts.push(`后端 ${Backend.version()}`);
-        chip.textContent = installed ? (parts.join(' · ') || '已安装') : `${parts.join(' · ')}${parts.length ? ' · ' : ''}已关闭`;
-        chip.title = parts.length ? `当前版本：${parts.join('，')}` : '';
+        if (globalThis.__STMD_VERSION__) parts.push(t('beta.frontendVersion', { version: globalThis.__STMD_VERSION__ }));
+        if (installed && Backend.version()) parts.push(t('beta.backendVersion', { version: Backend.version() }));
+        chip.textContent = installed ? (parts.join(' · ') || t('beta.installed')) : `${parts.join(' · ')}${parts.length ? ' · ' : ''}${t('beta.closedSuffix')}`;
+        chip.title = parts.length ? t('beta.currentVersion', { parts: parts.join(t('beta.versionSeparator')) }) : '';
         chip.dataset.tone = installed ? 'ok' : 'off';
     },
 
@@ -383,9 +416,17 @@ ${rows}
         document.getElementById('stmd_backend_update_modal')?.remove();
 
         const changes = [];
-        if (info.backend.needsUpdate) changes.push(`后端 ${info.backend.local || '?'} → ${info.backend.remote || '新版本'}`);
+        if (info.backend.needsUpdate) {
+            changes.push(t('beta.backendUpdateLine', {
+                local: info.backend.local || '?',
+                remote: info.backend.remote || t('beta.newVersionLabel'),
+            }));
+        }
         for (const frontend of info.frontends.filter((item) => item.needsUpdate)) {
-            changes.push(`前端 ${frontend.local || '?'} → ${frontend.remote || '新版本'}`);
+            changes.push(t('beta.frontendUpdateLine', {
+                local: frontend.local || '?',
+                remote: frontend.remote || t('beta.newVersionLabel'),
+            }));
         }
         const changeBlocks = [];
         const addChanges = (label, entries) => {
@@ -395,25 +436,27 @@ ${rows}
                 changeBlocks.push(`<div class="stmd-beta-update-change"><div class="stmd-beta-update-change-title">${escapeHtml(change.title || '')}</div>${changelogBodyHtml(change.body)}</div>`);
             }
         };
-        if (info.backend.needsUpdate) addChanges('后端更新内容', info.backend.changes);
-        for (const frontend of info.frontends.filter((item) => item.needsUpdate)) addChanges('前端更新内容', frontend.changes);
+        if (info.backend.needsUpdate) addChanges(t('beta.backendUpdateNotes'), info.backend.changes);
+        for (const frontend of info.frontends.filter((item) => item.needsUpdate)) addChanges(t('beta.frontendUpdateNotes'), frontend.changes);
         const changelog = changeBlocks.length
-            ? `<div class="stmd-beta-update-changelog"><div class="stmd-beta-update-changelog-title">新版本更新内容</div>${changeBlocks.join('')}</div>`
+            ? `<div class="stmd-beta-update-changelog"><div class="stmd-beta-update-changelog-title">${t('beta.whatsNew')}</div>${changeBlocks.join('')}</div>`
             : '';
-        const description = String(action.confirm || feature.note || '').replace(/^确定要更新后端和前端吗？\s*/, '');
+        const description = action.confirm
+            ? String(action.confirm).replace(/^[^\n]*\n+/, '')
+            : String(feature.note || '');
         const modal = document.createElement('div');
         modal.id = 'stmd_backend_update_modal';
         modal.className = 'stmd-beta-update-modal';
         modal.innerHTML = `
             <div class="stmd-beta-update-dialog" role="dialog" aria-modal="true" aria-labelledby="stmd_backend_update_title">
-                <h3 id="stmd_backend_update_title">检测到新版本</h3>
+                <h3 id="stmd_backend_update_title">${t('beta.newVersion')}</h3>
                 <div class="stmd-beta-update-versions">${changes.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}</div>
                 ${changelog}
-                <div class="stmd-beta-update-desc-title">更新时会做什么</div>
+                <div class="stmd-beta-update-desc-title">${t('beta.updateWhatHappens')}</div>
                 <div class="stmd-beta-update-description">${escapeHtml(description)}</div>
                 <div class="stmd-beta-update-dialog-actions">
-                    <button type="button" data-stmd-update-cancel>取消</button>
-                    <button type="button" data-stmd-update-confirm>更新</button>
+                    <button type="button" data-stmd-update-cancel>${t('beta.cancel')}</button>
+                    <button type="button" data-stmd-update-confirm>${t('beta.updateWord')}</button>
                 </div>
             </div>`;
         const close = () => {
@@ -458,7 +501,7 @@ ${rows}
         } finally {
             const after = this.stateOf(feature.id);
             if (line && after.state !== 'ready' && line.textContent === `${action.label}…`) {
-                line.textContent = `更新没有完成：${after.detail || '后端没有给出原因'}`;
+                line.textContent = t('beta.updateDidNotComplete', { detail: after.detail || t('beta.noBackendReason') });
             }
             this._backendUpdating = false;
             this.renderUpdateUi();
@@ -591,10 +634,14 @@ ${rows}
             }
         }).length;
         el.innerHTML = '';
-        el.append(`逐项开关（${applied + enabledChildren}/${patches.length - fixedByUpstream - unsupportedCount + children.length} 已启用）`);
-        if (fixedByUpstream) el.append(` · ${fixedByUpstream} 项官方修复`);
+        el.append(t('beta.foldSummary', {
+            enabled: applied + enabledChildren,
+            total: patches.length - fixedByUpstream - unsupportedCount + children.length,
+        }));
+        if (fixedByUpstream) el.append(t('beta.foldFixed', { count: fixedByUpstream }));
         if (unsupportedCount) {
-            el.append(` · ${unsupportedCount} 项未兼容${body.stVersion ? `（酒馆 ${body.stVersion} 不在已审计区间）` : ''}`);
+            el.append(t('beta.foldUnsupported', { count: unsupportedCount })
+                + (body.stVersion ? t('beta.foldUnsupportedVersion', { version: body.stVersion }) : ''));
         }
         const offNames = [
             ...patches.filter((item) => !['applied', 'official-fixed', 'unsupported'].includes(item.status)).map((item) => item.title),
@@ -606,7 +653,7 @@ ${rows}
         if (offNames.length) {
             const span = document.createElement('span');
             span.className = 'stmd-beta-summary-off';
-            span.textContent = ` · 未启用：${offNames.join('、')}`;
+            span.textContent = t('beta.foldOff', { names: offNames.join(t('beta.listSeparator')) });
             el.append(span);
         }
     },
@@ -719,27 +766,28 @@ ${rows}
         document.getElementById('stmd_beta_selfUpdate_reload')?.addEventListener('click', () => location.reload());
 
         // 复制安装指令：文本本身不可编辑，只能整段复制。
-        const bindCopy = (buttonId, command, label) => {
+        const bindCopy = (buttonId, command, labelKey) => {
             const button = document.getElementById(buttonId);
             if (!button) return;
             button.addEventListener('click', async () => {
                 try {
-                    await navigator.clipboard.writeText(command);
-                    button.textContent = '已复制';
-                    setTimeout(() => { button.textContent = label; }, 1500);
+                    const text = typeof command === 'function' ? command() : command;
+                    await navigator.clipboard.writeText(text);
+                    button.textContent = t('beta.copied');
+                    setTimeout(() => { button.textContent = t(labelKey); }, 1500);
                 } catch (error) {
                     debug('复制失败', error?.message);
-                    button.textContent = '复制失败，请手动选择';
+                    button.textContent = t('beta.copyFailedManual');
                 }
             });
         };
-        bindCopy('stmd_beta_oneclick_copy_cloud', INSTALL_ONECLICK_COMMAND, '复制云酒馆一键命令');
-        bindCopy('stmd_beta_oneclick_copy_android', INSTALL_ONECLICK_COMMAND_ANDROID, '复制安卓一键命令');
-        bindCopy('stmd_beta_oneclick_copy_windows', INSTALL_ONECLICK_COMMAND_WINDOWS, '复制 Windows 一键命令');
-        bindCopy('stmd_beta_copy', INSTALL_COMMAND, '复制云酒馆指令');
-        bindCopy('stmd_beta_copy_android', INSTALL_COMMAND_ANDROID, '复制安卓指令');
-        bindCopy('stmd_beta_copy_windows', INSTALL_COMMAND_WINDOWS, '复制 Windows 指令');
-        bindCopy('stmd_beta_copy_manual', INSTALL_COMMAND_MANUAL, '复制手动模式指令');
+        bindCopy('stmd_beta_oneclick_copy_cloud', INSTALL_ONECLICK_COMMAND, 'beta.copyCloudOneclick');
+        bindCopy('stmd_beta_oneclick_copy_android', installOneclickCommandAndroid, 'beta.copyAndroidOneclick');
+        bindCopy('stmd_beta_oneclick_copy_windows', INSTALL_ONECLICK_COMMAND_WINDOWS, 'beta.copyWindowsOneclick');
+        bindCopy('stmd_beta_copy', INSTALL_COMMAND, 'beta.copyCloudManual');
+        bindCopy('stmd_beta_copy_android', installCommandAndroid, 'beta.copyAndroidManual');
+        bindCopy('stmd_beta_copy_windows', INSTALL_COMMAND_WINDOWS, 'beta.copyWindowsManual');
+        bindCopy('stmd_beta_copy_manual', INSTALL_COMMAND_MANUAL, 'beta.copyManualMode');
         const uninstallButton = document.getElementById('stmd_backend_uninstall');
         if (uninstallButton && uninstallButton.dataset.bound !== '1') {
             uninstallButton.dataset.bound = '1';
@@ -789,8 +837,8 @@ ${rows}
                 await FeatureHost.applyFeatures();
                 for (const feature of BETA_FEATURES) {
                     this.setState(feature, feature.backend === false
-                        ? { state: 'ready', detail: '前端功能（不依赖后端）' }
-                        : { state: 'unknown', label: '已关闭', detail: '前端已关闭：不再探测后端（后端和已经物化的改动保持原样；重新勾选上方选项恢复）' });
+                        ? { state: 'ready', detail: t('beta.frontendFeature') }
+                        : { state: 'unknown', label: t('beta.stateOff'), detail: t('beta.frontendOffDetail') });
                 }
             }
             this.renderBackendMode();
@@ -842,7 +890,7 @@ ${rows}
         this._suggesting = true;
         if (button) {
             button.disabled = true;
-            button.textContent = '检测中…';
+            button.textContent = t('beta.detecting');
         }
         try {
             const result = await Backend.discover({ force: true });
@@ -850,7 +898,7 @@ ${rows}
                 this.renderBackendMode();
             } else if (button) {
                 button.dataset.ready = '';
-                button.textContent = '没检测到后端，点此重试';
+                button.textContent = t('beta.detectFailedRetry');
             }
         } finally {
             this._suggesting = false;
@@ -868,7 +916,7 @@ ${rows}
             // 否则开关一直停在「未检测」、复选框全灰。
             for (const feature of BETA_FEATURES) {
                 if (feature.backend === false) {
-                    this.setState(feature, { state: 'ready', detail: '前端功能（不依赖后端）' });
+                    this.setState(feature, { state: 'ready', detail: t('beta.frontendFeature') });
                 }
             }
             void this.suggestBackend();
@@ -906,8 +954,8 @@ ${rows}
         if (Backend.mode() !== 'installed') {
             for (const feature of BETA_FEATURES) {
                 this.setState(feature, feature.backend === false
-                    ? { state: 'ready', detail: '前端功能（不依赖后端）' }
-                    : { state: 'unknown', detail: '纯前端模式：未探测后端（勾选上方选项或点「检测本机后端」）' });
+                    ? { state: 'ready', detail: t('beta.frontendFeature') }
+                    : { state: 'unknown', detail: t('beta.pureNoProbeDetail') });
             }
             this.renderBackendMode();
             this.updateGuide();
@@ -919,8 +967,8 @@ ${rows}
         if (backendState !== 'ok') {
             for (const feature of BETA_FEATURES) {
                 this.setState(feature, backendState === 'missing'
-                    ? { state: 'missing', detail: '插件没有挂载（/api/plugins/tavern-tools 404）' }
-                    : { state: 'offline', detail: '后端不可达（网络错误 / 超时）' });
+                    ? { state: 'missing', detail: t('beta.pluginNotMounted') }
+                    : { state: 'offline', detail: t('beta.backendUnreachable') });
             }
             // 不能把运行环境行留在「检测中…」：后端没连上时它也得有个结论
             this._env = null;
@@ -1006,13 +1054,13 @@ ${rows}
         const el = document.getElementById('stmd_beta_env');
         if (!el) return;
         if (!this._env) {
-            el.textContent = '运行环境：未知（后端不可达）';
+            el.textContent = t('beta.runtimeUnknown');
             el.dataset.tone = 'idle';
             return;
         }
         el.textContent = this._env.viaProxy
-            ? '运行环境：反代（nginx，缓存/改写类优化可用）'
-            : '运行环境：直连（127.0.0.1:8000，反代类优化不可用）';
+            ? t('beta.runtimeProxy')
+            : t('beta.runtimeDirect');
         el.dataset.tone = this._env.viaProxy ? 'ok' : 'warn';
     },
 
@@ -1020,7 +1068,7 @@ ${rows}
         // 纯前端功能没有 probePath：不跳过后会请求 /undefined 拿到 404，
         // 于是「显示优化」整页显示「找不到后端」，还会把结论写进后端缓存。
         if (feature.backend === false) {
-            this.setState(feature, { state: 'ready', detail: '前端功能（不依赖后端）' });
+            this.setState(feature, { state: 'ready', detail: t('beta.frontendFeature') });
             return;
         }
         // 后端在 /status 里已经明确说「这台机器没有这项能力」：别再打这个接口，
@@ -1030,7 +1078,7 @@ ${rows}
             if (reported && reported.available === false) {
                 this.setState(feature, {
                     state: 'unavailable',
-                    detail: String(reported.reason || '这台服务器上没有这项能力'),
+                    detail: String(reported.reason || t('beta.capabilityMissing')),
                 });
                 return;
             }
@@ -1074,7 +1122,7 @@ ${rows}
         const http = classifyHttp(result.status);
         /** @type {{state: string, status?: any, detail?: string, body?: any}} */
         let classified = result.status === 0
-            ? { ...http, detail: `请求超时 / 网络不可达（${Math.round(PROBE_TIMEOUT_MS / 1000)} 秒）：后端可能慢、或被反代/CDN 拦住` }
+            ? { ...http, detail: t('beta.requestTimeout', { seconds: Math.round(PROBE_TIMEOUT_MS / 1000) }) }
             : http;
         if (http.state !== 'ok') {
             // 5xx 但后端说明了原因（脚本跑不起来 / 目录不存在）：这是「不可用」，
@@ -1090,7 +1138,7 @@ ${rows}
             classified = {
                 ...(interpreted || {
                     state: 'bad',
-                    detail: `HTTP 200，响应体：${JSON.stringify(result.body).slice(0, 160)}`,
+                    detail: t('beta.http200Body', { body: JSON.stringify(result.body).slice(0, 160) }),
                 }),
                 body: result.body,
             };
@@ -1232,7 +1280,7 @@ ${rows}
                 chip.textContent = feature.enabledStateLabel(enabled);
                 chip.dataset.tone = enabled ? 'ok' : 'off';
             } else if (enabled) {
-                chip.textContent = '已启用';
+                chip.textContent = t('beta.enabledState');
                 chip.dataset.tone = 'ok';
             }
         }
@@ -1246,7 +1294,7 @@ ${rows}
             toggle.checked = !pureFrontend && ready && enabled;
             // 折叠里的子项和补丁条目一样，用「已启用 / 已关闭」而不是「开启」
             const label = toggle.closest('.stmd-patch-toggle')?.querySelector('span');
-            if (label) label.textContent = toggle.checked ? '已启用' : '已关闭';
+            if (label) label.textContent = toggle.checked ? t('beta.enabledState') : t('beta.stateOff');
             // 两按钮与当前状态互斥：已启用时「启用」置灰、已关闭时「关闭」置灰；不可用时两个都置灰。
             for (const button of document.querySelectorAll?.(`[data-fold-toggle-id="${feature.id}"]`) || []) {
                 const want = button.dataset.foldToggle === 'on';
@@ -1309,7 +1357,7 @@ ${rows}
                             <div class="stmd-beta-line stmd-beta-effect" id="stmd_beta_${feature.id}_effect"></div>
                             <div class="stmd-beta-line stmd-beta-action-line" id="stmd_beta_${feature.id}_line"></div>
                             <div class="stmd-beta-actions">
-                                <button type="button" id="stmd_beta_${feature.id}_reload" style="display: none;">刷新页面</button>
+                                <button type="button" id="stmd_beta_${feature.id}_reload" style="display: none;">${t('beta.reloadPage')}</button>
                                 ${buttons}
                             </div>`;
     },
@@ -1365,12 +1413,7 @@ ${rows}
         for (let index = 0; index < targets.length; index += 1) {
             const target = targets[index];
             const answer = window.prompt(
-                `发现 ${index + 1}/${targets.length} 个需要确认的源码文件：\n${target}\n\n`
-                + '它不是当前版本的官方原版，可能被其他插件或手工修改过。\n'
-                + '1 是：先另存冲突快照，再替换这个文件并继续；\n'
-                + '2 否：不替换，停止本次补丁应用；本轮不写补丁源码（已完成的安装/更新保留）；\n'
-                + '3 跳过并继续：这个文件原样保留，继续处理其它文件。\n\n'
-                + '请输入 1、2 或 3。',
+                t('beta.conflictPrompt', { index: index + 1, total: targets.length, target }),
                 '2',
             );
             if (answer === null || answer === undefined) return null;
@@ -1386,8 +1429,8 @@ ${rows}
     skippedConflictText(items) {
         return (Array.isArray(items) ? items : []).map((item) => {
             const target = item?.target || String(item);
-            const reason = item?.source === 'upstream-original' ? '已经是新版官方原版，原样保留' : '被外部改过或来源不明，原样保留';
-            return `  · ${target}（${reason}）`;
+            const reason = item?.source === 'upstream-original' ? t('beta.skipReasonUpstream') : t('beta.skipReasonExternal');
+            return t('beta.skippedItem', { target, reason });
         }).join('\n');
     },
 
@@ -1396,7 +1439,7 @@ ${rows}
      * 补丁对账走新后端 /patches/reconcile；若用户选 2，更新本身已生效但本轮不写补丁。
      */
     async reconcilePatchesAfterUpdate(feature, extraNote = '') {
-        this.renderLine(feature, '更新完成，正在按当前补丁开关重新对账源码（只读预检）…');
+        this.renderLine(feature, t('beta.reconcilingReadOnly'));
         let result = await this.fetchJson('/api/plugins/tavern-tools/patches/reconcile', {
             method: 'POST', body: JSON.stringify({}), timeoutMs: 120000,
         });
@@ -1405,14 +1448,12 @@ ${rows}
                 const changed = Array.isArray(result.body.changed) ? result.body.changed : [];
                 const skipped = Array.isArray(result.body.skippedExternal) ? result.body.skippedExternal : [];
                 const serverChanged = changed.some((target) => /^src[\\/]/.test(String(target)));
-                let message = '更新完成';
-                if (changed.length) message += `，更新了 ${changed.length} 个补丁文件`;
-                message += serverChanged
-                    ? '；包含服务端补丁，需要重启酒馆后刷新页面才生效'
-                    : '，刷新页面即可生效';
-                if (skipped.length) message += `；跳过 ${skipped.length} 个冲突文件（原样保留）`;
-                message += '。';
-                if (extraNote) message += ` ${extraNote}`;
+                const message = t('beta.reconcileDone', {
+                    changed: changed.length ? t('beta.reconcileDoneChanged', { count: changed.length }) : '',
+                    scope: serverChanged ? t('beta.reconcileDoneServerScope') : t('beta.reconcileDoneClientScope'),
+                    skipped: skipped.length ? t('beta.reconcileDoneSkipped', { count: skipped.length }) : '',
+                    extra: extraNote ? ` ${extraNote}` : '',
+                });
                 await this.probe(feature);
                 this.renderLine(feature, message);
                 return true;
@@ -1423,10 +1464,13 @@ ${rows}
                 const decisions = await this.askConflictDecisions(conflicts);
                 if (!decisions) {
                     await this.probe(feature);
-                    this.renderLine(feature, `已停止本次补丁应用：没有写入任何补丁源码；已完成的更新保留。${extraNote ? ` ${extraNote}` : ''}`);
+                    this.renderLine(feature, t('beta.reconcileStopped', { extra: extraNote ? ` ${extraNote}` : '' }));
                     return false;
                 }
-                this.renderLine(feature, `已选择：替换 ${decisions.replaceTargets.length} 个、跳过 ${decisions.skipTargets.length} 个，正在重新对账…`);
+                this.renderLine(feature, t('beta.reconcileChoices', {
+                    replace: decisions.replaceTargets.length,
+                    skip: decisions.skipTargets.length,
+                }));
                 result = await this.fetchJson('/api/plugins/tavern-tools/patches/reconcile', {
                     method: 'POST',
                     body: JSON.stringify({ replaceExternal: decisions.replaceTargets, skipExternal: decisions.skipTargets }),
@@ -1434,13 +1478,13 @@ ${rows}
                 });
                 continue;
             }
-            const detail = result.body?.hint || result.body?.reason || (result.status ? `HTTP ${result.status}` : '后端没有回应');
+            const detail = result.body?.hint || result.body?.reason || (result.status ? `HTTP ${result.status}` : t('beta.backendNoResponse'));
             await this.probe(feature);
-            this.renderLine(feature, `更新已完成，但补丁对账没有成功：${detail}。可刷新页面后在「补丁总开关」里重试，或运行终端向导。${extraNote ? ` ${extraNote}` : ''}`);
+            this.renderLine(feature, t('beta.reconcileFailed', { detail, extra: extraNote ? ` ${extraNote}` : '' }));
             return false;
         }
         await this.probe(feature);
-        this.renderLine(feature, '补丁对账仍未完成；刷新页面后可再试，或在终端运行 stmd-wizard.mjs。');
+        this.renderLine(feature, t('beta.reconcileStillIncomplete'));
         return false;
     },
 
@@ -1449,20 +1493,27 @@ ${rows}
         const button = document.getElementById('stmd_backend_uninstall');
         const note = document.getElementById('stmd_backend_uninstall_note');
         if (button?.disabled) return;
-        if (note) note.textContent = '正在只读预检：会先尝试获取最新卸载器，再检查哪些补丁文件能安全还原…';
+        if (note) note.textContent = t('beta.preflightRunning');
         const pre = await this.fetchJson('/api/plugins/tavern-tools/uninstall/preflight', {
             method: 'POST', body: JSON.stringify({}), timeoutMs: 60000,
         });
         if (pre.status === 404) {
-            if (note) note.textContent = '这个后端还没有预检接口：请先在终端运行最新安装器或交互向导更新后端，再回来卸载；本次没有卸载任何东西。';
+            if (note) note.textContent = t('beta.preflightNoEndpoint');
             return;
         }
         if (pre.status !== 200 || !pre.body?.ok) {
             if (note) {
-                const reason = pre.body?.hint || pre.body?.reason || (pre.status ? `HTTP ${pre.status}` : '后端没有回应');
-                const first = Array.isArray(pre.body?.errors) && pre.body.errors[0]
-                    ? `${pre.body.errors[0].target ? `${pre.body.errors[0].target}：` : ''}${pre.body.errors[0].reason || ''}` : '';
-                note.textContent = `预检未通过：${reason}${first ? `（${first}）` : ''}。没有卸载任何东西。`;
+                const reason = pre.body?.hint || pre.body?.reason || (pre.status ? `HTTP ${pre.status}` : t('beta.backendNoResponse'));
+                const firstError = Array.isArray(pre.body?.errors) && pre.body.errors[0] ? pre.body.errors[0] : null;
+                const first = firstError
+                    ? (firstError.target
+                        ? t('beta.errorWithTarget', { target: firstError.target, reason: firstError.reason || '' })
+                        : (firstError.reason || ''))
+                    : '';
+                note.textContent = t('beta.preflightFailed', {
+                    reason,
+                    error: first ? t('beta.errorParenthetical', { error: first }) : '',
+                });
             }
             return;
         }
@@ -1470,22 +1521,28 @@ ${rows}
         const skipped = Array.isArray(pre.body.skippedExternal) ? pre.body.skippedExternal : [];
         const sync = pre.body.controlSync || {};
         const syncLine = sync.offline
-            ? `网络不可用或拉取超时：本次使用手机现有的卸载器${sync.localVersion ? ` ${sync.localVersion}` : ''} 继续。`
-            : sync.updated ? `已先更新卸载器到最新提交（${sync.localVersion || '最新'}）。` : '';
-        let summary = `预检通过：可以还原 ${restored.length} 个属于我们的文件。`;
-        if (skipped.length) summary += `\n有 ${skipped.length} 个文件不是我们的当前补丁，卸载时会原样保留：\n${this.skippedConflictText(skipped.slice(0, 8))}${skipped.length > 8 ? `\n  …等 ${skipped.length} 个` : ''}`;
+            ? t('beta.uninstallerOffline', { version: sync.localVersion ? ` ${sync.localVersion}` : '' })
+            : sync.updated ? t('beta.uninstallerUpdated', { version: sync.localVersion || t('beta.latest') }) : '';
+        let summary = t('beta.preflightPassed', { count: restored.length });
+        if (skipped.length) {
+            summary += t('beta.preflightSkipped', {
+                count: skipped.length,
+                list: this.skippedConflictText(skipped.slice(0, 8)),
+                more: skipped.length > 8 ? t('beta.preflightMoreSkipped', { count: skipped.length }) : '',
+            });
+        }
         if (syncLine) summary += `\n\n${syncLine}`;
-        if (!window.confirm(`${summary}\n\n会停掉辅助服务、摘掉头像插件和后端插件，并删除后端程序。前端小美化集、角色卡和聊天数据不受影响。\n\n继续卸载吗？\n“确定”=继续；“取消”=停止，不写任何东西。`)) {
-            if (note) note.textContent = '已取消，没有卸载。';
+        if (!window.confirm(t('beta.uninstallConfirm', { summary }))) {
+            if (note) note.textContent = t('beta.uninstallCancelled');
             return;
         }
-        const purge = window.confirm(
-            '是否同时彻底删除后端备份和归档？\n\n'
-            + '“确定”=彻底删除 ROOT 中的备份、归档和后端数据，不可恢复。\n'
-            + '“取消”=只卸载程序，保留备份（推荐）。',
-        );
+        const purge = window.confirm(t('beta.purgeConfirm'));
         if (button) button.disabled = true;
-        if (note) note.textContent = `正在卸载：还原源码、停辅助服务、删除插件…${purge ? '并会删除备份' : '并保留备份'}`;
+        if (note) {
+            note.textContent = t('beta.uninstalling', {
+                mode: purge ? t('beta.uninstallPurgeMode') : t('beta.uninstallKeepMode'),
+            });
+        }
         // 还原补丁 + 跑清理脚本可能超过探测用的 12 秒超时，这里单独放宽。
         const result = await this.fetchJson('/api/plugins/tavern-tools/uninstall', {
             method: 'POST', body: JSON.stringify({ purge }), timeoutMs: 120000,
@@ -1494,16 +1551,17 @@ ${rows}
         if (http.state !== 'ok' || !result.body?.ok) {
             if (button) button.disabled = false;
             if (note) {
-                const detail = result.body?.reason || (result.status ? `HTTP ${result.status}` : '后端没有回应');
-                const tail = result.body?.output ? `：${String(result.body.output).slice(-300)}` : '';
-                const skippedTail = result.body?.skippedExternal?.length ? `；跳过 ${result.body.skippedExternal.length} 个文件（原样保留）` : '';
-                note.textContent = `卸载失败：${detail}${tail}${skippedTail}`;
+                const detail = result.body?.reason || (result.status ? `HTTP ${result.status}` : t('beta.backendNoResponse'));
+                const tail = result.body?.output ? t('beta.outputSuffix', { output: String(result.body.output).slice(-300) }) : '';
+                const skippedTail = result.body?.skippedExternal?.length
+                    ? t('beta.uninstallSkipped', { count: result.body.skippedExternal.length }) : '';
+                note.textContent = t('beta.uninstallFailed', { detail, tail, skipped: skippedTail });
             }
             return;
         }
-        const backupNote = result.body?.purged ? '备份和归档已按选择删除。' : '备份和归档已保留。';
+        const backupNote = result.body?.purged ? t('beta.backupPurged') : t('beta.backupKept');
         if (result.body?.restarting) {
-            if (note) note.textContent = `后端已卸载，${backupNote}酒馆正在重启…`;
+            if (note) note.textContent = t('beta.uninstalledRestarting', { backup: backupNote });
             await new Promise((resolve) => setTimeout(resolve, RESTART_GRACE_MS));
             let gone = false;
             for (let i = 0; i < RESTART_MAX_POLLS; i += 1) {
@@ -1514,7 +1572,7 @@ ${rows}
                 await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
             }
             if (gone) {
-                if (note) note.textContent = '已卸载，正在刷新页面…';
+                if (note) note.textContent = t('beta.uninstalledReloading');
                 try {
                     Backend.setMode('none');
                     Backend.clear();
@@ -1523,12 +1581,12 @@ ${rows}
                 location.reload();
                 return;
             }
-            if (note) note.textContent = `卸载已完成，${backupNote}但没等到酒馆恢复：请手动重启后刷新页面。`;
+            if (note) note.textContent = t('beta.uninstalledNoRestart', { backup: backupNote });
             if (button) button.disabled = false;
             return;
         }
         // Windows 手动模式没有自动重启通道：安装器已经清理完，用户重启一次酒馆即可。
-        if (note) note.textContent = `后端已卸载，${backupNote}请手动重启酒馆，然后刷新页面。`;
+        if (note) note.textContent = t('beta.uninstalledManualRestart', { backup: backupNote });
     },
 
     /**
@@ -1540,7 +1598,7 @@ ${rows}
         const reload = panel?.querySelector(`#stmd_beta_${feature.id}_reload`);
         const started = Date.now();
         const elapsed = () => Math.max(1, Math.round((Date.now() - started) / 1000));
-        this.renderLine(feature, '正在更新并等待酒馆重启回来…');
+        this.renderLine(feature, t('beta.updatingWaiting'));
 
         const alive = async () => {
             // 用不需要联网的本地健康检查判断“新进程回来了”。
@@ -1558,24 +1616,31 @@ ${rows}
         await new Promise((resolve) => setTimeout(resolve, RESTART_GRACE_MS));
         for (let i = 0; i < RESTART_MAX_POLLS; i += 1) {
             if (await alive()) {
-                this.renderLine(feature, `重启完成（约 ${elapsed()} 秒），正在刷新状态…`);
+                this.renderLine(feature, t('beta.restartComplete', { seconds: elapsed() }));
                 if (reload) reload.style.display = '';
                 await this.probe(feature);
                 return true;
             }
-            let detail = `正在更新并等待酒馆重启回来…已等 ${elapsed()} 秒`;
+            let detail = t('beta.updatingWaitingElapsed', { seconds: elapsed() });
             if (feature.id === 'tavernUpdate') {
                 // 酒馆本体升级是 install.sh 在后台跑：读它写的进度文件，显示抓取 / 检出 / 装依赖 / 物化 / 重启到哪了。
                 const stepResult = await this.fetchJson('/api/plugins/tavern-tools/update/tavern/progress', {
                     method: 'GET', timeoutMs: 1500,
                 });
                 const step = stepResult.status === 200 ? stepResult.body : null;
-                if (step?.label) detail = `升级第 ${step.index}/${step.total} 步：${step.label}…已等 ${elapsed()} 秒`;
+                if (step?.label) {
+                    detail = t('beta.upgradeStepProgress', {
+                        index: step.index,
+                        total: step.total,
+                        label: upgradeStepLabel(step),
+                        seconds: elapsed(),
+                    });
+                }
             }
             this.renderLine(feature, detail);
             await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
         }
-        this.renderLine(feature, '更新超时：等了约 60 秒仍连不上…请手动刷新页面；还是不行就检查酒馆进程是否在运行');
+        this.renderLine(feature, t('beta.updateTimeout'));
         if (reload) reload.style.display = '';
         return false;
     },
@@ -1593,13 +1658,15 @@ ${rows}
         const updateAction = action.method === 'POST'
             && /\/api\/plugins\/tavern-tools\/update(?:\/tavern)?$/.test(String(action.path || ''));
         this.renderLine(feature, updateAction
-            ? '正在自动撤离（还原源码、停辅助服务）…'
+            ? t('beta.withdrawing')
             : `${action.label}…`);
         let ticker = null;
         if (updateAction) {
             const requestStarted = Date.now();
             ticker = setInterval(() => {
-                this.renderLine(feature, `正在更新：自动撤离并更新代码…已等 ${Math.max(1, Math.round((Date.now() - requestStarted) / 1000))} 秒`);
+                this.renderLine(feature, t('beta.updatingElapsed', {
+                    seconds: Math.max(1, Math.round((Date.now() - requestStarted) / 1000)),
+                }));
             }, 1000);
         }
         let result;
@@ -1618,10 +1685,13 @@ ${rows}
             const decisions = await this.askConflictDecisions(targets);
             if (!decisions) {
                 await this.probe(feature);
-                this.renderLine(feature, '已停止本次补丁应用：没有写入任何补丁源码；已完成的安装/更新保留。');
+                this.renderLine(feature, t('beta.patchesStoppedInstallUpdate'));
                 return false;
             }
-            this.renderLine(feature, `已选择：替换 ${decisions.replaceTargets.length} 个、跳过 ${decisions.skipTargets.length} 个，正在重试…`);
+            this.renderLine(feature, t('beta.reconcileChoicesRetry', {
+                replace: decisions.replaceTargets.length,
+                skip: decisions.skipTargets.length,
+            }));
             result = await this.fetchJson(action.path, {
                 method: action.method,
                 body: JSON.stringify({
@@ -1635,7 +1705,7 @@ ${rows}
         if (http.state !== 'ok') {
             // 5xx 且后端说明了原因（比如脚本跑不起来）：当成「不可用」，把原因显示出来。
             if (result.body && result.body.reason) {
-                const tail = result.body.output ? `：${String(result.body.output).slice(-500)}` : '';
+                const tail = result.body.output ? t('beta.outputSuffix', { output: String(result.body.output).slice(-500) }) : '';
                 this.setState(feature, { state: 'unavailable', detail: `${String(result.body.hint || result.body.reason)}${tail}` });
                 return false;
             }
@@ -1653,12 +1723,12 @@ ${rows}
         if (result.body?.restarting) {
             const frontends = result.body?.frontends;
             let frontNote = '';
-            if (frontends?.failed > 0) frontNote = `注意：有 ${frontends.failed} 份前端扩展没更新成功，请到酒馆扩展管理器更新。`;
-            else if (frontends && frontends.found === 0) frontNote = '前端扩展不是 Git 安装，没自动更新；请在酒馆扩展管理器里更新。';
+            if (frontends?.failed > 0) frontNote = t('beta.frontendsFailed', { failed: frontends.failed });
+            else if (frontends && frontends.found === 0) frontNote = t('beta.frontEndNotGit');
             const restarted = await this.waitForRestart(feature);
             if (restarted && result.body?.withdraw?.withdrawn) {
                 // 更新前自动还原源码时把辅助服务停了（撤离）；新进程回来了就让它们恢复。
-                this.renderLine(feature, '重启完成，正在恢复辅助服务…');
+                this.renderLine(feature, t('beta.restartRestoringServices'));
                 await this.fetchJson('/api/plugins/tavern-tools/patches/unpark', { method: 'POST', body: '{}' });
             }
             let reconciled = false;
@@ -1668,12 +1738,12 @@ ${rows}
             }
             if (restarted) {
                 // 更新前源码被自动还原 / 更新后可能重新物化：补丁总开关的显示要跟着刷新。
-                if (!reconciled) this.renderLine(feature, '正在刷新补丁总开关状态…');
+                if (!reconciled) this.renderLine(feature, t('beta.refreshingPatchSwitch'));
                 const patchMode = BETA_FEATURES.find((item) => item.id === 'patchMode');
                 if (patchMode) await this.probe(patchMode);
             }
             if (restarted && !reconciled) {
-                this.renderLine(feature, `更新完成，点「刷新页面」加载新版本。${frontNote ? ` ${frontNote}` : ''}`);
+                this.renderLine(feature, t('beta.updateCompleteReload', { frontNote: frontNote ? ` ${frontNote}` : '' }));
             }
             return restarted;
         }
@@ -1689,15 +1759,15 @@ ${rows}
 
     /** 通用回执兜底：功能自己没给 formatResult 时才走这里。 */
     formatActionMessage(action, body) {
-        if (!body) return action.method === 'GET' ? '状态已刷新' : '完成';
-        if (body.restarting) return '已更新，正在重启酒馆（页面会断开几秒，稍后刷新即可）';
+        if (!body) return action.method === 'GET' ? t('beta.statusRefreshed') : t('beta.done');
+        if (body.restarting) return t('beta.updatedRestarting');
         if (body.hint) return String(body.hint);
         if (Array.isArray(body.deleted)) {
             return body.dryRun
-                ? `预览：会删 ${body.wouldDelete ?? 0} 份，省 ${body.savedMB ?? 0} MB`
-                : `已删 ${body.deleted.length} 份，省 ${body.savedMB ?? 0} MB`;
+                ? t('beta.previewDelete', { count: body.wouldDelete ?? 0, mb: body.savedMB ?? 0 })
+                : t('beta.deletedStats', { count: body.deleted.length, mb: body.savedMB ?? 0 });
         }
-        if (body.dryRun === true) return '预览完成（没有真的删/改）';
-        return action.method === 'GET' ? '状态已刷新' : '完成';
+        if (body.dryRun === true) return t('beta.previewComplete');
+        return action.method === 'GET' ? t('beta.statusRefreshed') : t('beta.done');
     },
 };

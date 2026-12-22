@@ -11,6 +11,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { clearFolderBackdrops, syncFolderBackdrops } from './FolderBackdrop.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { wiFolders: true };
 const LIST_ID = 'world_popup_entries_list';
@@ -235,15 +236,15 @@ export const WorldInfoFolders = {
         head.dataset.stmdGroup = group.id;
         head.dataset.stmdName = group.name;
         const enabled = members.filter(entryIsEnabled).length;
-        head.title = `${group.name}（已启用 ${enabled} / 共 ${members.length}）`;
+        head.title = t('worldInfoFolders.headerTitle', { name: group.name, enabled, total: members.length });
         head.innerHTML = `
             <span class="stmd-wi-folder-chevron ${group.collapsed ? 'collapsed' : ''}">▾</span>
             <span class="stmd-wi-folder-name">${escapeHtml(group.name)}</span>
             <span class="stmd-wi-folder-count">${countLabel(members)}</span>
             <span class="stmd-wi-folder-actions">
-                <span class="stmd-wi-folder-power" data-wi-folder-action="power" title="${isOff ? '开启文件夹（参与生成）' : '关闭文件夹（不参与生成，不动每条开关）'}">${isOff ? '○' : '◉'}</span>
-                <span class="stmd-wi-folder-rename" data-wi-folder-action="rename" title="重命名文件夹">✎</span>
-                <span class="stmd-wi-folder-del" data-wi-folder-action="delete" title="取消文件夹分组">×</span>
+                <span class="stmd-wi-folder-power" data-wi-folder-action="power" title="${isOff ? t('worldInfoFolders.enableFolder') : t('worldInfoFolders.disableFolder')}">${isOff ? '○' : '◉'}</span>
+                <span class="stmd-wi-folder-rename" data-wi-folder-action="rename" title="${t('worldInfoFolders.renameFolder')}">✎</span>
+                <span class="stmd-wi-folder-del" data-wi-folder-action="delete" title="${t('worldInfoFolders.deleteFolder')}">×</span>
             </span>`;
         head.addEventListener('click', (event) => {
             const target = /** @type {Element} */ (event.target);
@@ -276,7 +277,7 @@ export const WorldInfoFolders = {
             const count = head.querySelector('.stmd-wi-folder-count');
             if (count) count.textContent = countLabel(members);
             const enabled = members.filter(entryIsEnabled).length;
-            head.title = `${head.dataset.stmdName || ''}（已启用 ${enabled} / 共 ${members.length}）`;
+            head.title = t('worldInfoFolders.headerTitle', { name: head.dataset.stmdName || '', enabled, total: members.length });
         }
     },
 
@@ -294,7 +295,7 @@ export const WorldInfoFolders = {
 
     renameGroup(group) {
         if (!group) return;
-        const name = prompt('重命名文件夹', group.name);
+        const name = prompt(t('worldInfoFolders.renameFolder'), group.name);
         if (!name || !name.trim()) return;
         group.name = name.trim();
         const api = getGroupsApi();

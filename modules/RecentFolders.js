@@ -14,6 +14,7 @@ import {
 } from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
+import { t } from './shared/messages.js';
 
 // Turns the home screen's "recent chats" list into character folders:
 // one row per character (newest activity first), expanding into every chat of
@@ -364,7 +365,7 @@ export const RecentFoldersModule = {
         const avatar = chat.avatar || avatarOverride || '';
         const index = characters?.findIndex(c => c.avatar === avatar) ?? -1;
         if (index === -1) return;
-        const next = window.prompt('重命名聊天', chatName);
+        const next = window.prompt(t('recentFolders.renameChat'), chatName);
         if (!next || next.trim() === '' || next === chatName) return;
         try {
             await renameGroupOrCharacterChat({
@@ -384,7 +385,7 @@ export const RecentFoldersModule = {
         const avatar = chat.avatar || avatarOverride || '';
         const index = characters?.findIndex(c => c.avatar === avatar) ?? -1;
         if (index === -1) return;
-        if (!window.confirm(`确定要删除聊天「${chatName}」吗？`)) return;
+        if (!window.confirm(t('recentFolders.deleteChatConfirm', { name: chatName }))) return;
         try {
             const file = this.chatFileOf({ dataset: { file: chatName } });
             await this.deleteChatFile(avatar, file);
@@ -425,7 +426,7 @@ export const RecentFoldersModule = {
             headers: getRequestHeaders(),
             body: JSON.stringify({ avatar_url: avatar, chatfile }),
         });
-        if (!response.ok) throw new Error(`删除失败：HTTP ${response.status}`);
+        if (!response.ok) throw new Error(t('recentFolders.deleteFailedHttp', { status: response.status }));
     },
 
     /** Drops the rows of deleted chats; ST's own list is not re-fetched for us. */
@@ -465,8 +466,8 @@ export const RecentFoldersModule = {
         const menu = document.createElement('div');
         menu.className = 'stmd-delete-menu';
         menu.innerHTML = `
-            <button type="button" class="menu_button stmd-delete-all">删除整个文件夹</button>
-            <button type="button" class="menu_button stmd-delete-pick">选择要删除的聊天</button>`;
+            <button type="button" class="menu_button stmd-delete-all">${t('recentFolders.deleteFolderLabel')}</button>
+            <button type="button" class="menu_button stmd-delete-pick">${t('recentFolders.selectChatsToDelete')}</button>`;
         const rect = head.getBoundingClientRect();
         menu.style.top = `${window.scrollY + rect.bottom + 4}px`;
         menu.style.left = `${window.scrollX + Math.max(8, rect.right - 180)}px`;
@@ -501,7 +502,7 @@ export const RecentFoldersModule = {
         body.classList.add('stmd-selecting');
         body.querySelector('.stmd-select-bar').style.display = 'flex';
         body.querySelectorAll('.stmd-selected').forEach(row => row.classList.remove('stmd-selected'));
-        body.querySelector('.stmd-select-count').textContent = '已选 0 项';
+        body.querySelector('.stmd-select-count').textContent = t('recentFolders.selectedCount', { count: 0 });
 
 
 
@@ -518,7 +519,7 @@ export const RecentFoldersModule = {
                 row.classList.toggle('stmd-selected', box.checked);
                 const count = body.querySelectorAll('.recentChat.stmd-selected').length;
                 const label = body.querySelector('.stmd-select-count');
-                if (label) label.textContent = `已选 ${count} 项`;
+                if (label) label.textContent = t('recentFolders.selectedCount', { count });
             });
             wrap.addEventListener('click', (event) => event.stopPropagation());
             wrap.appendChild(box);
@@ -542,7 +543,7 @@ export const RecentFoldersModule = {
 
         if (rows.length === 0) return;
         if (index === -1) return;
-        const confirmed = window.confirm(`确定删除选中的 ${rows.length} 个聊天吗？删除后无法恢复。`);
+        const confirmed = window.confirm(t('recentFolders.deleteSelectedConfirm', { count: rows.length }));
 
         if (!confirmed) return;
 
@@ -576,16 +577,16 @@ export const RecentFoldersModule = {
             chats = await this.fetchAllChats(folder.avatar);
         } catch (error) {
             console.error('[模块-主页文件夹] 读取全部聊天失败:', error);
-            window.toastr?.error?.('读取该角色的全部聊天失败，未删除任何记录');
+            window.toastr?.error?.(t('recentFolders.readAllFailed'));
             return;
         }
         const list = (chats || []).filter(chat => chat && (chat.file_name || chat.chat_name));
         const count = list.length;
         if (!count) {
-            window.toastr?.info?.('该角色没有聊天记录');
+            window.toastr?.info?.(t('recentFolders.noChats'));
             return;
         }
-        const message = `确定要删除「${folder.name}」的全部聊天记录吗？\n共 ${count} 个聊天，删除后无法恢复。`;
+        const message = t('recentFolders.deleteAllConfirm', { name: folder.name, count });
         if (!window.confirm(message)) return;
 
         const files = list.map(chat => String(chat.file_name || chat.chat_name || ''));
@@ -599,7 +600,7 @@ export const RecentFoldersModule = {
         const failed = results.filter(item => item.status === 'rejected').length;
         if (failed > 0) {
             console.warn(`[模块-主页文件夹] ${failed} 个聊天删除失败`);
-            window.toastr?.warning?.(`${failed} 个聊天删除失败，请稍后重试`);
+            window.toastr?.warning?.(t('recentFolders.deleteFailedCount', { count: failed }));
         }
         this.refresh();
     },
@@ -631,7 +632,7 @@ export const RecentFoldersModule = {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'menu_button menu_button_icon showMoreChats stmd-show-more';
-        button.title = `还有 ${count} 个角色`;
+        button.title = t('recentFolders.moreCharacters', { count });
         button.innerHTML = '<small class="fa-solid fa-chevron-down fa-fw fa-1x"></small>';
         button.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -657,7 +658,7 @@ export const RecentFoldersModule = {
                 }
             });
             button.classList.toggle('rotated', !rotated);
-            button.title = rotated ? `还有 ${count} 个角色` : '收起';
+            button.title = rotated ? t('recentFolders.moreCharacters', { count }) : t('common.collapse');
         });
         return button;
     },
@@ -682,16 +683,16 @@ export const RecentFoldersModule = {
                         <strong class="characterName">${escape(folder.name)}</strong>
                     </div>
                     <div class="chatActions">
-                        <button class="menu_button menu_button_icon pinChat stmd-folder-pin ${folder.pinned ? 'active' : ''}" title="置顶角色" type="button">
+                        <button class="menu_button menu_button_icon pinChat stmd-folder-pin ${folder.pinned ? 'active' : ''}" title="${t('recentFolders.pinCharacter')}" type="button">
                             <i class="fa-solid fa-thumbtack fa-fw"></i>
                         </button>
-                        <button class="menu_button menu_button_icon deleteChat stmd-folder-delete" title="删除该角色的全部聊天" type="button">
+                        <button class="menu_button menu_button_icon deleteChat stmd-folder-delete" title="${t('recentFolders.deleteAllOfCharacter')}" type="button">
                             <i class="fa-solid fa-trash fa-fw"></i>
                         </button>
                     </div>
                 </div>
                 <div class="stmd-folder-meta">
-                    <span class="stmd-folder-count">${folder.chats.length} 个聊天</span>
+                    <span class="stmd-folder-count">${t('recentFolders.chatCount', { count: folder.chats.length })}</span>
                     <span class="stmd-folder-progress"></span>
                 </div>
             </div>
@@ -705,7 +706,7 @@ export const RecentFoldersModule = {
         newChat.className = 'stmd-new-chat';
         newChat.setAttribute('role', 'button');
         newChat.tabIndex = 0;
-        newChat.innerHTML = '<i class="fa-solid fa-plus"></i><span>创建新聊天</span>';
+        newChat.innerHTML = `<i class="fa-solid fa-plus"></i><span>${t('recentFolders.newChat')}</span>`;
         newChat.addEventListener('click', (event) => {
             event.stopPropagation();
             void this.startNewChat(folder);
@@ -717,9 +718,9 @@ export const RecentFoldersModule = {
         selectBar.className = 'stmd-select-bar';
         selectBar.style.display = 'none';
         selectBar.innerHTML = `
-            <span class="stmd-select-count">已选 0 项</span>
-            <button type="button" class="menu_button stmd-select-delete">删除</button>
-            <button type="button" class="menu_button stmd-select-cancel">取消</button>`;
+            <span class="stmd-select-count">${t('recentFolders.selectedCount', { count: 0 })}</span>
+            <button type="button" class="menu_button stmd-select-delete">${t('recentFolders.deleteLabel')}</button>
+            <button type="button" class="menu_button stmd-select-cancel">${t('recentFolders.cancel')}</button>`;
         body.appendChild(selectBar);
 
         // Rows are created lazily: a closed folder renders nothing, and an open
@@ -826,7 +827,7 @@ export const RecentFoldersModule = {
         const total = await this.fetchTotal(avatar);
         if (total === null || !head?.isConnected) return;
         const span = head.querySelector('.stmd-folder-count');
-        if (span) span.textContent = `${total} 个聊天`;
+        if (span) span.textContent = t('recentFolders.chatCount', { count: total });
     },
 
     /** Full chat list (with metadata) for one character; fetched on demand. */
@@ -891,7 +892,7 @@ export const RecentFoldersModule = {
             const shown = body.querySelectorAll('.recentChat').length;
             this.showProgress(head, shown, all.length);
             const countSpan = head.querySelector('.stmd-folder-count');
-            if (countSpan) countSpan.textContent = `${all.length} 个聊天`;
+            if (countSpan) countSpan.textContent = t('recentFolders.chatCount', { count: all.length });
         } catch (e) {
             console.warn('[模块-主页文件夹] 加载更多失败:', e);
         } finally {
@@ -943,13 +944,13 @@ export const RecentFoldersModule = {
                     </div>
                     <small class="chatDate" title="${escape(dateLong)}">${escape(dateShort)}</small>
                     <div class="chatActions">
-                        <button class="menu_button menu_button_icon pinChat ${pinned ? 'active' : ''}" title="置顶聊天" type="button">
+                        <button class="menu_button menu_button_icon pinChat ${pinned ? 'active' : ''}" title="${t('recentFolders.pinChat')}" type="button">
                             <i class="fa-solid fa-thumbtack fa-fw"></i>
                         </button>
-                        <button class="menu_button menu_button_icon renameChat" title="重命名聊天" type="button">
+                        <button class="menu_button menu_button_icon renameChat" title="${t('recentFolders.renameChat')}" type="button">
                             <i class="fa-solid fa-pen-to-square fa-fw"></i>
                         </button>
-                        <button class="menu_button menu_button_icon deleteChat" title="删除聊天" type="button">
+                        <button class="menu_button menu_button_icon deleteChat" title="${t('recentFolders.deleteChat')}" type="button">
                             <i class="fa-solid fa-trash fa-fw"></i>
                         </button>
                     </div>
@@ -1023,12 +1024,12 @@ export const RecentFoldersModule = {
         return `
             <div class="stmd-folders-settings">
                 <div class="sub-setting-description">
-                    把主页的「最近聊天」改成按角色分组：每个角色一个文件夹，展开后可以看到该角色的全部聊天。
+                    ${t('recentFolders.settingsDescription')}
                 </div>
-                <label class="stmd-field-label" for="stmd_folders_max">初始显示的角色数量（其余点「展开更多」显示）</label>
+                <label class="stmd-field-label" for="stmd_folders_max">${t('recentFolders.settingsMaxFolders')}</label>
                 <input id="stmd_folders_max" class="text_pole" type="number" min="1" max="20" step="1" value="${Number(settings.maxFolders) || 3}">
                 <div class="sub-setting-description">
-                    每次拉取的最近聊天条数（决定能覆盖多少旧聊天）：
+                    ${t('recentFolders.settingsMaxChats')}
                 </div>
                 <input id="stmd_folders_chats" class="text_pole" type="number" min="20" max="1000" step="10" value="${Number(settings.maxChats) || 200}">
             </div>`;

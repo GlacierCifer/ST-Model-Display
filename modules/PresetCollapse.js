@@ -10,6 +10,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { presetCollapse: true };
 const FOLD_CLASS = 'stmd-preset-fold';
@@ -102,9 +103,9 @@ export const PresetCollapse = {
         details.className = FOLD_CLASS;
         details.innerHTML = `
             <summary>
-                <span class="stmd-preset-fold-title">预设设置</span>
-                <small>采样 · 上下文 · Logit 偏置</small>
-                <span class="stmd-preset-fold-hint">点开调整</span>
+                <span class="stmd-preset-fold-title">${t('presetCollapse.title')}</span>
+                <small>${t('presetCollapse.subtitle')}</small>
+                <span class="stmd-preset-fold-hint">${t('presetCollapse.hint')}</span>
             </summary>
             <div class="${BODY_CLASS}"></div>`;
         const body = details.querySelector(`.${BODY_CLASS}`);

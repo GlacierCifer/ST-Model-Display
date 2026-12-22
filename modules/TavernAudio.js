@@ -30,6 +30,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '
 // @ts-expect-error -- ST runtime module has no type declarations
 import { SlashCommandEnumValue } from '../../../../slash-commands/SlashCommandEnumValue.js';
 import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
+import { t } from './shared/messages.js';
 
 const AUDIO_TYPES = ['bgm', 'ambient'];
 const AUDIO_MODES = ['repeat_one', 'repeat_all', 'shuffle', 'play_one_and_stop'];
@@ -37,18 +38,32 @@ const CHANNEL_DEFAULTS = {
     bgm: { enabled: true, mode: 'repeat_all', muted: false, volume: 50 },
     ambient: { enabled: true, mode: 'play_one_and_stop', muted: false, volume: 50 },
 };
-const CHANNEL_LABELS = { bgm: '背景音乐', ambient: '环境音' };
-const MODE_LABELS = {
-    repeat_one: '单曲循环',
-    repeat_all: '列表循环',
-    shuffle: '随机播放',
-    play_one_and_stop: '播完停止',
+const CHANNEL_LABEL_KEYS = { bgm: 'tavernAudio.channel.bgm', ambient: 'tavernAudio.channel.ambient' };
+const MODE_LABEL_KEYS = {
+    repeat_one: 'tavernAudio.mode.repeat_one',
+    repeat_all: 'tavernAudio.mode.repeat_all',
+    shuffle: 'tavernAudio.mode.shuffle',
+    play_one_and_stop: 'tavernAudio.mode.play_one_and_stop',
 };
-const MEDIA_ERROR_TEXT = {
-    1: '音频加载被中止',
-    2: '网络错误',
-    3: '音频解码失败',
-    4: '音频链接不可用或格式不支持',
+const MEDIA_ERROR_KEYS = {
+    1: 'tavernAudio.error.aborted',
+    2: 'tavernAudio.error.network',
+    3: 'tavernAudio.error.decode',
+    4: 'tavernAudio.error.unsupported',
+};
+const ARIA_KEYS = {
+    bgm: {
+        progress: 'tavernAudio.aria.bgmProgress',
+        current: 'tavernAudio.aria.bgmCurrent',
+        mode: 'tavernAudio.aria.bgmMode',
+        volume: 'tavernAudio.aria.bgmVolume',
+    },
+    ambient: {
+        progress: 'tavernAudio.aria.ambientProgress',
+        current: 'tavernAudio.aria.ambientCurrent',
+        mode: 'tavernAudio.aria.ambientMode',
+        volume: 'tavernAudio.aria.ambientVolume',
+    },
 };
 
 const MISC_KEY = 'misc_beautify';
@@ -419,12 +434,12 @@ function onAudioError(type) {
     const state = runtime.states[type];
     if (!audio || !state.src || !audio.error) return;
     const mediaError = audio.error;
-    const text = MEDIA_ERROR_TEXT[mediaError.code] || '音频加载失败';
+    const text = t(MEDIA_ERROR_KEYS[mediaError.code] || 'tavernAudio.error.loadFailed');
     state.error = text;
     state.playing = false;
     state.actualPlaying = false;
     state.playToken++;
-    warn(`${CHANNEL_LABELS[type]}加载失败：${text}`, state.src, mediaError.message || '');
+    warn(`${t(CHANNEL_LABEL_KEYS[type])}加载失败：${text}`, state.src, mediaError.message || '');
     syncUiState();
 }
 
@@ -432,14 +447,14 @@ function handlePlayRejection(type, error, token) {
     const state = runtime.states[type];
     if (token !== state.playToken) return; // 已经被暂停 / 切歌 / 新一轮 play 覆盖
     if (error && error.name === 'AbortError') return; // 很常见：load() 打断了上一次 play()
-    let message = error && error.message ? String(error.message) : '播放失败';
+    let message = error && error.message ? String(error.message) : t('tavernAudio.playbackFailed');
     if (error && error.name === 'NotAllowedError') {
-        message = '浏览器阻止了自动播放（需要一次用户手势）';
+        message = t('tavernAudio.autoplayBlocked');
     }
     state.playing = false;
     state.actualPlaying = false;
     state.error = message;
-    warn(`${CHANNEL_LABELS[type]}播放失败：${message}`);
+    warn(`${t(CHANNEL_LABEL_KEYS[type])}播放失败：${message}`);
     syncUiState();
 }
 
@@ -684,7 +699,7 @@ function isEnabled() {
 }
 
 function setEnabled(enabled) {
-    if (enabled && !confirmTavernHelperConflict('音频播放器')) return false;
+    if (enabled && !confirmTavernHelperConflict(t('tavernAudio.title'))) return false;
     const config = ensureGlobalConfig();
     const next = Boolean(enabled);
     if (config.enabled !== next) {
@@ -1135,13 +1150,13 @@ function statusText(type) {
     const config = ensureGlobalConfig();
     const channel = config[type];
     const state = runtime.states[type];
-    if (!config.enabled) return '总开关已关闭';
-    if (!channel.enabled) return '通道已关闭';
-    if (state.error) return `出错：${state.error}`;
-    if (!runtime.playlists[type].length) return '播放列表为空';
-    if (!state.src) return '未选择曲目';
-    if (state.playing) return state.actualPlaying ? '播放中' : '加载中…';
-    return '已暂停';
+    if (!config.enabled) return t('tavernAudio.status.masterOff');
+    if (!channel.enabled) return t('tavernAudio.status.channelOff');
+    if (state.error) return t('tavernAudio.status.error', { error: state.error });
+    if (!runtime.playlists[type].length) return t('tavernAudio.status.emptyPlaylist');
+    if (!state.src) return t('tavernAudio.status.noTrack');
+    if (state.playing) return state.actualPlaying ? t('tavernAudio.status.playing') : t('tavernAudio.status.loading');
+    return t('tavernAudio.status.paused');
 }
 
 function actionAttr(type) {
@@ -1158,51 +1173,51 @@ function renderChannelHtml(type) {
 
     const srcOptions = playlist.length
         ? playlist.map((item) => `<option value="${escapeHtml(item.url)}"${item.url === state.src ? ' selected' : ''}>${escapeHtml(item.title || item.url)}</option>`).join('')
-        : '<option value="">（播放列表为空）</option>';
-    const modeOptions = AUDIO_MODES.map((mode) => `<option value="${mode}"${mode === channel.mode ? ' selected' : ''}>${MODE_LABELS[mode]}</option>`).join('');
+        : `<option value="">${t('tavernAudio.playlist.emptyOption')}</option>`;
+    const modeOptions = AUDIO_MODES.map((mode) => `<option value="${mode}"${mode === channel.mode ? ' selected' : ''}>${t(MODE_LABEL_KEYS[mode])}</option>`).join('');
     const itemRows = playlist.length
         ? playlist.map((item, index) => `
             <div class="stmd-audio-item" data-stmd-audio-item="${index}">
-              <input type="text" class="text_pole stmd-audio-item-title" data-stmd-audio-action="item-title" data-stmd-audio-index="${index}" value="${escapeHtml(item.title)}" placeholder="标题" aria-label="曲目标题" title="标题">
-              <input type="text" class="text_pole stmd-audio-item-url" data-stmd-audio-action="item-url" data-stmd-audio-index="${index}" value="${escapeHtml(item.url)}" placeholder="音频链接 URL" aria-label="曲目链接" title="音频链接">
-              <button type="button" class="menu_button stmd-audio-mini" data-stmd-audio-action="item-up" data-stmd-audio-index="${index}"${index === 0 ? ' disabled' : ''} title="上移" aria-label="上移">↑</button>
-              <button type="button" class="menu_button stmd-audio-mini" data-stmd-audio-action="item-down" data-stmd-audio-index="${index}"${index === playlist.length - 1 ? ' disabled' : ''} title="下移" aria-label="下移">↓</button>
-              <button type="button" class="menu_button stmd-audio-mini" data-stmd-audio-action="item-play" data-stmd-audio-index="${index}" title="播放这首" aria-label="播放这首">▶</button>
-              <button type="button" class="menu_button stmd-audio-mini" data-stmd-audio-action="item-delete" data-stmd-audio-index="${index}" title="删除" aria-label="删除">✕</button>
+              <input type="text" class="text_pole stmd-audio-item-title" data-stmd-audio-action="item-title" data-stmd-audio-index="${index}" value="${escapeHtml(item.title)}" placeholder="${t('tavernAudio.item.titlePlaceholder')}" aria-label="${t('tavernAudio.item.titleAria')}" title="${t('tavernAudio.item.titlePlaceholder')}">
+              <input type="text" class="text_pole stmd-audio-item-url" data-stmd-audio-action="item-url" data-stmd-audio-index="${index}" value="${escapeHtml(item.url)}" placeholder="${t('tavernAudio.item.urlPlaceholder')}" aria-label="${t('tavernAudio.item.urlAria')}" title="${t('tavernAudio.item.urlTitle')}">
+              <button type="button" class="menu_button stmd-audio-mini" data-stmd-audio-action="item-up" data-stmd-audio-index="${index}"${index === 0 ? ' disabled' : ''} title="${t('tavernAudio.item.moveUp')}" aria-label="${t('tavernAudio.item.moveUp')}">↑</button>
+              <button type="button" class="menu_button stmd-audio-mini" data-stmd-audio-action="item-down" data-stmd-audio-index="${index}"${index === playlist.length - 1 ? ' disabled' : ''} title="${t('tavernAudio.item.moveDown')}" aria-label="${t('tavernAudio.item.moveDown')}">↓</button>
+              <button type="button" class="menu_button stmd-audio-mini" data-stmd-audio-action="item-play" data-stmd-audio-index="${index}" title="${t('tavernAudio.item.playThis')}" aria-label="${t('tavernAudio.item.playThis')}">▶</button>
+              <button type="button" class="menu_button stmd-audio-mini" data-stmd-audio-action="item-delete" data-stmd-audio-index="${index}" title="${t('tavernAudio.item.delete')}" aria-label="${t('tavernAudio.item.delete')}">✕</button>
             </div>`).join('')
-        : '<div class="stmd-audio-empty">还没有曲目：在下面填链接添加，或展开「批量导入」。</div>';
+        : `<div class="stmd-audio-empty">${t('tavernAudio.emptyPlaylist')}</div>`;
 
     return `<section class="stmd-audio-channel" ${actionAttr(type)}>
       <div class="stmd-audio-channel-head">
-        <label class="stmd-audio-name"><input type="checkbox" data-stmd-audio-action="channel-enabled"${channel.enabled ? ' checked' : ''}> <strong>${CHANNEL_LABELS[type]}</strong></label>
+        <label class="stmd-audio-name"><input type="checkbox" data-stmd-audio-action="channel-enabled"${channel.enabled ? ' checked' : ''}> <strong>${t(CHANNEL_LABEL_KEYS[type])}</strong></label>
         <span class="stmd-audio-status" data-stmd-audio-status>${escapeHtml(statusText(type))}</span>
       </div>
       <div class="stmd-audio-row">
-        <button type="button" class="menu_button stmd-audio-play" data-stmd-audio-action="toggle-play"${disabled}>${state.playing ? '⏸ 暂停' : '▶ 播放'}</button>
-        <input type="range" class="stmd-audio-progress" data-stmd-audio-action="progress" min="0" max="100" step="0.1" value="${Math.round(state.progress * 10) / 10}" aria-label="${CHANNEL_LABELS[type]}播放进度"${disabled}>
+        <button type="button" class="menu_button stmd-audio-play" data-stmd-audio-action="toggle-play"${disabled}>${state.playing ? t('tavernAudio.pauseButton') : t('tavernAudio.playButton')}</button>
+        <input type="range" class="stmd-audio-progress" data-stmd-audio-action="progress" min="0" max="100" step="0.1" value="${Math.round(state.progress * 10) / 10}" aria-label="${t(ARIA_KEYS[type].progress)}"${disabled}>
         <span class="stmd-audio-time" data-stmd-audio-time>${formatTime(state.currentTime)} / ${formatTime(state.duration)}</span>
       </div>
       <div class="stmd-audio-row">
-        <select class="text_pole stmd-audio-src" data-stmd-audio-action="src" aria-label="${CHANNEL_LABELS[type]}当前曲目"${disabled}>${srcOptions}</select>
-        <select class="text_pole stmd-audio-mode" data-stmd-audio-action="mode" aria-label="${CHANNEL_LABELS[type]}播放模式"${disabled}>${modeOptions}</select>
+        <select class="text_pole stmd-audio-src" data-stmd-audio-action="src" aria-label="${t(ARIA_KEYS[type].current)}"${disabled}>${srcOptions}</select>
+        <select class="text_pole stmd-audio-mode" data-stmd-audio-action="mode" aria-label="${t(ARIA_KEYS[type].mode)}"${disabled}>${modeOptions}</select>
       </div>
       <div class="stmd-audio-row">
-        <label class="stmd-audio-mute"><input type="checkbox" data-stmd-audio-action="muted"${channel.muted ? ' checked' : ''}${disabled}> 静音</label>
-        <input type="range" class="stmd-audio-volume" data-stmd-audio-action="volume" min="0" max="100" step="1" value="${Math.round(channel.volume)}" aria-label="${CHANNEL_LABELS[type]}音量"${disabled}>
+        <label class="stmd-audio-mute"><input type="checkbox" data-stmd-audio-action="muted"${channel.muted ? ' checked' : ''}${disabled}> ${t('tavernAudio.mute')}</label>
+        <input type="range" class="stmd-audio-volume" data-stmd-audio-action="volume" min="0" max="100" step="1" value="${Math.round(channel.volume)}" aria-label="${t(ARIA_KEYS[type].volume)}"${disabled}>
         <span class="stmd-audio-volume-label" data-stmd-audio-volume-label>${Math.round(channel.volume)}</span>
       </div>
       <div class="stmd-audio-playlist" data-stmd-audio-playlist>
-        <div class="stmd-audio-playlist-head">播放列表（<span data-stmd-audio-count>${playlist.length}</span>） <span class="stmd-audio-hint">改标题/链接后按回车或失焦即保存</span></div>
+        <div class="stmd-audio-playlist-head">${t('tavernAudio.playlistHeader', { count: `<span data-stmd-audio-count>${playlist.length}</span>` })} <span class="stmd-audio-hint">${t('tavernAudio.playlistEditHint')}</span></div>
         <div class="stmd-audio-items">${itemRows}</div>
         <div class="stmd-audio-add">
-          <input type="text" class="text_pole" data-stmd-audio-new="title" placeholder="标题（可选）" aria-label="新曲目标题">
-          <input type="text" class="text_pole" data-stmd-audio-new="url" placeholder="音频链接 URL" aria-label="新曲目链接">
-          <button type="button" class="menu_button" data-stmd-audio-action="item-add">添加</button>
+          <input type="text" class="text_pole" data-stmd-audio-new="title" placeholder="${t('tavernAudio.newTitlePlaceholder')}" aria-label="${t('tavernAudio.newTitleAria')}">
+          <input type="text" class="text_pole" data-stmd-audio-new="url" placeholder="${t('tavernAudio.item.urlPlaceholder')}" aria-label="${t('tavernAudio.newUrlAria')}">
+          <button type="button" class="menu_button" data-stmd-audio-action="item-add">${t('tavernAudio.add')}</button>
         </div>
         <details class="stmd-audio-batch">
-          <summary>批量导入</summary>
-          <textarea class="text_pole" data-stmd-audio-batch rows="3" placeholder="每行一个：URL 或 URL,标题"></textarea>
-          <button type="button" class="menu_button" data-stmd-audio-action="batch-import">导入</button>
+          <summary>${t('tavernAudio.bulkImport')}</summary>
+          <textarea class="text_pole" data-stmd-audio-batch rows="3" placeholder="${t('tavernAudio.batchPlaceholder')}"></textarea>
+          <button type="button" class="menu_button" data-stmd-audio-action="batch-import">${t('tavernAudio.import')}</button>
         </details>
       </div>
     </section>`;
@@ -1217,8 +1232,8 @@ function renderSettingsHtml(options = {}) {
       <style>${AUDIO_STYLE}</style>
       ${showGlobal ? `
       <div class="stmd-audio-global">
-        <label><input type="checkbox" data-stmd-audio-action="toggle-enabled"${totalChecked}> <strong>音频总开关</strong></label>
-        <span class="stmd-audio-hint">关掉会暂停两个通道；曲目列表保存在当前聊天的元数据里。</span>
+        <label><input type="checkbox" data-stmd-audio-action="toggle-enabled"${totalChecked}> <strong>${t('tavernAudio.masterSwitch')}</strong></label>
+        <span class="stmd-audio-hint">${t('tavernAudio.masterHint')}</span>
       </div>
       ` : ''}
       ${renderChannelHtml('bgm')}
@@ -1265,7 +1280,7 @@ function syncUiState() {
             const playButton = find('[data-stmd-audio-action="toggle-play"]');
             if (playButton) {
                 playButton.disabled = !usable;
-                playButton.textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+                playButton.textContent = state.playing ? t('tavernAudio.pauseButton') : t('tavernAudio.playButton');
             }
             const progress = find('[data-stmd-audio-action="progress"]');
             if (progress) {
@@ -1577,8 +1592,8 @@ function makeTypeArgument(description) {
         typeList: [ARGUMENT_TYPE.STRING],
         isRequired: true,
         enumList: [
-            new SlashCommandEnumValue('bgm', '背景音乐', 'enum'),
-            new SlashCommandEnumValue('ambient', '环境音', 'enum'),
+            new SlashCommandEnumValue('bgm', t('tavernAudio.channel.bgm'), 'enum'),
+            new SlashCommandEnumValue('ambient', t('tavernAudio.channel.ambient'), 'enum'),
         ],
     });
 }
@@ -1589,85 +1604,64 @@ function buildSlashCommands() {
             name: 'audioenable',
             callback: slashAudioEnable,
             namedArgumentList: [
-                makeTypeArgument('选择要开关的播放器通道（bgm 或 ambient）'),
+                makeTypeArgument(t('tavernAudio.slash.typeToggleDesc')),
                 SlashCommandNamedArgument.fromProps({
                     name: 'state',
-                    description: '打开或关闭该通道',
+                    description: t('tavernAudio.slash.stateDesc'),
                     typeList: [ARGUMENT_TYPE.STRING],
                     isRequired: false,
                     defaultValue: 'true',
                     enumList: [
-                        new SlashCommandEnumValue('true', '打开', 'enum'),
-                        new SlashCommandEnumValue('false', '关闭', 'enum'),
+                        new SlashCommandEnumValue('true', t('tavernAudio.slash.on'), 'enum'),
+                        new SlashCommandEnumValue('false', t('tavernAudio.slash.off'), 'enum'),
                     ],
                 }),
             ],
-            helpString: `
-                <div>控制背景音乐（bgm）或环境音（ambient）通道的开启与关闭。</div>
-                <div><strong>Example:</strong>
-                    <ul>
-                        <li><pre><code>/audioenable type=bgm state=true</code></pre>打开背景音乐通道。</li>
-                        <li><pre><code>/audioenable type=ambient state=false</code></pre>关闭环境音通道。</li>
-                    </ul>
-                </div>`,
-            returns: '空字符串',
+            helpString: t('tavernAudio.slash.helpEnable'),
+            returns: t('tavernAudio.slash.returnsEmpty'),
         }),
         SlashCommand.fromProps({
             name: 'audioplay',
             callback: slashAudioPlay,
             namedArgumentList: [
-                makeTypeArgument('选择要控制的播放器通道（bgm 或 ambient）'),
+                makeTypeArgument(t('tavernAudio.slash.typeControlDesc')),
                 SlashCommandNamedArgument.fromProps({
                     name: 'play',
-                    description: '播放或暂停（默认 true）',
+                    description: t('tavernAudio.slash.playDesc'),
                     typeList: [ARGUMENT_TYPE.STRING],
                     isRequired: false,
                     defaultValue: 'true',
                     enumList: [
-                        new SlashCommandEnumValue('true', '播放', 'enum'),
-                        new SlashCommandEnumValue('false', '暂停', 'enum'),
+                        new SlashCommandEnumValue('true', t('tavernAudio.slash.enumPlay'), 'enum'),
+                        new SlashCommandEnumValue('false', t('tavernAudio.slash.enumPause'), 'enum'),
                     ],
                 }),
             ],
-            helpString: `
-                <div>控制背景音乐（bgm）或环境音（ambient）通道的播放与暂停。</div>
-                <div><strong>Example:</strong>
-                    <ul>
-                        <li><pre><code>/audioplay type=bgm</code></pre>播放当前音乐。</li>
-                        <li><pre><code>/audioplay type=ambient play=false</code></pre>暂停当前环境音。</li>
-                    </ul>
-                </div>`,
-            returns: '空字符串',
+            helpString: t('tavernAudio.slash.helpPlay'),
+            returns: t('tavernAudio.slash.returnsEmpty'),
         }),
         SlashCommand.fromProps({
             name: 'audioselect',
             callback: slashAudioSelect,
-            namedArgumentList: [makeTypeArgument('选择播放器通道（bgm 或 ambient）')],
+            namedArgumentList: [makeTypeArgument(t('tavernAudio.slash.typeSelectDesc'))],
             unnamedArgumentList: [
                 SlashCommandArgument.fromProps({
-                    description: '音频链接 URL',
+                    description: t('tavernAudio.item.urlPlaceholder'),
                     typeList: [ARGUMENT_TYPE.STRING],
                     isRequired: true,
                 }),
             ],
-            helpString: `
-                <div>选择并播放音频。如果音频链接不在播放列表里，会先导入再播放。</div>
-                <div><strong>Example:</strong>
-                    <ul>
-                        <li><pre><code>/audioselect type=bgm https://example.com/song.mp3</code></pre>选择并播放指定音乐。</li>
-                        <li><pre><code>/audioselect type=ambient https://example.com/sound.mp3</code></pre>选择并播放指定环境音。</li>
-                    </ul>
-                </div>`,
-            returns: '空字符串',
+            helpString: t('tavernAudio.slash.helpSelect'),
+            returns: t('tavernAudio.slash.returnsEmpty'),
         }),
         SlashCommand.fromProps({
             name: 'audioimport',
             callback: slashAudioImport,
             namedArgumentList: [
-                makeTypeArgument('选择导入的播放器通道（bgm 或 ambient）'),
+                makeTypeArgument(t('tavernAudio.slash.typeImportDesc')),
                 SlashCommandNamedArgument.fromProps({
                     name: 'play',
-                    description: '导入后是否立即播放第一个新链接（默认 true）',
+                    description: t('tavernAudio.slash.importPlayDesc'),
                     typeList: [ARGUMENT_TYPE.BOOLEAN],
                     isRequired: false,
                     defaultValue: 'true',
@@ -1675,50 +1669,34 @@ function buildSlashCommands() {
             ],
             unnamedArgumentList: [
                 SlashCommandArgument.fromProps({
-                    description: '一个或多个音频链接 URL，多个用英文逗号分隔',
+                    description: t('tavernAudio.slash.importUrlsDesc'),
                     typeList: [ARGUMENT_TYPE.STRING],
                     isRequired: true,
                 }),
             ],
-            helpString: `
-                <div>导入音频/音乐链接，并决定是否立即播放，默认自动播放。可批量导入链接，使用英文逗号分隔。</div>
-                <div><strong>Example:</strong>
-                    <ul>
-                        <li><pre><code>/audioimport type=bgm https://example.com/song1.mp3,https://example.com/song2.mp3</code></pre>导入 BGM 并立即播放第一个链接。</li>
-                        <li><pre><code>/audioimport type=ambient play=false https://example.com/sound1.mp3,https://example.com/sound2.mp3</code></pre>导入环境音链接（不自动播放）。</li>
-                    </ul>
-                </div>`,
-            returns: '空字符串',
+            helpString: t('tavernAudio.slash.helpImport'),
+            returns: t('tavernAudio.slash.returnsEmpty'),
         }),
         SlashCommand.fromProps({
             name: 'audiomode',
             callback: slashAudioMode,
             namedArgumentList: [
-                makeTypeArgument('选择要控制的播放器通道（bgm 或 ambient）'),
+                makeTypeArgument(t('tavernAudio.slash.typeControlDesc')),
                 SlashCommandNamedArgument.fromProps({
                     name: 'mode',
-                    description: '选择播放模式',
+                    description: t('tavernAudio.slash.modeDesc'),
                     typeList: [ARGUMENT_TYPE.STRING],
                     isRequired: true,
                     enumList: [
-                        new SlashCommandEnumValue('repeat', '列表循环（repeat_all）', 'enum'),
-                        new SlashCommandEnumValue('random', '随机播放（shuffle）', 'enum'),
-                        new SlashCommandEnumValue('single', '单曲循环（repeat_one）', 'enum'),
-                        new SlashCommandEnumValue('stop', '播完停止（play_one_and_stop）', 'enum'),
+                        new SlashCommandEnumValue('repeat', t('tavernAudio.slash.modeRepeat'), 'enum'),
+                        new SlashCommandEnumValue('random', t('tavernAudio.slash.modeRandom'), 'enum'),
+                        new SlashCommandEnumValue('single', t('tavernAudio.slash.modeSingle'), 'enum'),
+                        new SlashCommandEnumValue('stop', t('tavernAudio.slash.modeStop'), 'enum'),
                     ],
                 }),
             ],
-            helpString: `
-                <div>设置音频播放模式。</div>
-                <div><strong>Example:</strong>
-                    <ul>
-                        <li><pre><code>/audiomode type=bgm mode=repeat</code></pre>设置为列表循环。</li>
-                        <li><pre><code>/audiomode type=ambient mode=random</code></pre>设置为随机播放。</li>
-                        <li><pre><code>/audiomode type=bgm mode=single</code></pre>设置为单曲循环。</li>
-                        <li><pre><code>/audiomode type=ambient mode=stop</code></pre>设置为播完当前曲目后停止。</li>
-                    </ul>
-                </div>`,
-            returns: '空字符串',
+            helpString: t('tavernAudio.slash.helpMode'),
+            returns: t('tavernAudio.slash.returnsEmpty'),
         }),
     ];
 }

@@ -11,6 +11,7 @@ import {
     readPending, writePending, consumePending, markRecovered, alreadyRecovered,
     genRuntime, pendingForChat, noteGenerationStarted, noteGenerationEnded,
 } from './GenState.js';
+import { t } from './shared/messages.js';
 
 const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
 const ENABLED_KEY = 'stmd.genproxy.enabled';
@@ -66,7 +67,7 @@ function toast(text, actions = []) {
     }
     const close = document.createElement('button');
     close.type = 'button';
-    close.textContent = '关闭';
+    close.textContent = t('common.close');
     close.style.cssText = 'padding:4px 10px;border-radius:8px;border:0;background:rgba(255,255,255,.15);color:#fff;cursor:pointer;';
     close.addEventListener('click', () => box.remove());
     box.appendChild(close);
@@ -361,7 +362,7 @@ export const ResumeGen = {
             try {
                 if (!sessionStorage.getItem('stmd.genproxy.notice')) {
                     sessionStorage.setItem('stmd.genproxy.notice', '1');
-                    toast('后台生成恢复已关闭：切后台会丢失生成内容', [['开启', () => { localStorage.setItem(ENABLED_KEY, '1'); location.reload(); }]]);
+                    toast(t('resumeGen.turnedOff'), [[t('resumeGen.turnOn'), () => { localStorage.setItem(ENABLED_KEY, '1'); location.reload(); }]]);
                 }
             } catch { /* ignore */ }
         }
@@ -576,7 +577,7 @@ export const ResumeGen = {
                 try { await ctx.reloadCurrentChat?.(); } catch { /* ignore */ }
                 if (draft) putIntoInput(draft);
                 markRecovered(data.id);
-                toast('后台生成已完成，已从聊天记录同步', []);
+                toast(t('resumeGen.syncedFromChat'), []);
                 return;
             }
 
@@ -598,9 +599,9 @@ export const ResumeGen = {
             // 交给用户点按钮，免得把几小时前的旧回复插进已经聊远了的话题。
             const ours = Boolean(pendingHere?.id) && pendingHere.id === data.id;
             if (!ours) {
-                toast(`后台生成完成（${data.text.length} 字），回来补上：`, [
-                    ['复制', () => void copyText(data.text)],
-                    ['放入输入框', () => putIntoInput(data.text)],
+                toast(t('resumeGen.completedManual', { count: data.text.length }), [
+                    [t('resumeGen.copy'), () => void copyText(data.text)],
+                    [t('resumeGen.putIntoInput'), () => putIntoInput(data.text)],
                 ]);
                 consumePending(data.id);
                 markRecovered(data.id);
@@ -641,8 +642,8 @@ export const ResumeGen = {
                 } catch { /* ignore */ }
                 // 保存成功才由观察器确认收尾；失败会留在 unsaved 里自动重试，pending 也先留着
                 const saved = await persistChatAfterRecovery(ctx, data.id);
-                toast(saved ? `后台生成已完成，已补全（${data.text.length} 字）`
-                    : `后台生成已完成，已补全（${data.text.length} 字），保存失败，稍后自动重试`, []);
+                toast(saved ? t('resumeGen.filled', { count: data.text.length })
+                    : t('resumeGen.filledSaveFailed', { count: data.text.length }), []);
                 return;
             }
             if (last && last.is_user === true) {
@@ -662,14 +663,14 @@ export const ResumeGen = {
                     try { ctx.addOneMessage(message); } catch { /* 渲染失败也要保存 */ }
                     // 合并完由浏览器统一保存这一次（聊天文件的唯一写入者）
                     const saved = await persistChatAfterRecovery(ctx, data.id);
-                    toast(saved ? `后台生成已完成，已追加一条（${data.text.length} 字）`
-                        : `后台生成已完成，已追加一条（${data.text.length} 字），保存失败，稍后自动重试`, []);
+                    toast(saved ? t('resumeGen.appended', { count: data.text.length })
+                        : t('resumeGen.appendedSaveFailed', { count: data.text.length }), []);
                     return;
                 } catch { /* fallthrough */ }
             }
-            toast(`后台生成完成（${data.text.length} 字），回来补上：`, [
-                ['复制', () => void copyText(data.text)],
-                ['放入输入框', () => putIntoInput(data.text)],
+            toast(t('resumeGen.completedManual', { count: data.text.length }), [
+                [t('resumeGen.copy'), () => void copyText(data.text)],
+                [t('resumeGen.putIntoInput'), () => putIntoInput(data.text)],
             ]);
             consumePending(data.id);
             markRecovered(data.id);

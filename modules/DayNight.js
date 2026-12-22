@@ -1,6 +1,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 import { normalizeMode, resolveActions, needsSystemWatch, sameAsRecord, resolveWallpaperName, normalizePageBg, resolvePageBgColor, PAGE_BG_DEFAULT_COLOR } from './shared/day-night.js';
 
 /** 「本机上次切到哪一档」的记录键（localStorage，每台设备各一份） */
@@ -122,48 +123,48 @@ export const DayNightModule = {
 
         return `
             <div class="sub-setting-description" style="margin-bottom: 8px;">
-                昼夜在这里只是一个状态：切换到日间/夜间时，按下面的预设换壁纸、换主题。<b>不会改动酒馆自己的配色和主题样式</b>。
+                ${t('dayNight.introNote')}
             </div>
 
-            ${seg('mode', [['follow', '跟随设备'], ['day', '日间'], ['night', '夜间']], s.mode)}
+            ${seg('mode', [['follow', t('dayNight.modeFollow')], ['day', t('dayNight.day')], ['night', t('dayNight.night')]], s.mode)}
             <div class="sub-setting-description" style="margin-bottom: 10px;">
-                跟随设备：读取设备当前的昼夜；设备日夜变化时，按预设再切一次。两项动作都没配时不装任何监听。
+                ${t('dayNight.followNote')}
             </div>
 
-            ${feature('wallpaper', '昼夜壁纸',
-                '切到日间/夜间时，自动把酒馆壁纸换成下面选的那张',
-                '日间', '夜间', 'stmd_dn_wallpaper_day', 'stmd_dn_wallpaper_night')}
+            ${feature('wallpaper', t('dayNight.wallpaperTitle'),
+                t('dayNight.wallpaperNote'),
+                t('dayNight.day'), t('dayNight.night'), 'stmd_dn_wallpaper_day', 'stmd_dn_wallpaper_night')}
 
-            ${feature('theme', '按昼夜换主题',
-                '切到日间/夜间时，自动切到下面选的酒馆主题（UI Theme）',
-                '日间', '夜间', 'stmd_dn_theme_day', 'stmd_dn_theme_night')}
+            ${feature('theme', t('dayNight.themeTitle'),
+                t('dayNight.themeNote'),
+                t('dayNight.day'), t('dayNight.night'), 'stmd_dn_theme_day', 'stmd_dn_theme_night')}
 
-            <label class="checkbox_label" title="有些插件把页面元素下推/撑高时，露出来的 html 画布是浏览器默认的纯黑或纯白；打开后给 html 补一个协调的底色">
+            <label class="checkbox_label" title="${t('dayNight.pageBgTitle')}">
                 <input type="checkbox" id="stmd_dn_pagebg_enabled" ${s.pageBg.enabled ? 'checked' : ''}>
-                <span>页面底色（露出的网页底色）</span>
+                <span>${t('dayNight.pageBgLabel')}</span>
             </label>
             <div class="stmd-dn-pair" id="stmd_dn_pagebg_panel" style="${s.pageBg.enabled ? '' : 'display: none;'}">
-                <label class="stmd-dn-field"><span>颜色来源</span>
+                <label class="stmd-dn-field"><span>${t('dayNight.colorSource')}</span>
                     <select id="stmd_dn_pagebg_mode" class="text_pole">
-                        <option value="main" ${s.pageBg.mode === 'main' ? 'selected' : ''}>使用页面主色</option>
-                        <option value="custom" ${s.pageBg.mode === 'custom' ? 'selected' : ''}>自定义颜色</option>
+                        <option value="main" ${s.pageBg.mode === 'main' ? 'selected' : ''}>${t('dayNight.usePageMain')}</option>
+                        <option value="custom" ${s.pageBg.mode === 'custom' ? 'selected' : ''}>${t('dayNight.customColor')}</option>
                     </select>
                 </label>
-                <label class="stmd-dn-field"><span>自定义</span>
+                <label class="stmd-dn-field"><span>${t('dayNight.custom')}</span>
                     <input type="color" id="stmd_dn_pagebg_color" value="${s.pageBg.color}"
                         style="width:52px;height:26px;padding:0;border:0;background:transparent;"
                         ${s.pageBg.mode === 'custom' ? '' : 'disabled'}>
                 </label>
                 <div class="stmd-dn-status" id="stmd_dn_pagebg_preview"></div>
                 <div class="sub-setting-description" style="margin: 0; font-size: 0.85em;">
-                    给 html 补一层底色（插件把页面元素撑高时露出的就是它）。需要上面的「昼夜模式」总开关开着；
-                    壁纸 / 主题不选也不影响。「使用页面主色」读取壁纸取色的主色（取不到时依次退到重点色、酒馆主题底色）。
+                    ${t('dayNight.pageBgNote1')}
+                    ${t('dayNight.pageBgNote2')}
                 </div>
             </div>
 
             <div class="stmd-dn-status" id="stmd_dn_status"></div>
             <div class="stmd-dn-actions">
-                <button type="button" class="menu_button" id="stmd_dn_reapply" title="无视「上次已经切过」的记录，按当前模式再执行一次">按当前模式重新应用</button>
+                <button type="button" class="menu_button" id="stmd_dn_reapply" title="${t('dayNight.reapplyTitle')}">${t('dayNight.reapply')}</button>
             </div>`;
     },
 
@@ -188,7 +189,7 @@ export const DayNightModule = {
                 this.unwatch();
                 this.unwatchLists();
                 this.removePageBg();
-                this.setStatus('昼夜模式已关闭');
+                this.setStatus(t('dayNight.disabledStatus'));
             }
         });
 
@@ -392,13 +393,13 @@ export const DayNightModule = {
         const themes = this.listThemes();
         for (const select of document.querySelectorAll('#stmd_dn_theme_day, #stmd_dn_theme_night')) {
             const current = settings.theme[select.dataset.dnSlot] || '';
-            select.innerHTML = `<option value="">（不切换）</option>` + themes
+            select.innerHTML = `<option value="">${t('dayNight.noSwitchOption')}</option>` + themes
                 .map((name) => `<option value="${this.escapeHtml(name)}">${this.escapeHtml(name)}</option>`)
                 .join('');
             // 预设的名字可能已经被删掉：仍然留在列表里并标记，避免静默失效
             const known = Boolean(current) && themes.includes(current);
             if (current && !known) {
-                select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${this.escapeHtml(current)}（不存在）</option>`);
+                select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${t('dayNight.themeMissingOption', { name: this.escapeHtml(current) })}</option>`);
             }
             // 名字已经不存在的，下拉定位到「未选择」，让用户自己重选；
             // 不替他清掉设置里的旧值（万一文件只是临时不在/名字改回来了还能救）
@@ -408,7 +409,7 @@ export const DayNightModule = {
         const backgrounds = await this.listBackgrounds();
         for (const select of document.querySelectorAll('#stmd_dn_wallpaper_day, #stmd_dn_wallpaper_night')) {
             const current = settings.wallpaper[select.dataset.dnSlot] || '';
-            select.innerHTML = `<option value="">（不换壁纸）</option>` + backgrounds
+            select.innerHTML = `<option value="">${t('dayNight.noWallpaperOption')}</option>` + backgrounds
                 .map((name) => `<option value="${this.escapeHtml(name)}">${this.escapeHtml(name)}</option>`)
                 .join('');
             const exact = Boolean(current) && backgrounds.includes(current);
@@ -416,8 +417,8 @@ export const DayNightModule = {
             const matched = exact || !current ? current : resolveWallpaperName(current, backgrounds);
             if (current && !exact) {
                 const label = matched
-                    ? `${current}（同名：${matched}）`
-                    : `${current}（找不到）`;
+                    ? t('dayNight.wallpaperMatchedOption', { current, matched })
+                    : t('dayNight.wallpaperNotFoundOption', { current });
                 select.insertAdjacentHTML('beforeend', `<option value="${this.escapeHtml(current)}">${this.escapeHtml(label)}</option>`);
             }
             // 完全对不上（连同名不同后缀都没有）→ 定位到「未选择」；能按主名对上的保持选中
@@ -426,7 +427,7 @@ export const DayNightModule = {
 
         this._listsDirty = false;
         if (!themes.length || !backgrounds.length) {
-            this.setStatus('没读到主题或壁纸列表（酒馆主题下拉/背景接口暂时没回应）', true);
+            this.setStatus(t('dayNight.listsUnavailable'), true);
         }
     },
 
@@ -522,8 +523,10 @@ export const DayNightModule = {
         const pageBg = this.getSettings().pageBg;
         if (!pageBg.enabled) { el.textContent = ''; return; }
         const effective = color || this.currentPageBgColor();
-        if (!effective) { el.textContent = '现在没有可用的颜色（先选一张壁纸或改用自定义颜色）'; return; }
-        el.textContent = `现在生效：${effective}（${pageBg.mode === 'custom' ? '自定义颜色' : '页面主色'}）`;
+        if (!effective) { el.textContent = t('dayNight.noColorAvailable'); return; }
+        el.textContent = pageBg.mode === 'custom'
+            ? t('dayNight.pageBgActiveCustom', { color: effective })
+            : t('dayNight.pageBgActiveMain', { color: effective });
     },
 
     async apply(reason = 'manual', options = {}) {
@@ -561,7 +564,11 @@ export const DayNightModule = {
         if (AUTO_REASONS.has(reason) && !options.force && sameAsLast) {
             detail.skipped = true;
             this.watch();
-            this.setStatus(`${detail.mode === 'follow' ? '当前设备是' : '已固定为'}${plan.effective === 'day' ? '日间' : '夜间'} · 本机上次已经是这一档并且生效过，这次不重复切换`);
+            this.setStatus(t('dayNight.skippedStatus', {
+                when: detail.mode === 'follow'
+                    ? (plan.effective === 'day' ? t('dayNight.deviceIsDay') : t('dayNight.deviceIsNight'))
+                    : (plan.effective === 'day' ? t('dayNight.fixedDay') : t('dayNight.fixedNight')),
+            }));
             debug('[模块-昼夜模式] 跳过（与上次记录一致）:', detail);
             return detail;
         }
@@ -620,40 +627,40 @@ export const DayNightModule = {
     },
 
     describe(detail) {
-        const modeLabel = { follow: '跟随设备', day: '固定日间', night: '固定夜间' }[detail.mode] || detail.mode;
-        const whenLabel = detail.effective === 'day' ? '日间' : '夜间';
+        const modeLabel = { follow: t('dayNight.modeFollow'), day: t('dayNight.modeFixedDay'), night: t('dayNight.modeFixedNight') }[detail.mode] || detail.mode;
+        const whenLabel = detail.effective === 'day' ? t('dayNight.slotDay') : t('dayNight.slotNight');
         const parts = [];
 
         if (detail.mode === 'follow') {
-            parts.push(`当前设备是${whenLabel}`);
+            parts.push(detail.effective === 'day' ? t('dayNight.deviceIsDay') : t('dayNight.deviceIsNight'));
         } else {
-            parts.push(`已固定为${whenLabel}`);
+            parts.push(detail.effective === 'day' ? t('dayNight.fixedDay') : t('dayNight.fixedNight'));
         }
 
         if (detail.theme) {
-            parts.push(detail.themeResult === 'unchanged' ? `主题已是「${detail.theme}」`
-                : detail.themeResult === 'missing' ? `主题「${detail.theme}」找不到`
-                    : `主题 →「${detail.theme}」`);
+            parts.push(detail.themeResult === 'unchanged' ? t('dayNight.themeAlready', { theme: detail.theme })
+                : detail.themeResult === 'missing' ? t('dayNight.themeNotFound', { theme: detail.theme })
+                    : t('dayNight.themeSwitched', { theme: detail.theme }));
         } else if (this.getSettings().theme.enabled) {
-            parts.push(`主题：${whenLabel}这一档还没选`);
+            parts.push(t('dayNight.themeNotChosen', { when: whenLabel }));
         }
 
         if (detail.wallpaper) {
-            parts.push(detail.wallpaperResult === 'unchanged' ? `壁纸已是「${detail.wallpaper}」`
-                : detail.wallpaperResult === 'matched' ? `壁纸 →「${detail.wallpaperActual || detail.wallpaper}」（原名 ${detail.wallpaper}）`
-                : detail.wallpaperResult === 'missing' ? `壁纸「${detail.wallpaper}」找不到`
-                    : `壁纸 →「${detail.wallpaper}」`);
+            parts.push(detail.wallpaperResult === 'unchanged' ? t('dayNight.wallpaperAlready', { wallpaper: detail.wallpaper })
+                : detail.wallpaperResult === 'matched' ? t('dayNight.wallpaperMatched', { actual: detail.wallpaperActual || detail.wallpaper, original: detail.wallpaper })
+                : detail.wallpaperResult === 'missing' ? t('dayNight.wallpaperNotFound', { wallpaper: detail.wallpaper })
+                    : t('dayNight.wallpaperSwitched', { wallpaper: detail.wallpaper }));
             if (detail.lockedBackground && detail.wallpaperResult !== 'unchanged') {
-                parts.push('这个聊天锁了背景，画面上不会换');
+                parts.push(t('dayNight.chatBackgroundLocked'));
             }
         } else if (this.getSettings().wallpaper.enabled) {
-            parts.push(`壁纸：${whenLabel}这一档还没选`);
+            parts.push(t('dayNight.wallpaperNotChosen', { when: whenLabel }));
         }
 
-        if (detail.pageBg) parts.push(`页面底色 → ${detail.pageBg}`);
+        if (detail.pageBg) parts.push(t('dayNight.pageBgApplied', { color: detail.pageBg }));
 
         if (!this.getSettings().theme.enabled && !this.getSettings().wallpaper.enabled && !this.getSettings().pageBg.enabled) {
-            parts.push('没有启用任何动作，现在切昼夜不会改动界面');
+            parts.push(t('dayNight.nothingEnabled'));
         }
 
         return `${modeLabel} · ${parts.join(' · ')}`;

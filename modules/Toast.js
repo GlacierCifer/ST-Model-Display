@@ -3,10 +3,9 @@
  * - 优先用酒馆自带的 toastr（观感和酒馆一致、自己会淡出）
  * - 没有 toastr 时退回自绘的一个小浮层，同样自动淡出
  */
-import { translateText } from './shared/i18n.js';
 
 export function showToast(message, type = 'success') {
-    const text = translateText(String(message || ''));
+    const text = String(message || '');
     if (!text) return;
 
     if (window.toastr && typeof window.toastr[type] === 'function') {

@@ -15,6 +15,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { worldInfoFilter } from '../../../../../scripts/world-info.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { wiGroups: true };
 const FILTER_KEY = 'stmd_group';
@@ -267,7 +268,7 @@ export const WorldInfoGroups = {
         if (!state) return;
         const rows = [...document.querySelectorAll('#world_popup_entries_list .world_entry')];
         if (!rows.length) {
-            toast('当前页没有可选的条目');
+            toast(t('worldInfoGroups.noSelectable'));
             return;
         }
         this.cancelRangeCreate();
@@ -315,7 +316,7 @@ export const WorldInfoGroups = {
             state.range.hoverUid = uid;
             this.applyRangeHighlight();
             this.ensureRangeBanner();
-            toast('请选择分组的结束条目');
+            toast(t('worldInfoGroups.pickEnd'));
             return;
         }
         if (state.range.startUid === uid && !state.range.endUid) {
@@ -323,7 +324,7 @@ export const WorldInfoGroups = {
             state.range.hoverUid = null;
             this.applyRangeHighlight();
             this.ensureRangeBanner();
-            toast('已取消起点，请重新选择起始条目');
+            toast(t('worldInfoGroups.startCancelled'));
             return;
         }
         state.range.endUid = uid;
@@ -345,7 +346,7 @@ export const WorldInfoGroups = {
         const to = Math.max(start, end);
         const uids = rows.slice(from, to + 1).map((row) => row.getAttribute('uid')).filter(Boolean);
 
-        const name = prompt('分组名', '');
+        const name = prompt(t('worldInfoGroups.groupName'), '');
         if (name === null) {
             state.range.endUid = null;
             state.range.hoverUid = state.range.startUid;
@@ -355,7 +356,7 @@ export const WorldInfoGroups = {
         }
         const trimmed = name.trim();
         if (!trimmed) {
-            toast('分组名不能为空');
+            toast(t('worldInfoGroups.nameEmpty'));
             state.range.endUid = null;
             state.range.hoverUid = state.range.startUid;
             this.applyRangeHighlight();
@@ -378,7 +379,7 @@ export const WorldInfoGroups = {
         this.rebuildSelect();
         this.refreshRows();
         this.refreshFolders();
-        toast(`已建组：${trimmed}（${uids.length} 条）`);
+        toast(t('worldInfoGroups.created', { name: trimmed, count: uids.length }));
     },
 
     cancelRangeCreate() {
@@ -408,7 +409,7 @@ export const WorldInfoGroups = {
         if (!state.rangeBanner) {
             const banner = document.createElement('div');
             banner.className = 'stmd-wi-pick-banner';
-            banner.innerHTML = `<span class="stmd-wi-pick-text"></span><button type="button" class="menu_button" data-range-cancel="1">取消</button>`;
+            banner.innerHTML = `<span class="stmd-wi-pick-text"></span><button type="button" class="menu_button" data-range-cancel="1">${t('worldInfoGroups.cancel')}</button>`;
             banner.addEventListener('click', (event) => {
                 if (/** @type {Element} */ (event.target).closest('[data-range-cancel]')) {
                     event.preventDefault();
@@ -422,8 +423,8 @@ export const WorldInfoGroups = {
         const text = state.rangeBanner.querySelector('.stmd-wi-pick-text');
         if (text) {
             text.textContent = state.range.startUid
-                ? '点结束条目；再点起点可取消'
-                : '点一条世界书条目作为分组起点';
+                ? t('worldInfoGroups.pickEndHint')
+                : t('worldInfoGroups.pickStartHint');
         }
     },
 
@@ -449,7 +450,7 @@ export const WorldInfoGroups = {
 
         const select = document.createElement('select');
         select.className = 'text_pole stmd-wi-group-select';
-        select.title = '按分组过滤世界书条目';
+        select.title = t('worldInfoGroups.filterTitle');
         select.addEventListener('change', () => {
             const value = select.value;
             if (value === MANAGE_FILTER) {
@@ -476,10 +477,10 @@ export const WorldInfoGroups = {
             state.filter = '';
         }
         const options = [
-            `<option value="">全部分组</option>`,
-            `<option value="${NONE_FILTER}">未分组</option>`,
+            `<option value="">${t('worldInfoGroups.allGroups')}</option>`,
+            `<option value="${NONE_FILTER}">${t('worldInfoGroups.ungrouped')}</option>`,
             ...groups.map((group) => `<option value="${this.escapeAttr(group.id)}">${this.escapeHtml(group.name)} (${this.countGroup(group.id)})</option>`),
-            `<option value="${MANAGE_FILTER}">管理分组…</option>`,
+            `<option value="${MANAGE_FILTER}">${t('worldInfoGroups.manageGroups')}</option>`,
         ];
         select.innerHTML = options.join('');
         select.value = state.filter || '';
@@ -564,7 +565,9 @@ export const WorldInfoGroups = {
             dot.dataset.uid = uid;
             dot.classList.toggle('has-group', Boolean(group));
             dot.style.setProperty('--stmd-group-color', group?.color || 'transparent');
-            dot.title = group ? `分组：${group.name}` : '未分组（点击设置）';
+            dot.title = group
+                ? t('worldInfoGroups.entryGroupTitle', { name: group.name })
+                : t('worldInfoGroups.entryUngroupedTitle');
         });
         this.rebuildSelect();
     },
@@ -583,16 +586,16 @@ export const WorldInfoGroups = {
         const book = this.bookState();
         const current = book.map[uid] || '';
         menu.innerHTML = `
-            <div class="stmd-wi-menu-title">这条放进哪个分组</div>
+            <div class="stmd-wi-menu-title">${t('worldInfoGroups.menuTitle')}</div>
             <button type="button" class="stmd-wi-group-option ${current ? '' : 'on'}" data-gid="">
-                <span class="stmd-wi-group-dot small" style="--stmd-group-color:transparent"></span>未分组
+                <span class="stmd-wi-group-dot small" style="--stmd-group-color:transparent"></span>${t('worldInfoGroups.ungrouped')}
             </button>
             ${book.groups.map((group) => `
                 <button type="button" class="stmd-wi-group-option ${current === group.id ? 'on' : ''}" data-gid="${this.escapeAttr(group.id)}">
                     <span class="stmd-wi-group-dot small" style="--stmd-group-color:${group.color}"></span>${this.escapeHtml(group.name)}
                 </button>`).join('')}
             <button type="button" class="stmd-wi-group-option" data-manage="1">
-                <span class="stmd-wi-group-option-plus">＋</span>新建 / 管理分组…
+                <span class="stmd-wi-group-option-plus">${t('worldInfoGroups.plus')}</span>${t('worldInfoGroups.newManageGroups')}
             </button>`;
 
         menu.addEventListener('click', (event) => {
@@ -703,25 +706,25 @@ export const WorldInfoGroups = {
         if (!panel) return;
         const book = this.bookState();
         panel.innerHTML = `
-            <div class="stmd-wi-menu-title">世界书分组</div>
+            <div class="stmd-wi-menu-title">${t('worldInfoGroups.managerTitle')}</div>
             <div class="stmd-wi-group-manager-list">
                 ${book.groups.length ? book.groups.map((group) => `
                     <div class="stmd-wi-group-manager-row" data-gid="${this.escapeAttr(group.id)}">
                         <span class="stmd-wi-group-dot small" style="--stmd-group-color:${group.color}"></span>
-                        <button type="button" class="stmd-wi-group-name" data-group-rename="${this.escapeAttr(group.id)}" title="点击改名">${this.escapeHtml(group.name)}</button>
+                        <button type="button" class="stmd-wi-group-name" data-group-rename="${this.escapeAttr(group.id)}" title="${t('worldInfoGroups.clickToRename')}">${this.escapeHtml(group.name)}</button>
                         <span class="stmd-wi-group-count">${this.countGroup(group.id)}</span>
-                        <button type="button" class="stmd-wi-group-del" data-group-delete="${this.escapeAttr(group.id)}" title="删除分组">×</button>
-                    </div>`).join('') : '<div class="stmd-wi-group-empty">还没有分组</div>'}
+                        <button type="button" class="stmd-wi-group-del" data-group-delete="${this.escapeAttr(group.id)}" title="${t('worldInfoGroups.deleteGroup')}">×</button>
+                    </div>`).join('') : `<div class="stmd-wi-group-empty">${t('worldInfoGroups.noGroups')}</div>`}
             </div>
             <div class="stmd-wi-group-new">
-                <input type="text" class="text_pole stmd-wi-group-new-input" placeholder="新分组名" maxlength="24">
-                <button type="button" class="menu_button" data-group-add="1">新建</button>
+                <input type="text" class="text_pole stmd-wi-group-new-input" placeholder="${t('worldInfoGroups.newGroupPlaceholder')}" maxlength="24">
+                <button type="button" class="menu_button" data-group-add="1">${t('worldInfoGroups.create')}</button>
             </div>
             <div class="stmd-wi-group-range">
-                <button type="button" class="menu_button" data-group-range="1">框选建组…</button>
-                <span>当前页选起止条目</span>
+                <button type="button" class="menu_button" data-group-range="1">${t('worldInfoGroups.pickRange')}</button>
+                <span>${t('worldInfoGroups.pickRangeHint')}</span>
             </div>
-            <div class="stmd-wi-group-manager-foot">标签过滤和文件夹视图共用这一份归属。</div>`;
+            <div class="stmd-wi-group-manager-foot">${t('worldInfoGroups.managerFoot')}</div>`;
     },
 
     startRename(button) {
@@ -770,7 +773,7 @@ export const WorldInfoGroups = {
     deleteGroup(gid) {
         const group = this.groupById(gid);
         if (!group) return;
-        if (!confirm(`删除分组「${group.name}」？组内条目会回到「未分组」，不会删条目。`)) return;
+        if (!confirm(t('worldInfoGroups.deleteConfirm', { name: group.name }))) return;
         const book = this.bookState();
         book.groups = book.groups.filter((item) => item.id !== gid);
         for (const [uid, value] of Object.entries(book.map)) {
@@ -821,7 +824,6 @@ export const WorldInfoGroups = {
         return this.escapeHtml(value);
     },
 };
-
 
 
 

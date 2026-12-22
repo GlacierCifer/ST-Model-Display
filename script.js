@@ -45,7 +45,7 @@ import { PresetCollapse } from './modules/PresetCollapse.js';
 import { PresetDrag } from './modules/PresetDrag.js';
 import { RegexDrag } from './modules/RegexDrag.js';
 import { RegexGroups } from './modules/RegexGroups.js';
-import { setupI18nDom } from './modules/shared/i18n.js';
+import { t } from './modules/shared/messages.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -115,9 +115,9 @@ function renderFeatureCard({ key, title, search, tabs, checked, toggleId, panelI
                             <span class="stmd-card-dot${checked ? ' on' : ''}" aria-hidden="true"></span>
                             <div class="stmd-card-main">
                                 <div class="stmd-card-title">${title}</div>
-                                <div class="stmd-card-sub" data-stmd-sub="${key}">${checked ? '开' : '关'}</div>
+                                <div class="stmd-card-sub" data-stmd-sub="${key}">${checked ? t('script.state.on') : t('script.state.off')}</div>
                             </div>
-                            <label class="stmd-switch" title="${title}：开 / 关">
+                            <label class="stmd-switch" title="${t('script.card.toggleTitle', { title })}">
                                 <input type="checkbox" id="${toggleId}" ${checked ? 'checked' : ''} aria-label="${title}">
                                 <span class="stmd-switch-track" aria-hidden="true"><span class="stmd-switch-knob"></span></span>
                             </label>
@@ -171,7 +171,6 @@ function initializeCombinedExtension() {
  */
 function runIncidentInits() {
     runModule('启动测速', () => BootModule.init());
-    runModule('界面翻译', () => setupI18nDom());
     runModule('卡顿日志', () => PerfLog.init());
     runModule('后台生成恢复', () => ResumeGen.init());   // 只挂事件监听；fetch 接管由 FeatureHost 决定
     runModule('保存压缩', () => SaveGzip.init());
@@ -246,7 +245,7 @@ function renderPanelContent() {
                             <i
                                 id="misc_quick_refresh_btn"
                                 class="fa-solid fa-arrows-rotate"
-                                title="刷新页面 (F5)"
+                                title="${t('script.panel.reloadTitle')}"
                                 role="button"
                                 tabindex="0"
                             ></i>
@@ -259,26 +258,26 @@ function renderPanelContent() {
                             <i
                                 id="misc_update_btn"
                                 class="fa-solid fa-cloud-arrow-down"
-                                title="检查更新"
+                                title="${t('script.panel.checkUpdatesTitle')}"
                                 role="button"
                                 tabindex="0"
                             ></i>
                             <i
                                 id="stmd_global_search_open"
                                 class="fa-solid fa-magnifying-glass"
-                                title="全局查找聊天记录 (Ctrl+Shift+F)"
+                                title="${t('script.panel.globalSearchTitle')}"
                                 role="button"
                                 tabindex="0"
                             ></i>
                         </div>
 
-                        <div class="stmd-panel-tabs" role="tablist" aria-label="小美化集分类">
-                            <div class="stmd-panel-tab on" data-stmd-tab="common" role="tab" tabindex="0" aria-selected="true">常用</div>
-                            <div class="stmd-panel-tab" data-stmd-tab="chat" role="tab" tabindex="0" aria-selected="false">聊天</div>
-                            <div class="stmd-panel-tab" data-stmd-tab="roles" role="tab" tabindex="0" aria-selected="false">角色</div>
-                            <div class="stmd-panel-tab" data-stmd-tab="appearance" role="tab" tabindex="0" aria-selected="false">外观</div>
-                            <div class="stmd-panel-tab" data-stmd-tab="privacy" role="tab" tabindex="0" aria-selected="false">隐私</div>
-                            <div class="stmd-panel-tab" data-stmd-tab="advanced" role="tab" tabindex="0" aria-selected="false">高级</div>
+                        <div class="stmd-panel-tabs" role="tablist" aria-label="${t('script.panel.categoryLabel')}">
+                            <div class="stmd-panel-tab on" data-stmd-tab="common" role="tab" tabindex="0" aria-selected="true">${t('script.tab.common')}</div>
+                            <div class="stmd-panel-tab" data-stmd-tab="chat" role="tab" tabindex="0" aria-selected="false">${t('script.tab.chat')}</div>
+                            <div class="stmd-panel-tab" data-stmd-tab="roles" role="tab" tabindex="0" aria-selected="false">${t('script.tab.roles')}</div>
+                            <div class="stmd-panel-tab" data-stmd-tab="appearance" role="tab" tabindex="0" aria-selected="false">${t('script.tab.appearance')}</div>
+                            <div class="stmd-panel-tab" data-stmd-tab="privacy" role="tab" tabindex="0" aria-selected="false">${t('script.tab.privacy')}</div>
+                            <div class="stmd-panel-tab" data-stmd-tab="advanced" role="tab" tabindex="0" aria-selected="false">${t('script.tab.advanced')}</div>
                         </div>
 
                         <div class="stmd-search-row">
@@ -286,12 +285,12 @@ function renderPanelContent() {
                                 type="search"
                                 id="stmd_settings_search"
                                 class="text_pole"
-                                placeholder="搜索全部功能"
+                                placeholder="${t('script.panel.searchPlaceholder')}"
                                 autocomplete="off"
                             >
-                            <label class="stmd-only-on" title="只显示已开启的功能">
+                            <label class="stmd-only-on" title="${t('script.panel.onlyEnabledTitle')}">
                                 <input type="checkbox" id="stmd_only_enabled">
-                                <span>只看已开</span>
+                                <span>${t('script.panel.onlyEnabled')}</span>
                             </label>
                         </div>
                     </div>
@@ -299,7 +298,7 @@ function renderPanelContent() {
                     <!-- 渲染器保留原来的分组头：它是主打功能，运行状态有专门的视觉 -->
                     <div class="stmd-group" data-group="render" data-stmd-tabs="common advanced" data-stmd-search="渲染器 apple ios webkit 前端卡 html renderer">
                         <div class="stmd-group-head" role="button" tabindex="0" aria-expanded="false">
-                            <span>Apple 专研渲染器</span>
+                            <span>${t('script.renderer.groupTitle')}</span>
                             <span class="stmd-group-state" id="stmd_render_group_state"></span>
                             <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
                         </div>
@@ -310,7 +309,7 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'model',
-                        title: '模型名称显示',
+                        title: t('script.card.model.title'),
                         search: '模型 名称 显示 model name 图标 映射',
                         tabs: 'common chat',
                         checked: ModelDisplayModule.getSettings().enabled,
@@ -321,7 +320,7 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'placeholder',
-                        title: '输入框文字替换',
+                        title: t('script.card.placeholder.title'),
                         search: '输入框 文字 替换 标语 占位 placeholder 文案',
                         tabs: 'common chat',
                         checked: PlaceholderModule.getSettings().enabled,
@@ -332,7 +331,7 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'tavernAudio',
-                        title: 'BGM / 环境音播放器',
+                        title: t('script.card.tavernAudio.title'),
                         search: '音频 bgm 环境音 音乐 播放 播放列表 ambient music playlist audio',
                         tabs: 'common chat',
                         checked: TavernAudio.isEnabled(),
@@ -343,18 +342,18 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'detailsFold',
-                        title: '折叠框底部收起',
+                        title: t('script.card.detailsFold.title'),
                         search: '折叠框 收起 折叠 消息 details fold',
                         tabs: 'chat',
                         checked: detailsFoldEnabled,
                         toggleId: 'misc_details_fold_toggle',
                         panelId: 'details_fold_settings_panel',
-                        note: '为聊天消息中的折叠框添加底部收起按钮，并为可安全处理的折叠框提供开合动画。',
+                        note: t('script.card.detailsFold.note'),
                     })}
 
                     ${renderFeatureCard({
                         key: 'phoneContacts',
-                        title: '翻设备',
+                        title: t('script.card.phoneContacts.title'),
                         search: '翻设备 设备 手机 终端 通讯器 通讯录 联系人 应用 助手 模拟器 工具 社交 角色卡 聊天记录 聊天历史 翻聊天记录 查看记录 偷看 偷窥 查记录 chat history records log device terminal content tool',
                         tabs: 'chat',
                         checked: PhoneContactsModule.getSettings().enabled,
@@ -365,18 +364,18 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'personaBranch',
-                        title: '人设分支',
+                        title: t('script.card.personaBranch.title'),
                         search: '人设 分支 同位异构体 persona branch 角色',
                         tabs: 'common roles',
                         checked: PersonaBranchModule.getSettings().enabled,
                         toggleId: 'misc_persona_branch_toggle',
                         panelId: 'persona_branch_settings_panel',
-                        note: '原生人设面板的「当前人设」下面会多一排控件：建立分支、成为分支，以及同一棵树里的切换下拉。关掉只隐藏控件，已有的分支关系仍保留。',
+                        note: t('script.card.personaBranch.note'),
                     })}
 
                     ${renderFeatureCard({
                         key: 'scrollbar',
-                        title: '滚动条美化',
+                        title: t('script.card.scrollbar.title'),
                         search: '滚动条 美化 scrollbar 色条 图片 svg',
                         tabs: 'appearance',
                         checked: ScrollbarModule.getSettings().featureEnabled,
@@ -387,7 +386,7 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'font',
-                        title: '全局字体替换',
+                        title: t('script.card.font.title'),
                         search: '字体 全局 font 字体文件',
                         tabs: 'appearance',
                         checked: GlobalFontModule.getSettings().enabled,
@@ -398,7 +397,7 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'themeColor',
-                        title: '壁纸取色',
+                        title: t('script.card.themeColor.title'),
                         search: '壁纸 取色 主色 重点色 theme color 颜色',
                         tabs: 'appearance',
                         checked: ThemeColorModule.getSettings().enabled !== false,
@@ -409,7 +408,7 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'dayNight',
-                        title: '昼夜模式',
+                        title: t('script.card.dayNight.title'),
                         search: '昼夜 模式 日夜 壁纸 主题 day night',
                         tabs: 'common appearance',
                         checked: DayNightModule.getSettings().enabled,
@@ -420,7 +419,7 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'privacy',
-                        title: '打码模式',
+                        title: t('script.card.privacy.title'),
                         search: '打码 隐私 名字 头像 屏蔽 privacy mask',
                         tabs: 'common privacy',
                         checked: PrivacyMaskModule.getSettings().enabled,
@@ -431,7 +430,7 @@ function renderPanelContent() {
 
                     ${renderFeatureCard({
                         key: 'recent',
-                        title: '主页按角色分组',
+                        title: t('script.card.recent.title'),
                         search: '主页 最近聊天 分组 文件夹 recent',
                         tabs: 'roles',
                         checked: RecentFoldersModule.getSettings().enabled,
@@ -447,14 +446,14 @@ function renderPanelContent() {
                     </div>
 
                     <div class="stmd-advanced" data-stmd-tabs="advanced" data-stmd-search="调试 日志 debug">
-                        <div class="stmd-section-label">调试</div>
-                        <label class="checkbox_label" title="输出各模块状态日志；排查问题时再打开，平时保持关闭">
+                        <div class="stmd-section-label">${t('script.advanced.label')}</div>
+                        <label class="checkbox_label" title="${t('script.advanced.debugLogTitle')}">
                             <input type="checkbox" id="misc_debug_log" ${extension_settings.misc_beautify?.debug ? 'checked' : ''}>
-                            <span>调试日志</span>
+                            <span>${t('script.advanced.debugLog')}</span>
                         </label>
                     </div>
 
-                    <div id="stmd_search_empty" class="stmd-search-empty" style="display: none;">没有匹配的功能</div>
+                    <div id="stmd_search_empty" class="stmd-search-empty" style="display: none;">${t('script.search.empty')}</div>
     `;
 }
 
@@ -466,7 +465,7 @@ function mountPanelShell() {
     $('#extensions_settings').append(`
             <div id="misc_beautify_settings" class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
-                    <b>小美化集</b>
+                    <b>${t('script.panel.title')}</b>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                 </div>
 
@@ -736,7 +735,7 @@ function bindMainSettingsEvents() {
     });
     // 快捷刷新（原来是一个 14 行的小模块，只有一个确认 + reload）
     $(document).on('click.quickRefresh', '#misc_quick_refresh_btn', () => {
-        if (confirm('确定要重新载入(刷新)整个页面吗？\n\n注意：如果有未保存的文本或设置可能会丢失。')) {
+        if (confirm(t('script.quickRefresh.confirm'))) {
             window.location.reload();
         }
     });
@@ -746,16 +745,16 @@ function bindMainSettingsEvents() {
     // 这样不经过任何 CDN，也不受浏览器网络影响。老版本酒馆没有这个接口时，
     // 才退回浏览器侧的多镜像探测。
     const askReload = async () => {
-        const html = '<h3>更新完成</h3><p>刷新页面后新版本才会生效。</p>';
+        const html = t('script.update.reloadHtml');
         try {
             const popup = await import('../../../../popup.js');
             const result = await popup.callGenericPopup(html, popup.POPUP_TYPE.CONFIRM, '', {
-                okButton: '立即刷新',
-                cancelButton: '稍后',
+                okButton: t('script.update.reloadNow'),
+                cancelButton: t('script.update.later'),
             });
             return result === 1;
         } catch {
-            return window.confirm('更新完成，现在刷新页面吗？');
+            return window.confirm(t('script.update.reloadConfirm'));
         }
     };
 
@@ -763,14 +762,12 @@ function bindMainSettingsEvents() {
         try {
             await UpdaterModule.update();
         } catch (error) {
-            const clean = confirm(
-                `直接更新失败：\n${error.message}\n\n要彻底重装吗？\n（删除扩展目录后重新克隆，会清除本地改动和残留文件）`
-            );
+            const clean = confirm(t('script.update.directFailed', { message: error.message }));
             if (!clean) return;
             try {
                 await UpdaterModule.reinstall();
             } catch (reinstallError) {
-                toast.error(`重装失败：${reinstallError.message}`);
+                toast.error(t('script.update.reinstallFailed', { message: reinstallError.message }));
                 return;
             }
         }
@@ -783,10 +780,10 @@ function bindMainSettingsEvents() {
             const preview = remote
                 ? await UpdaterModule.changelogPreview(local, remote)
                 : (await UpdaterModule.changelogFor(local)).preview;
-            return preview || '（没能取到更新说明，可在仓库 CHANGELOG.md 里看）';
+            return preview || t('script.update.changelogUnavailable');
         } catch (error) {
             debug('取更新说明失败', error?.message);
-            return '（没能取到更新说明，可在仓库 CHANGELOG.md 里看）';
+            return t('script.update.changelogUnavailable');
         }
     };
 
@@ -807,16 +804,17 @@ function bindMainSettingsEvents() {
 
             if (server) {
                 if (server.isUpToDate) {
-                    toast.success(`已是最新版本 v${local}（酒馆服务器已确认）`);
+                    toast.success(t('script.update.latestOnServer', { version: local }));
                     return;
                 }
                 let remote = '';
                 try { remote = (await UpdaterModule.changelogFor(local)).latest || ''; } catch { /* 用兜底话术 */ }
                 const summary = await changelogText(local, remote);
-                const confirmed = confirm(
-                    `发现新版本：${local} → ${remote || '远端有更新'}\n\n${summary}\n\n` +
-                    `是否更新？\n（走酒馆自己的扩展更新通道：服务器端 git pull；会丢弃扩展目录内的本地改动）`,
-                );
+                const confirmed = confirm(t('script.update.foundServer', {
+                    local,
+                    remote: remote || t('script.update.remoteHasUpdate'),
+                    summary,
+                }));
                 if (!confirmed) return;
                 await runUpdate(toast);
                 return;
@@ -829,28 +827,33 @@ function bindMainSettingsEvents() {
                     debug(`更新源 ${item.version || '失败'} ← ${item.url}${item.error ? ' ：' + item.error : ''}`);
                 }
             }
-            const seen = `探测 ${result.okCount ?? 0}/${result.total ?? 0} 个源，最高 v${result.remote || '未知'}，本地 v${result.local || '未知'}`;
+            const seen = t('script.update.probeSummary', {
+                okCount: result.okCount ?? 0,
+                total: result.total ?? 0,
+                remote: result.remote || t('script.update.unknown'),
+                local: result.local || t('script.update.unknown'),
+            });
 
             if (result.unknown) {
-                const forced = confirm(`无法确认远端版本（${seen}）。\n\n要直接从仓库更新一次吗？\n（跳过版本比对，由服务器 git pull；有本地改动会失败，到时可以选重装）`);
+                const forced = confirm(t('script.update.cannotConfirm', { seen }));
                 if (!forced) return;
                 await runUpdate(toast);
                 return;
             }
             if (!result.hasUpdate) {
-                const forced = confirm(`显示已是最新（${seen}）。\n\n要强制更新一次吗？\n（跳过版本比对，由服务器 git pull）`);
+                const forced = confirm(t('script.update.looksUpToDate', { seen }));
                 if (forced) await runUpdate(toast);
                 return;
             }
-            const confirmed = confirm(
-                `发现新版本：${result.local} → ${result.remote}\n\n` +
-                `${await changelogText(result.local, result.remote)}\n\n` +
-                `是否更新？\n（更新会丢弃扩展目录内的本地改动，扩展设置不受影响）`,
-            );
+            const confirmed = confirm(t('script.update.foundBrowser', {
+                local: result.local,
+                remote: result.remote,
+                summary: await changelogText(result.local, result.remote),
+            }));
             if (!confirmed) return;
             await runUpdate(toast);
         } catch (error) {
-            toast.error(`更新失败：${error.message}`);
+            toast.error(t('script.update.failed', { message: error.message }));
         } finally {
             button?.classList.remove('fa-spin');
         }
@@ -870,46 +873,50 @@ function bindMainSettingsEvents() {
         const on = (id) => !!document.getElementById(id)?.checked;
         switch (key) {
             case 'model':
-                return on('misc_model_display_toggle') ? '开 · 模型名与图标映射' : '关';
+                return on('misc_model_display_toggle') ? t('script.summary.modelOn') : t('script.state.off');
             case 'placeholder':
-                return on('misc_placeholder_toggle') ? '开 · 输入框文案替换' : '关';
+                return on('misc_placeholder_toggle') ? t('script.summary.placeholderOn') : t('script.state.off');
             case 'tavernAudio':
-                return on('misc_tavern_audio_toggle') ? '开 · 背景音乐 / 环境音' : '关';
+                return on('misc_tavern_audio_toggle') ? t('script.summary.tavernAudioOn') : t('script.state.off');
             case 'detailsFold':
-                return on('misc_details_fold_toggle') ? '开 · 消息底部收起' : '关';
+                return on('misc_details_fold_toggle') ? t('script.summary.detailsFoldOn') : t('script.state.off');
             case 'phoneContacts':
-                return on('misc_phone_contacts_toggle') ? '开 · 翻设备 / 翻聊天记录' : '关';
+                return on('misc_phone_contacts_toggle') ? t('script.summary.phoneContactsOn') : t('script.state.off');
             case 'personaBranch':
-                return on('misc_persona_branch_toggle') ? '开 · 原生人设面板内' : '关';
+                return on('misc_persona_branch_toggle') ? t('script.summary.personaBranchOn') : t('script.state.off');
             case 'scrollbar': {
-                if (!on('misc_scrollbar_toggle')) return '关';
+                if (!on('misc_scrollbar_toggle')) return t('script.state.off');
                 const settings = ScrollbarModule.getSettings();
-                return `开 · ${settings.mode === 'overlay' ? '自绘滚动条' : '系统条染色'}`;
+                return t(settings.mode === 'overlay' ? 'script.summary.scrollbarOverlayOn' : 'script.summary.scrollbarNativeOn');
             }
             case 'font': {
-                if (!on('misc_global_font_toggle')) return '关';
+                if (!on('misc_global_font_toggle')) return t('script.state.off');
                 const name = GlobalFontModule.getActiveFontName?.();
-                return name ? `开 · ${name}` : '开 · 全局字体';
+                return name ? t('script.summary.fontWithName', { name }) : t('script.summary.fontOn');
             }
             case 'themeColor':
-                return on('misc_theme_color_toggle') ? '开 · 壁纸主色 / 重点色' : '关';
+                return on('misc_theme_color_toggle') ? t('script.summary.themeColorOn') : t('script.state.off');
             case 'dayNight': {
-                if (!on('misc_day_night_toggle')) return '关';
+                if (!on('misc_day_night_toggle')) return t('script.state.off');
                 const settings = DayNightModule.getSettings();
-                const mode = { follow: '跟随设备', day: '固定日间', night: '固定夜间' }[settings.mode]
-                    || settings.mode || '自定义';
+                const mode = settings.mode === 'follow' ? t('script.dayNight.follow')
+                    : settings.mode === 'day' ? t('script.dayNight.day')
+                    : settings.mode === 'night' ? t('script.dayNight.night')
+                    : settings.mode || t('script.dayNight.custom');
                 const acts = [];
-                if (settings.wallpaper?.enabled) acts.push('壁纸');
-                if (settings.theme?.enabled) acts.push('主题');
-                return `开 · ${mode}${acts.length ? ' · ' + acts.join(' + ') : ''}`;
+                if (settings.wallpaper?.enabled) acts.push(t('script.dayNight.wallpaper'));
+                if (settings.theme?.enabled) acts.push(t('script.dayNight.theme'));
+                return acts.length
+                    ? t('script.summary.dayNightWithActs', { mode, acts: acts.join(' + ') })
+                    : t('script.summary.dayNightOnlyMode', { mode });
             }
             case 'privacy': {
-                if (!on('misc_privacy_mask_toggle')) return '关';
+                if (!on('misc_privacy_mask_toggle')) return t('script.state.off');
                 const count = PrivacyMaskModule.getSettings().rules?.length || 0;
-                return `开 · ${count} 条规则`;
+                return t('script.summary.privacyRules', { count });
             }
             case 'recent':
-                return on('misc_recent_folders_toggle') ? '开 · 最近聊天按角色分组' : '关';
+                return on('misc_recent_folders_toggle') ? t('script.summary.recentOn') : t('script.state.off');
             default:
                 return '';
         }
@@ -923,7 +930,7 @@ function bindMainSettingsEvents() {
         const wasLive = group.classList.contains('stmd-group-live');
         const stateEl = document.getElementById('stmd_render_group_state');
         // 关闭后状态位改成「未启用」并保持显示：外形仍是同一条玻璃条，只是把光熄灭。
-        if (stateEl) stateEl.textContent = on ? '运行中' : '未启用';
+        if (stateEl) stateEl.textContent = on ? t('script.renderer.running') : t('script.renderer.off');
         if (animate && on !== wasLive) void group.offsetWidth;
         group.classList.toggle('stmd-group-live', on);
         group.classList.toggle('stmd-group-idle', !on);
@@ -1119,8 +1126,8 @@ $(document).ready(() => {
             try {
                 if (window.toastr?.error) {
                     window.toastr.error(
-                        '设置面板没能插入页面。通常是酒馆前端版本变了，或设置区被别的扩展卡住；刷新页面重试一次，仍然不行就到「扩展」页确认本扩展已启用。',
-                        '小美化集',
+                        t('script.panel.insertFailed'),
+                        t('script.panel.title'),
                     );
                 }
             } catch (e) { /* toastr 不可用就算了，控制台那条还在 */ }

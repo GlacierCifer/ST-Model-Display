@@ -1,3 +1,13 @@
+## 1.19.64 — 2026-12-22
+
+### 文案集中化：全插件所有界面文案迁入 messages.js + t()
+
+- 全量迁移：`script.js` 设置面板、测试中 / 后端更新 / 补丁面板 / 卸载流程、世界书 / 预设 / 正则分组、渲染器、主页分组、全局查找、输入框、模型显示、全局字体、壁纸取色、昼夜模式、打码、人设分支、音频播放器、滚动条、启动测速、卡顿日志、相关 toast / confirm / prompt / title / aria-label / placeholder。所有固定文案都放进 `modules/shared/messages.js` 的 `key → { zh, en }` 表，动态句子改成整句 + `{name}` 占位。
+- 英文补全：新增完整英文文案；旧 `i18n/en.json` 里已有的译文优先沿用。新增 `placeholder.sloganPromptPrefix` 等英文模式里仍夹中文的兜底。
+- 退役旧机制：删除 `i18n/en.json`、`modules/shared/i18n.js`（DOM 观察器 / 正则 / 原生弹窗翻译），manifest 不再挂 `i18n` 映射，`Toast` 不再二次翻译。以后新增文案只需改 `messages.js`。
+- 防遗漏测试：`test/run.mjs` 新增源码扫描——除明确白名单（日志 / 内部搜索词 / 内部存储键 / CSS 注释）外，JS 字符串和模板里不允许再出现中文界面文案；源码里每个静态 `t('key')` 必须在 `MESSAGES` 中存在；英文表不允许夹中文。
+- 同步更新：`scripts/release-check.mjs` 检查 `messages.js` 存在且 manifest 不再挂旧词典；测试 177 项通过，UI 夹具 27 项通过。
+
 ## 1.19.62 — 2026-12-22
 
 ### 文案集中化：迁移 PromptViewer、WorldInfoToolbar
@@ -3363,5 +3373,4 @@
 ## 1.6.2
 
 - 主页按角色分组（初版）
-
 

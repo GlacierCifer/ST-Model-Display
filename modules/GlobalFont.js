@@ -1,6 +1,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 // Font payloads live outside settings.json.
 //
@@ -420,43 +421,43 @@ export const GlobalFontModule = {
     renderSettingsHtml() {
         const s = this.getSettings();
         const fontOptions = s.storedFonts.map(font => {
-            const base = font.name || this.extractFontName(this.rulesCache.get(font.id)) || '未知字体';
-            const label = base + (this.rulesCache.get(font.id) ? '' : ' · 未缓存');
+            const base = font.name || this.extractFontName(this.rulesCache.get(font.id)) || t('globalFont.unknownFont');
+            const label = base + (this.rulesCache.get(font.id) ? '' : t('globalFont.notCached'));
             return `<option value="${font.id}" ${s.activeFontId === font.id ? 'selected' : ''}>${label}</option>`;
         }).join('');
 
         return `
             <div id="global_font_options_wrapper">
-                <h3 class="sub-header">全局字体管理</h3>
+                <h3 class="sub-header">${t('globalFont.title')}</h3>
                 <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
                     <select id="global_font_select" class="text_pole" style="flex-grow: 1;">
-                        <option value="default">-- 恢复主题默认字体 --</option>
+                        <option value="default">${t('globalFont.defaultOption')}</option>
                         ${fontOptions}
                     </select>
-                    <button id="global_font_delete_btn" class="menu_button fa-solid fa-trash-can" title="删除当前选中的字体" style="flex-shrink: 0;"></button>
-                    <button id="global_font_sync_btn" class="menu_button fa-solid fa-cloud-arrow-up" title="把本机字体上传到服务器，供其他设备同步" style="flex-shrink: 0;"></button>
+                    <button id="global_font_delete_btn" class="menu_button fa-solid fa-trash-can" title="${t('globalFont.deleteTitle')}" style="flex-shrink: 0;"></button>
+                    <button id="global_font_sync_btn" class="menu_button fa-solid fa-cloud-arrow-up" title="${t('globalFont.syncTitle')}" style="flex-shrink: 0;"></button>
                 </div>
-                <div id="faux_bold_section"><hr><h4 class="sub-header" style="margin-top: 10px;">字体粗细 (全局生效)</h4><label class="checkbox_label"><input type="checkbox" id="faux_bold_toggle" ${s.fauxBold.enabled ? 'checked' : ''}><span>启用描边效果</span></label><div id="faux_bold_controls" class="form-group" style="padding-left: 5px; ${s.fauxBold.enabled ? '' : 'display: none;'}"><label for="faux_bold_input">描边量 (正/负):</label><input type="number" id="faux_bold_input" class="text_pole" value="${s.fauxBold.width.toFixed(1)}" step="0.1" placeholder="正值加粗，负值变细，例：0.4"></div></div>
+                <div id="faux_bold_section"><hr><h4 class="sub-header" style="margin-top: 10px;">${t('globalFont.weightTitle')}</h4><label class="checkbox_label"><input type="checkbox" id="faux_bold_toggle" ${s.fauxBold.enabled ? 'checked' : ''}><span>${t('globalFont.enableOutline')}</span></label><div id="faux_bold_controls" class="form-group" style="padding-left: 5px; ${s.fauxBold.enabled ? '' : 'display: none;'}"><label for="faux_bold_input">${t('globalFont.outlineWidth')}</label><input type="number" id="faux_bold_input" class="text_pole" value="${s.fauxBold.width.toFixed(1)}" step="0.1" placeholder="${t('globalFont.outlinePlaceholder')}"></div></div>
                 <div id="add_new_font_section" style="margin-top: 15px; border: 1px solid var(--border_color); padding: 10px; border-radius: 5px;">
-                     <h4 class="sub-header" style="margin-top: 0;">添加新字体</h4>
+                     <h4 class="sub-header" style="margin-top: 0;">${t('globalFont.addFont')}</h4>
                      <div class="form-group" style="border-bottom: 1px dashed var(--border_color); padding-bottom: 10px; margin-bottom: 10px;">
-                        <label>选项A: 通过文件导入</label>
+                        <label>${t('globalFont.optionA')}</label>
                         <div style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
-                            <button id="font_file_trigger_btn" class="menu_button" style="width: auto; flex-grow: 0;">选择文件...</button>
-                            <span id="font_file_display" style="font-style: italic; color: var(--text_color_acc); font-size: 0.9em;">未选择文件</span>
+                            <button id="font_file_trigger_btn" class="menu_button" style="width: auto; flex-grow: 0;">${t('globalFont.chooseFile')}</button>
+                            <span id="font_file_display" style="font-style: italic; color: var(--text_color_acc); font-size: 0.9em;">${t('globalFont.noFileSelected')}</span>
                         </div>
                         <input type="file" id="import_font_file_input" accept=".ttf,.otf,.woff,.woff2" style="display: none;">
                     </div>
                     <div class="form-group">
-                        <label for="new_font_css_rules">选项B: 粘贴 CSS 规则</label>
-                        <textarea id="new_font_css_rules" class="text_pole" rows="4" placeholder="粘贴 @import 或 @font-face 规则..."></textarea>
+                        <label for="new_font_css_rules">${t('globalFont.optionB')}</label>
+                        <textarea id="new_font_css_rules" class="text_pole" rows="4" placeholder="${t('globalFont.cssPlaceholder')}"></textarea>
                     </div>
                     <div class="form-group" style="margin-top: 10px;">
-                        <label for="new_font_name_input">字体名称</label>
-                        <input type="text" id="new_font_name_input" class="text_pole" placeholder="自动填充或手动输入...">
+                        <label for="new_font_name_input">${t('globalFont.fontName')}</label>
+                        <input type="text" id="new_font_name_input" class="text_pole" placeholder="${t('globalFont.fontNamePlaceholder')}">
                     </div>
                     <div style="display: flex; align-items: center; gap: 10px; margin-top: 10px;">
-                        <button id="global_font_add_btn" class="menu_button" style="width: 100%;">添加到列表并应用</button>
+                        <button id="global_font_add_btn" class="menu_button" style="width: 100%;">${t('globalFont.addAndApply')}</button>
                     </div>
                 </div>
                 <hr>
@@ -483,9 +484,9 @@ export const GlobalFontModule = {
         $(document).on('click.globalFont', '#global_font_delete_btn', async () => {
             const settings = this.getSettings();
             const selectedId = $('#global_font_select').val();
-            if (selectedId === 'default' || !selectedId) return alert("不能删除默认选项。");
+            if (selectedId === 'default' || !selectedId) return alert(t('globalFont.cannotDeleteDefault'));
             const target = settings.storedFonts.find(font => font.id === selectedId);
-            if (!confirm(`确定要删除字体“${$('#global_font_select option:selected').text()}”吗？`)) return;
+            if (!confirm(t('globalFont.deleteConfirm', { name: $('#global_font_select option:selected').text() }))) return;
 
             settings.storedFonts = settings.storedFonts.filter(font => font.id !== selectedId);
             if (settings.activeFontId === selectedId) settings.activeFontId = 'default';
@@ -513,14 +514,14 @@ export const GlobalFontModule = {
             const settings = this.getSettings();
             const missing = (settings.storedFonts || []).filter(f => f.source === FONT_SOURCE && !f.fileName);
             if (missing.length === 0) {
-                return alert('所有字体都已经同步到服务器了。');
+                return alert(t('globalFont.allSynced'));
             }
             const button = document.getElementById('global_font_sync_btn');
             if (button) button.classList.add('disabled');
             await this.backfillSync({ onlyActive: false });
             if (button) button.classList.remove('disabled');
             const left = (this.getSettings().storedFonts || []).filter(f => f.source === FONT_SOURCE && !f.fileName);
-            alert(left.length === 0 ? '同步完成，其他设备打开时会自动下载。' : '部分字体同步失败，请检查网络后重试。');
+            alert(left.length === 0 ? t('globalFont.syncDone') : t('globalFont.syncPartialFailed'));
         });
 
         $(document).on('change.globalFont', '#faux_bold_toggle', e => {
@@ -545,12 +546,12 @@ export const GlobalFontModule = {
             const file = e.target.files[0];
             if (!file) {
                 this.pendingFileData = null;
-                $('#font_file_display').text('未选择文件');
+                $('#font_file_display').text(t('globalFont.noFileSelected'));
                 return;
             }
             $('#new_font_css_rules').val('');
             $('#new_font_name_input').val('');
-            $('#font_file_display').text(`已选择: ${file.name}`);
+            $('#font_file_display').text(t('globalFont.fileSelected', { name: file.name }));
             const reader = new FileReader();
             reader.onload = (event) => {
                 const dataUrl = event.target.result;
@@ -559,9 +560,9 @@ export const GlobalFontModule = {
                 const format = fontFormatMap[extension] || '';
                 const fontName = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
                 if (!format) {
-                    alert('不支持的字体文件格式。');
+                    alert(t('globalFont.unsupportedFormat'));
                     this.pendingFileData = null;
-                    $('#font_file_display').text('文件格式错误！');
+                    $('#font_file_display').text(t('globalFont.fileFormatError'));
                     $('#new_font_name_input').val('');
                     return;
                 }
@@ -578,7 +579,7 @@ export const GlobalFontModule = {
             const cssText = $(e.currentTarget).val().trim();
             if (cssText) {
                 this.pendingFileData = null;
-                $('#font_file_display').text('未选择文件');
+                $('#font_file_display').text(t('globalFont.noFileSelected'));
                 $('#import_font_file_input').val('');
                 this._cssNameUpdateTimeout = setTimeout(() => {
                     const extractedName = this.extractFontName(cssText);
@@ -599,7 +600,7 @@ export const GlobalFontModule = {
             const id = Date.now().toString();
 
             if (this.pendingFileData) {
-                if (!name) { return alert('请为导入的字体文件提供一个名称。'); }
+                if (!name) { return alert(t('globalFont.needName')); }
                 const { dataUrl, format: fileFormat, extension } = this.pendingFileData;
                 rules = `@font-face {\n    font-family: "${name}";\n    src: url(${dataUrl}) format("${fileFormat}");\n}`;
                 format = fileFormat;
@@ -613,19 +614,19 @@ export const GlobalFontModule = {
                         name = extractedName;
                     } else {
                         name = `CustomFont_${Date.now()}`;
-                        alert(`未能从CSS中提取到字体名称，已自动命名为: "${name}"`);
+                        alert(t('globalFont.autoNamed', { name }));
                     }
                     $('#new_font_name_input').val(name);
                 }
                 kind = 'css';
                 fileName = `stmd-font-${id}.css`;
             } else {
-                return alert('请选择一个文件，或粘贴有效的CSS规则。');
+                return alert(t('globalFont.chooseFileOrCss'));
             }
 
             const settings = this.getSettings();
             if (settings.storedFonts.some(font => font.name === name)) {
-                return alert(`名为 "${name}" 的字体已存在！`);
+                return alert(t('globalFont.fontExists', { name }));
             }
 
             // Cache locally first so the font works even if the upload fails.
@@ -658,7 +659,7 @@ export const GlobalFontModule = {
             settings.activeFontId = id;
             this.saveSettings(true);
             this.pendingFileData = null;
-            $('#font_file_display').text('未选择文件');
+            $('#font_file_display').text(t('globalFont.noFileSelected'));
             $('#new_font_css_rules').val('');
             $('#new_font_name_input').val('');
         });

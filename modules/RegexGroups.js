@@ -20,6 +20,7 @@ import { extension_settings } from '../../../../extensions.js';
 import { getScriptsByType, SCRIPT_TYPES } from '../../../../../scripts/extensions/regex/engine.js';
 import { clearFolderBackdrops, syncFolderBackdrops } from './FolderBackdrop.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { regexGroups: true };
 const LISTS = [
@@ -344,11 +345,11 @@ export const RegexGroups = {
         head.innerHTML = `
             <span class="stmd-rg-chevron" data-rg-action="collapse">▾</span>
             <span class="stmd-rg-name" title="${escapeHtml(group.name)}">${escapeHtml(group.name)}</span>
-            <span class="stmd-rg-count" title="已启用 ${enabled} / 共 ${members.length}">${enabled}/${members.length}</span>
+            <span class="stmd-rg-count" title="${t('regexGroups.enabledCount', { enabled, total: members.length })}">${enabled}/${members.length}</span>
             <span class="stmd-rg-actions">
-                <span class="stmd-rg-power" data-rg-action="power" title="${group.enabled === false ? '开启组（参与运行）' : '关闭组（不参与运行，不动每条开关）'}">${group.enabled === false ? '○' : '◉'}</span>
-                <span class="stmd-rg-rename" data-rg-action="rename" title="改名">✎</span>
-                <span class="stmd-rg-del" data-rg-action="delete" title="删除分组">×</span>
+                <span class="stmd-rg-power" data-rg-action="power" title="${group.enabled === false ? t('regexGroups.enableGroup') : t('regexGroups.disableGroup')}">${group.enabled === false ? '○' : '◉'}</span>
+                <span class="stmd-rg-rename" data-rg-action="rename" title="${t('regexGroups.rename')}">✎</span>
+                <span class="stmd-rg-del" data-rg-action="delete" title="${t('regexGroups.deleteGroup')}">×</span>
             </span>`;
         return head;
     },
@@ -364,8 +365,8 @@ export const RegexGroups = {
         if (!host.classList.contains('flex-container')) host.classList.add('stmd-rg-block-head');
         const button = document.createElement('span');
         button.className = `menu_button ${NEW_BUTTON_CLASS}`;
-        button.textContent = '＋ 建组';
-        button.title = '在这一列里选起止条目，建一个文件夹';
+        button.textContent = t('regexGroups.newGroup');
+        button.title = t('regexGroups.newGroupTitle');
         button.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -382,13 +383,13 @@ export const RegexGroups = {
         this.cancelSelection();
         const rows = this.listRows(list);
         if (!rows.length) {
-            toast('这一列没有可选的条目');
+            toast(t('regexGroups.noSelectable'));
             return;
         }
         state.selection = { list, startId: null, endId: null };
         list.classList.add(PICK_CLASS);
         document.body.classList.add(PICK_CLASS);
-        toast('点一条正则脚本作为起点');
+        toast(t('regexGroups.pickStart'));
     },
 
     listRows(list) {
@@ -420,7 +421,7 @@ export const RegexGroups = {
         if (!selection.startId) {
             selection.startId = rowId;
             row.classList.add('stmd-rg-pick-start');
-            toast('再点一条作为终点');
+            toast(t('regexGroups.pickEnd'));
             return;
         }
         const startIndex = rows.findIndex((item) => String(item.id) === selection.startId);
@@ -431,7 +432,7 @@ export const RegexGroups = {
         }
         const [from, to] = startIndex <= endIndex ? [startIndex, endIndex] : [endIndex, startIndex];
         const memberIds = rows.slice(from, to + 1).map((item) => String(item.id));
-        const name = prompt('分组名称', '');
+        const name = prompt(t('regexGroups.groupNamePrompt'), '');
         if (!name || !name.trim()) {
             this.cancelSelection();
             return;
@@ -469,13 +470,13 @@ export const RegexGroups = {
             saveSettings();
             this.decorate();
         } else if (action === 'rename') {
-            const name = prompt('分组名', group.name);
+            const name = prompt(t('regexGroups.renamePrompt'), group.name);
             if (!name || !name.trim()) return;
             group.name = name.trim();
             saveSettings();
             this.decorate();
         } else if (action === 'delete') {
-            if (!confirm(`删除分组「${group.name}」？组内脚本会回到未分组，不会删脚本。`)) return;
+            if (!confirm(t('regexGroups.deleteConfirm', { name: group.name }))) return;
             for (const [scriptId, groupId] of Object.entries(store.map)) {
                 if (groupId === group.id) delete store.map[scriptId];
             }

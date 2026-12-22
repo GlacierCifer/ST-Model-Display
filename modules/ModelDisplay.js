@@ -2,6 +2,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
 import { extensionRoot, extensionVersion } from './shared/extension-root.js';
+import { t } from './shared/messages.js';
 
 export const ModelDisplayModule = {
     name: 'model_display',
@@ -85,64 +86,64 @@ export const ModelDisplayModule = {
 
         return `
         <div id="model_display_options_wrapper">
-            <h3 class="sub-header">模型名称显示</h3>
+            <h3 class="sub-header">${t('modelDisplay.title')}</h3>
             <div class="form-group">
-                <label for="model_display_font_size">字体大小:</label>
-                <div><input type="text" id="model_display_font_size" class="text_pole" placeholder="例如: 0.85em" value="${this.escapeHTML(settings.fontSize)}"></div>
+                <label for="model_display_font_size">${t('modelDisplay.fontSize')}</label>
+                <div><input type="text" id="model_display_font_size" class="text_pole" placeholder="${t('modelDisplay.fontSizePlaceholder')}" value="${this.escapeHTML(settings.fontSize)}"></div>
             </div>
             <div class="form-group">
-                <label for="model_display_prefix">前缀:</label>
-                <div><input type="text" id="model_display_prefix" class="text_pole" placeholder="输入前缀..." value="${this.escapeHTML(settings.prefix)}"></div>
+                <label for="model_display_prefix">${t('modelDisplay.prefix')}</label>
+                <div><input type="text" id="model_display_prefix" class="text_pole" placeholder="${t('modelDisplay.prefixPlaceholder')}" value="${this.escapeHTML(settings.prefix)}"></div>
             </div>
             <div class="form-group">
-                <label for="model_display_suffix">后缀:</label>
-                <div><input type="text" id="model_display_suffix" class="text_pole" placeholder="输入后缀..." value="${this.escapeHTML(settings.suffix)}"></div>
+                <label for="model_display_suffix">${t('modelDisplay.suffix')}</label>
+                <div><input type="text" id="model_display_suffix" class="text_pole" placeholder="${t('modelDisplay.suffixPlaceholder')}" value="${this.escapeHTML(settings.suffix)}"></div>
             </div>
 
-            <h4 class="sub-header" style="margin-top: 15px;">模型图标系统</h4>
+            <h4 class="sub-header" style="margin-top: 15px;">${t('modelDisplay.iconSystem')}</h4>
             <div class="form-group">
                 <label class="checkbox_label">
                     <input type="checkbox" id="model_display_enable_icons" ${settings.enableIconSystem ? 'checked' : ''}>
-                    <strong>开启前缀匹配功能</strong>
+                    <strong>${t('modelDisplay.enablePrefixMatch')}</strong>
                 </label>
             </div>
 
             <div id="icon_system_settings" style="display: ${settings.enableIconSystem ? 'block' : 'none'}; padding-left: 10px; border-left: 3px solid var(--SmartThemeBorderColor, #555); margin-bottom: 10px;">
 
                 <div class="form-group" style="margin-top: 10px;">
-                    <label style="display:block; margin-bottom:5px;" title="仅在匹配成功时生效，开启精简也会自动屏蔽上方设定的全局前后缀。">显示模式:</label>
+                    <label style="display:block; margin-bottom:5px;" title="${t('modelDisplay.displayModeTitle')}">${t('modelDisplay.displayMode')}</label>
                     <div class="stmd-seg" data-field="matchDisplayMode">
-                        <button type="button" class="stmd-seg-btn ${settings.matchDisplayMode === 'normal' ? 'active' : ''}" data-field="matchDisplayMode" data-value="normal">常规</button>
-                        <button type="button" class="stmd-seg-btn ${settings.matchDisplayMode === 'icon_only' ? 'active' : ''}" data-field="matchDisplayMode" data-value="icon_only">仅图标</button>
-                        <button type="button" class="stmd-seg-btn ${settings.matchDisplayMode === 'keyword_only' ? 'active' : ''}" data-field="matchDisplayMode" data-value="keyword_only">仅关键词</button>
+                        <button type="button" class="stmd-seg-btn ${settings.matchDisplayMode === 'normal' ? 'active' : ''}" data-field="matchDisplayMode" data-value="normal">${t('modelDisplay.modeNormal')}</button>
+                        <button type="button" class="stmd-seg-btn ${settings.matchDisplayMode === 'icon_only' ? 'active' : ''}" data-field="matchDisplayMode" data-value="icon_only">${t('modelDisplay.modeIconOnly')}</button>
+                        <button type="button" class="stmd-seg-btn ${settings.matchDisplayMode === 'keyword_only' ? 'active' : ''}" data-field="matchDisplayMode" data-value="keyword_only">${t('modelDisplay.modeKeywordOnly')}</button>
                     </div>
                     <div class="sub-setting-description">
-                        常规：图标/规则前缀 + 完整模型原名；仅图标：只显示匹配到的图标或规则文本；仅关键词：只显示触发匹配的关键词。
+                        ${t('modelDisplay.displayModeNote')}
                     </div>
                 </div>
 
                 <div class="form-group" style="margin-top: 10px;">
-                    <label class="checkbox_label" title="支持识别: Claude, DeepSeek, Doubao, Gemini, GLM, GPT, Grok, Kimi, Qwen">
+                    <label class="checkbox_label" title="${t('modelDisplay.recognizedBrands')}">
                         <input type="checkbox" id="model_display_auto_match" ${settings.autoMatchOfficial ? 'checked' : ''}>
-                        自动匹配官方图标
+                        ${t('modelDisplay.autoMatchOfficial')}
                     </label>
                 </div>
 
                 <div class="form-group" id="auto_match_settings" style="display: ${settings.autoMatchOfficial ? 'block' : 'none'}; margin-left: 25px; margin-bottom: 10px;">
-                    <label style="display:inline-block; margin-right:5px;">官方图标颜色:</label>
+                    <label style="display:inline-block; margin-right:5px;">${t('modelDisplay.officialColor')}</label>
                     <select id="model_display_official_color" class="text_pole" style="width: auto; display:inline-block;">
-                        <option value="original" ${settings.officialColorMode === 'original' ? 'selected' : ''}>彩色 (原色)</option>
-                        <option value="desaturated" ${settings.officialColorMode === 'desaturated' ? 'selected' : ''}>去色 (跟随文本)</option>
+                        <option value="original" ${settings.officialColorMode === 'original' ? 'selected' : ''}>${t('modelDisplay.colorOriginal')}</option>
+                        <option value="desaturated" ${settings.officialColorMode === 'desaturated' ? 'selected' : ''}>${t('modelDisplay.colorDesaturated')}</option>
                     </select>
                 </div>
 
-                <h5 class="sub-header" style="margin-top: 15px;">自定义规则</h5>
+                <h5 class="sub-header" style="margin-top: 15px;">${t('modelDisplay.customRules')}</h5>
                 <div id="model_icon_rules_container">${rulesHtml}</div>
                 <button id="add_icon_rule_btn" class="menu_button fa-solid fa-plus" style="margin-top: 5px;"> </button>
             </div>
             <hr>
 
-            <h4 class="sub-header" style="margin-top: 15px;">模型名称覆盖</h4>
+            <h4 class="sub-header" style="margin-top: 15px;">${t('modelDisplay.nameOverrides')}</h4>
             <div id="model_name_overrides_container">${overridesHtml}</div>
             <button id="add_model_override_btn" class="menu_button fa-solid fa-plus" style="margin-top: 5px;"> </button>
             <hr>
@@ -151,9 +152,9 @@ export const ModelDisplayModule = {
     renderOverrideRow(original, custom, index) {
         return `
         <div class="form-group model-override-row" data-index="${index}">
-            <input type="text" class="text_pole original-name" placeholder="原始模型名称" value="${this.escapeHTML(original)}">
+            <input type="text" class="text_pole original-name" placeholder="${t('modelDisplay.originalNamePlaceholder')}" value="${this.escapeHTML(original)}">
             <span style="margin: 0 5px;">→</span>
-            <input type="text" class="text_pole custom-name" placeholder="自定义显示名称" value="${this.escapeHTML(custom)}">
+            <input type="text" class="text_pole custom-name" placeholder="${t('modelDisplay.customNamePlaceholder')}" value="${this.escapeHTML(custom)}">
             <button class="menu_button fa-solid fa-trash-can delete-override-btn" style="margin-left: 5px;"></button>
         </div>`;
     },
@@ -167,25 +168,25 @@ export const ModelDisplayModule = {
         return `
         <div class="form-group icon-rule-row" data-index="${index}" style="border: 1px solid var(--SmartThemeBorderColor, #555); padding: 10px; margin-bottom: 10px; border-radius: 5px;">
             <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 10px;">
-                <label style="white-space: nowrap;">关键词:</label>
-                <input type="text" class="text_pole rule-keyword" placeholder="包含此词触发规则" value="${keywordSafe}" style="flex: 1;">
+                <label style="white-space: nowrap;">${t('modelDisplay.keyword')}</label>
+                <input type="text" class="text_pole rule-keyword" placeholder="${t('modelDisplay.keywordPlaceholder')}" value="${keywordSafe}" style="flex: 1;">
 
-                <label style="white-space: nowrap;">行为:</label>
+                <label style="white-space: nowrap;">${t('modelDisplay.behavior')}</label>
                 <select class="text_pole rule-type" style="flex: 1;">
-                    <option value="text" ${typeText}>文本前缀</option>
-                    <option value="custom" ${typeCustom}>自定义SVG</option>
+                    <option value="text" ${typeText}>${t('modelDisplay.ruleText')}</option>
+                    <option value="custom" ${typeCustom}>${t('modelDisplay.ruleCustomSvg')}</option>
                 </select>
-                <button class="menu_button fa-solid fa-trash-can delete-rule-btn" title="删除规则"></button>
+                <button class="menu_button fa-solid fa-trash-can delete-rule-btn" title="${t('modelDisplay.deleteRule')}"></button>
             </div>
 
             <div class="rule-text-settings" style="display: ${rule.type === 'text' || !rule.type ? 'block' : 'none'};">
-                <label>文本前缀:</label>
-                <input type="text" class="text_pole rule-custom-text" placeholder="输入你想显示的前缀，留空则什么都不显示" value="${customTextSafe}">
+                <label>${t('modelDisplay.ruleTextLabel')}</label>
+                <input type="text" class="text_pole rule-custom-text" placeholder="${t('modelDisplay.ruleTextPlaceholder')}" value="${customTextSafe}">
             </div>
 
             <div class="rule-custom-settings" style="display: ${rule.type === 'custom' ? 'block' : 'none'};">
-                <label>自定义svg:</label>
-                <textarea class="text_pole rule-custom-svg" rows="3" placeholder="在此输入 <svg>...</svg> 标签">${customSvgSafe}</textarea>
+                <label>${t('modelDisplay.ruleSvgLabel')}</label>
+                <textarea class="text_pole rule-custom-svg" rows="3" placeholder="${t('modelDisplay.ruleSvgPlaceholder')}">${customSvgSafe}</textarea>
             </div>
         </div>`;
     },
@@ -721,6 +722,6 @@ export const ModelDisplayModule = {
         indicator
             .text(`v${version}`)
             .css('cursor', 'default')
-            .attr('title', '版本号取自 manifest.json，点右侧云朵图标可检查更新。');
+            .attr('title', t('modelDisplay.versionTitle'));
     }
 };

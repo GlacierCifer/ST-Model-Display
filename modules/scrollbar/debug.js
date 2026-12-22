@@ -1,3 +1,5 @@
+import { t } from '../shared/messages.js';
+
 /** 从 Scrollbar.js 拆出：debug。成员在门面里合并成同一个对象，this 指向不变。 */
 export const debugMethods = {
     /** 设备自检：在屏幕上跑一组断言（真机没有 JS 控制台，靠截图读结果） */
@@ -88,7 +90,7 @@ export const debugMethods = {
         if (this.getSettings().onlyChat === false) mark(null, 'wl:off');
         else mark(true, 'wl:' + this._whitelistSelectors().join('|'));
 
-        el.textContent = '自检 ' + (this._railMode ? 'rail' : 'fixed') + '  ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '\n' + out.join(' ');
+        el.textContent = t('scrollbarDebug.selfTest') + (this._railMode ? 'rail' : 'fixed') + '  ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '\n' + out.join(' ');
     },
 
     /** 调试 HUD：屏幕上显示帧率与计数，用来在真机上定位卡顿（不参与应用/快照） */

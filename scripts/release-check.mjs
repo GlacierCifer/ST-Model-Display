@@ -56,7 +56,9 @@ else {
         if (!String(manifest[key] || '').includes('v=' + version)) fail(`manifest.${key} URL 没带 v=${version}：${manifest[key] || ''}`);
     }
     if (!read(path.join(FRONT, 'CHANGELOG.md')).startsWith(`## ${version} `)) fail(`前端 CHANGELOG 顶部不是 ${version}`);
-    try { if (JSON.parse(read(path.join(FRONT, 'i18n/en.json'))) && version) ok(`前端版本 ${version} / bundle URL / CHANGELOG / i18n/en.json 齐全`); } catch (e) { fail('i18n/en.json 解析失败: ' + e.message); }
+    if (!fs.existsSync(path.join(FRONT, 'modules/shared/messages.js'))) fail('缺少集中文案表 modules/shared/messages.js');
+    else if (String(manifest.i18n || '') !== '') fail('manifest 还挂着旧 i18n 词典映射（文案已全部走 messages.js）');
+    else ok(`前端版本 ${version} / bundle URL / CHANGELOG / messages.js 齐全`);
 }
 
 const backendVersion = read(path.join(BACK, 'VERSION')).trim();

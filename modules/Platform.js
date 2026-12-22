@@ -8,6 +8,8 @@
  * 所以这里同时给「设备(apple)」和「引擎(webkit)」两个结论，UI 与优化各取所需。
  */
 
+import { t } from './shared/messages.js';
+
 const APPLE_UA = /iPad|iPhone|iPod/;
 const ANDROID_UA = /Android/;
 const MAC_UA = /Macintosh|Mac OS X/;
@@ -62,13 +64,13 @@ export function detectPlatform() {
     else if (/Windows/.test(ua)) os = 'windows';
     else if (/Linux/.test(ua)) os = 'linux';
 
-    const osLabel = { ios: 'iOS', ipados: 'iPadOS', macos: 'macOS', android: 'Android', windows: 'Windows', linux: 'Linux', other: '未知系统' }[os];
-    const engineLabel = { webkit: 'WebKit', blink: 'Blink', gecko: 'Gecko', unknown: '未知引擎' }[engine];
-    const label = `${osLabel} · ${engineLabel}${iosShell ? '（iOS 三方壳）' : ''}`;
+    const osLabel = { ios: 'iOS', ipados: 'iPadOS', macos: 'macOS', android: 'Android', windows: 'Windows', linux: 'Linux', other: t('platform.osUnknown') }[os];
+    const engineLabel = { webkit: 'WebKit', blink: 'Blink', gecko: 'Gecko', unknown: t('platform.engineUnknown') }[engine];
+    const label = t('platform.label', { os: osLabel, engine: engineLabel, shell: iosShell ? t('platform.iosShellSuffix') : '' });
 
     const reason = ipadosFakingMac
-        ? 'iPadOS 伪装成 Mac（Mac UA + 多点触控）'
-        : ios ? 'UA 含 iPhone/iPad/iPod' : mac ? 'UA 含 Macintosh' : android ? 'UA 含 Android' : '未匹配苹果设备特征';
+        ? t('platform.reason.ipados')
+        : ios ? t('platform.reason.iosUa') : mac ? t('platform.reason.macUa') : android ? t('platform.reason.androidUa') : t('platform.reason.unknown');
 
     return { apple, os, engine, webkit, ios, mac, iosShell, label, reason, ua, features: detectFeatures() };
 }
@@ -84,10 +86,14 @@ export function isAppleWebKit(plat = detectPlatform()) {
 /** 一句话说明当前平台对渲染器的意义（给设置面板用） */
 export function describePlatform(plat = detectPlatform()) {
     const f = plat.features || detectFeatures();
-    const feat = `contain ${f.containment ? '✓' : '✗'} · 离屏跳过 ${f.contentVisibility ? '✓' : '✗'} · 滚动锚定 ${f.overflowAnchor ? '✓' : '✗'}`;
-    if (isAppleWebKit(plat)) return `已识别：${plat.label} · 苹果专研优化可用 ｜ ${feat}`;
-    if (plat.apple) return `已识别：${plat.label} · 苹果设备，但引擎不是 WebKit，专研优化仅部分生效 ｜ ${feat}`;
-    return `已识别：${plat.label} · 非苹果平台，本渲染器为苹果平台专精，仍可试用 ｜ ${feat}`;
+    const feat = t('platform.features', {
+        contain: f.containment ? '✓' : '✗',
+        offscreen: f.contentVisibility ? '✓' : '✗',
+        anchor: f.overflowAnchor ? '✓' : '✗',
+    });
+    if (isAppleWebKit(plat)) return t('platform.describe.ready', { label: plat.label, features: feat });
+    if (plat.apple) return t('platform.describe.partial', { label: plat.label, features: feat });
+    return t('platform.describe.other', { label: plat.label, features: feat });
 }
 
 

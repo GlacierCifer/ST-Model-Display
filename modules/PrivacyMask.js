@@ -3,6 +3,7 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { power_user } from '../../../../../scripts/power-user.js';
 import { escapeHtml } from './util.js';
+import { t } from './shared/messages.js';
 import { buildRegex, escapeRegExp, blockFor, applyRules, markdownSafeToken } from './shared/privacy-rules.js';
 
 // Screenshot privacy: mask sensitive names/avatars.
@@ -465,10 +466,10 @@ export const PrivacyMaskModule = {
     renderRuleRow(rule = { match: '', replace: '' }, index = 0) {
         return `
             <div class="stmd-mask-rule-row" data-index="${index}" style="display: flex; gap: 6px; align-items: center; margin-bottom: 6px;">
-                <input class="text_pole stmd-mask-match" placeholder="要打码的内容 / 正则" value="${escapeHtml(rule.match)}" style="flex: 1 1 auto; min-width: 0;">
+                <input class="text_pole stmd-mask-match" placeholder="${t('privacyMask.matchPlaceholder')}" value="${escapeHtml(rule.match)}" style="flex: 1 1 auto; min-width: 0;">
                 <span style="opacity: 0.6;">→</span>
-                <input class="text_pole stmd-mask-replace" placeholder="替换为（留空=***）" value="${escapeHtml(rule.replace)}" style="flex: 0 0 38%; min-width: 0;">
-                <button class="menu_button menu_button_icon stmd-mask-del" title="删除这条规则" type="button">
+                <input class="text_pole stmd-mask-replace" placeholder="${t('privacyMask.replacePlaceholder')}" value="${escapeHtml(rule.replace)}" style="flex: 0 0 38%; min-width: 0;">
+                <button class="menu_button menu_button_icon stmd-mask-del" title="${t('privacyMask.deleteRule')}" type="button">
                     <i class="fa-solid fa-trash fa-fw"></i>
                 </button>
             </div>`;
@@ -478,44 +479,44 @@ export const PrivacyMaskModule = {
         const settings = this.getSettings();
         const rows = settings.rules.map((rule, index) => this.renderRuleRow(rule, index)).join('');
         const styleSeg = this.renderSeg('style', [
-            ['replace', '替换 ***'],
-            ['bar', '黑框 █'],
-            ['blur', '模糊'],
+            ['replace', t('privacyMask.styleReplace')],
+            ['bar', t('privacyMask.styleBar')],
+            ['blur', t('privacyMask.styleBlur')],
         ], settings.style);
         const avatarSeg = this.renderSeg('avatarMode', [
-            ['rule', '跟随规则'],
-            ['all', '全局'],
-            ['none', '不打码'],
+            ['rule', t('privacyMask.avatarRule')],
+            ['all', t('privacyMask.avatarAll')],
+            ['none', t('privacyMask.avatarNone')],
         ], settings.avatarMode);
 
         return `
             <div class="stmd-mask-settings">
                 <div class="sub-setting-description">
-                    规则写完后点「应用」才会生效；开关开着时，下次打开会自动沿用上次应用的规则。
+                    ${t('privacyMask.description')}
                 </div>
 
                 <div id="stmd_mask_rules_container">${rows}</div>
                 <button id="stmd_mask_add_rule" class="menu_button" type="button" style="width: 100%; margin-bottom: 10px;">
-                    <i class="fa-solid fa-plus fa-fw"></i> 添加规则
+                    <i class="fa-solid fa-plus fa-fw"></i> ${t('privacyMask.addRule')}
                 </button>
 
                 <div class="form-group">
-                    <label>打码方式</label>
+                    <label>${t('privacyMask.styleLabel')}</label>
                     ${styleSeg}
                 </div>
 
                 <div class="form-group">
-                    <label>头像处理</label>
+                    <label>${t('privacyMask.avatarLabel')}</label>
                     ${avatarSeg}
-                    <div class="sub-setting-description">跟随规则：只有名字被屏蔽的角色头像才模糊。</div>
+                    <div class="sub-setting-description">${t('privacyMask.avatarRuleNote')}</div>
                 </div>
 
                 <div class="stmd-row stmd-actions">
                     <button id="stmd_mask_apply" class="menu_button menu_button_icon" type="button">
-                        <i class="fa-solid fa-check"></i><span>应用</span>
+                        <i class="fa-solid fa-check"></i><span>${t('privacyMask.apply')}</span>
                     </button>
                     <button id="stmd_mask_clear" class="menu_button menu_button_icon" type="button">
-                        <i class="fa-solid fa-rotate-left"></i><span>还原</span>
+                        <i class="fa-solid fa-rotate-left"></i><span>${t('privacyMask.restore')}</span>
                     </button>
                 </div>
             </div>`;
@@ -582,7 +583,7 @@ export const PrivacyMaskModule = {
                 // 正文由钩子在渲染时替换：已有消息要重渲一次才看得到（DOM 方案本来就是即时的）
                 this.rerenderIfMaskedByHook();
                 const toast = window.toastr || { success() {} };
-                toast.success('打码已应用');
+                toast.success(t('privacyMask.appliedToast'));
             })
             .on('click.stmdMask', '#stmd_mask_clear', () => {
                 this._applied = null;
@@ -608,7 +609,7 @@ export const PrivacyMaskModule = {
         if (typeof script.isGenerating === 'function' && script.isGenerating()) {
             const toast = window.toastr;
             if (toast && typeof toast.info === 'function') {
-                toast.info('正在生成回复，等生成结束再应用打码');
+                toast.info(t('privacyMask.generatingToast'));
             }
             return;
         }
@@ -629,4 +630,3 @@ export const PrivacyMaskModule = {
         } catch (e) { /* ignore */ }
     },
 };
-

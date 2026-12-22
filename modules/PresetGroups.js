@@ -13,6 +13,7 @@ import { extension_settings } from '../../../../extensions.js';
 import { oai_settings, promptManager } from '../../../../../scripts/openai.js';
 import { clearFolderBackdrops, syncFolderBackdrops } from './FolderBackdrop.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { presetGroups: true };
 const LIST_ID = 'completion_prompt_manager_list';
@@ -210,8 +211,8 @@ export const PresetGroups = {
         if (state.button?.isConnected) return;
         const button = document.createElement('span');
         button.className = 'menu_button stmd-pm-new-group';
-        button.textContent = '＋ 建组';
-        button.title = '新建预设分组';
+        button.textContent = t('presetGroups.newGroup');
+        button.title = t('presetGroups.newGroupTitle');
         button.setAttribute('role', 'button');
         button.tabIndex = 0;
         button.addEventListener('click', (event) => {
@@ -364,13 +365,13 @@ export const PresetGroups = {
         li.className = `${HEAD_CLASS} ${group.collapsed ? 'collapsed' : 'stmd-folder-open'} ${group.enabled === false ? 'off' : ''}`;
         li.dataset.stmdGroup = group.id;
         li.innerHTML = `
-            <span class="stmd-pm-group-chevron" data-pm-group-action="collapse" title="折叠分组">▾</span>
+            <span class="stmd-pm-group-chevron" data-pm-group-action="collapse" title="${t('presetGroups.collapseGroup')}">▾</span>
             <span class="stmd-pm-group-name" title="${escapeHtml(group.name)}">${escapeHtml(group.name)}</span>
             <span class="stmd-pm-group-count">0/0</span>
             <span class="stmd-pm-group-actions">
-                <span class="stmd-pm-group-power" data-pm-group-action="power" title="组开关">◉</span>
-                <span class="stmd-pm-group-rename" data-pm-group-action="rename" title="改名">✎</span>
-                <span class="stmd-pm-group-del" data-pm-group-action="delete" title="删除分组">×</span>
+                <span class="stmd-pm-group-power" data-pm-group-action="power" title="${t('presetGroups.groupSwitch')}">◉</span>
+                <span class="stmd-pm-group-rename" data-pm-group-action="rename" title="${t('presetGroups.rename')}">✎</span>
+                <span class="stmd-pm-group-del" data-pm-group-action="delete" title="${t('presetGroups.deleteGroup')}">×</span>
             </span>`;
         return li;
     },
@@ -384,12 +385,12 @@ export const PresetGroups = {
         const enabled = members.filter((item) => !item.classList.contains(PROMPT_DISABLED_CLASS)).length;
         if (count) {
             count.textContent = `${enabled}/${members.length}`;
-            count.title = `已启用 ${enabled} / 共 ${members.length}`;
+            count.title = t('presetGroups.enabledCount', { enabled, total: members.length });
         }
         const power = head.querySelector('.stmd-pm-group-power');
         if (power) {
             power.textContent = group.enabled === false ? '○' : '◉';
-            power.title = group.enabled === false ? '开启组（参与生成）' : '关闭组（不参与生成，不动每条开关）';
+            power.title = group.enabled === false ? t('presetGroups.enableGroup') : t('presetGroups.disableGroup');
         }
         const name = head.querySelector('.stmd-pm-group-name');
         if (name) name.textContent = group.name;
@@ -402,7 +403,7 @@ export const PresetGroups = {
         if (!state) return;
         const list = document.getElementById(LIST_ID);
         if (!list || !directPromptItems(list).length) {
-            toast('没有可选的提示词');
+            toast(t('presetGroups.noPrompts'));
             return;
         }
         this.cancelSelection();
@@ -452,7 +453,7 @@ export const PresetGroups = {
             selection.hoverId = id;
             this.applyRangeClasses();
             this.ensurePickBanner();
-            toast('请选择分组的结束条目');
+            toast(t('presetGroups.pickEnd'));
             return;
         }
 
@@ -461,7 +462,7 @@ export const PresetGroups = {
             selection.hoverId = null;
             this.applyRangeClasses();
             this.ensurePickBanner();
-            toast('已取消起点，请重新选择起始条目');
+            toast(t('presetGroups.startCancelled'));
             return;
         }
 
@@ -477,12 +478,12 @@ export const PresetGroups = {
         const items = directPromptItems(list);
         const rangeIds = promptIdsBetween(items, state.selection.startId, state.selection.endId);
         if (!rangeIds.length) {
-            toast('没有选中可分组的条目');
+            toast(t('presetGroups.noRange'));
             this.cancelSelection();
             return;
         }
 
-        const name = prompt('分组名称', '');
+        const name = prompt(t('presetGroups.groupName'), '');
         if (name === null) {
             state.selection.endId = null;
             state.selection.hoverId = state.selection.startId;
@@ -492,7 +493,7 @@ export const PresetGroups = {
         }
         const trimmed = name.trim();
         if (!trimmed) {
-            toast('分组名称不能为空');
+            toast(t('presetGroups.nameEmpty'));
             state.selection.endId = null;
             state.selection.hoverId = state.selection.startId;
             this.applyRangeClasses();
@@ -515,7 +516,7 @@ export const PresetGroups = {
         this.decorate();
         const head = list.querySelector(`.${HEAD_CLASS}[data-stmd-group="${id}"]`);
         head?.scrollIntoView({ block: 'nearest' });
-        toast(`已建组：${trimmed}（${rangeIds.length} 条，已折叠）`);
+        toast(t('presetGroups.created', { name: trimmed, count: rangeIds.length }));
     },
 
     cancelSelection() {
@@ -548,7 +549,7 @@ export const PresetGroups = {
         if (!banner) {
             banner = document.createElement('div');
             banner.className = PICK_BANNER_CLASS;
-            banner.innerHTML = `<span class="stmd-pm-pick-text"></span><button type="button" class="menu_button" data-pick-cancel="1">取消</button>`;
+            banner.innerHTML = `<span class="stmd-pm-pick-text"></span><button type="button" class="menu_button" data-pick-cancel="1">${t('presetGroups.cancel')}</button>`;
             banner.addEventListener('click', (event) => {
                 if (/** @type {Element} */ (event.target).closest('[data-pick-cancel]')) {
                     event.preventDefault();
@@ -562,13 +563,13 @@ export const PresetGroups = {
         const text = banner.querySelector('.stmd-pm-pick-text');
         const selection = state.selection;
         if (text) {
-            if (!selection.startId) text.textContent = '点一条提示词作为分组起点';
+            if (!selection.startId) text.textContent = t('presetGroups.pickStart');
             else {
                 const listItems = directPromptItems(list);
                 const startItem = listItems.find((item) => item.dataset.pmIdentifier === selection.startId);
                 const rawName = startItem?.querySelector('.completion_prompt_manager_prompt_name')?.innerText || '';
-                const name = rawName.replace(/^[^\p{L}\p{N}]+/u, '').trim() || '起点';
-                text.textContent = `起点「${name}」：点结束条目；再点起点可取消`;
+                const name = rawName.replace(/^[^\p{L}\p{N}]+/u, '').trim() || t('presetGroups.startFallback');
+                text.textContent = t('presetGroups.startBanner', { name });
             }
         }
         state.pickBanner = banner;
@@ -607,7 +608,7 @@ export const PresetGroups = {
     deleteGroup(group) {
         const state = this._state;
         if (!state || !group) return;
-        if (!confirm(`删除分组「${group.name}」？组内条目会回到未分组，不会删提示词。`)) return;
+        if (!confirm(t('presetGroups.deleteConfirm', { name: group.name }))) return;
         state.groups = state.groups.filter((item) => item.id !== group.id);
         for (const [promptId, groupId] of Object.entries(state.map)) {
             if (groupId === group.id) delete state.map[promptId];
@@ -632,7 +633,7 @@ export const PresetGroups = {
 
     renameGroup(group) {
         if (!group) return;
-        const name = prompt('分组名', group.name);
+        const name = prompt(t('presetGroups.renamePrompt'), group.name);
         if (!name || !name.trim()) return;
         group.name = name.trim();
         this.persist();

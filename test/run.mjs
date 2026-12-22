@@ -2,7 +2,9 @@
 // 只测不依赖 DOM/酒馆的那部分（切段、签名、正则、黑框、替换），
 // 因为这几处最容易在改动时悄悄坏掉，而且坏了很难在真机上发现。
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
     isFrontendText, countFences, splitMessage, textSegSig, hashOf, depthMinMessageId,
 } from '../modules/shared/stream.js';
@@ -33,8 +35,9 @@ import { isCooldownSatisfied } from '../modules/shared/tool-cadence.js';
 import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
 import { findMatchingMessageIndex, GlobalChatSearch } from '../modules/GlobalChatSearch.js';
 import { worldBookOf, otherCardsLinkedToWorld } from '../modules/shared/worldbook-links.js';
-import { translateText, resetI18nForTests } from '../modules/shared/i18n.js';
 import { MESSAGES, t as messageT } from '../modules/shared/messages.js';
+import { findChineseLiterals } from './i18n-scan.mjs';
+import { ALLOWED_NON_UI_LITERALS } from './i18n-allowlist.mjs';
 
 let passed = 0;
 const queue = [];
@@ -1892,62 +1895,9 @@ test('显示优化按面板分组：Logo 1、世界书 8、预设 11、正则 2�
 
 console.log('worldbook-links.js');
 
-test('i18n：用 getContext().translate 翻词典里的中文，保留前后空白，其它原样', () => {
-    const old = globalThis.SillyTavern;
-    try {
-        globalThis.SillyTavern = { getContext: () => ({ translate: (s) => (s === '小美化集' ? 'Beautify Kit' : s) }) };
-        resetI18nForTests();
-        assert.equal(translateText('  小美化集  '), '  Beautify Kit  ');
-        assert.equal(translateText('没有译文'), '没有译文');
-        assert.equal(translateText(''), '');
-    } finally {
-        globalThis.SillyTavern = old;
-        resetI18nForTests();
-    }
-});
-
-test('i18n：酒馆本体升级 / 重启等待 / 超时 / 对账这些动态提示都有英文', () => {
-    const old = globalThis.SillyTavern;
-    const en = JSON.parse(readFileSync(new URL('../i18n/en.json', import.meta.url), 'utf8'));
-    const samples = [
-        '正在更新并等待酒馆重启回来…',
-        '正在更新并等待酒馆重启回来…已等 12 秒',
-        '重启完成（约 45 秒），正在刷新状态…',
-        '升级第 3/8 步：抓取官方版本…已等 20 秒',
-        '更新超时：等了约 60 秒仍连不上…请手动刷新页面；还是不行就检查酒馆进程是否在运行',
-        '正在更新：自动撤离并更新代码…已等 5 秒',
-        '正在自动撤离（还原源码、停辅助服务）…',
-        '重启完成，正在恢复辅助服务…',
-        '正在刷新补丁总开关状态…',
-        '更新完成，点「刷新页面」加载新版本。 注意：有 2 份前端扩展没更新成功，请到酒馆扩展管理器更新。',
-        '已更新，正在重启酒馆（页面会断开几秒，稍后刷新即可）',
-        '更新完成，正在按当前补丁开关重新对账源码（只读预检）…',
-        '更新完成，更新了 2 个补丁文件；包含服务端补丁，需要重启酒馆后刷新页面才生效；跳过 1 个冲突文件（原样保留）。',
-        '已选择：替换 2 个、跳过 1 个，正在重试…',
-        '更新已完成，但补丁对账没有成功：boom。可刷新页面后在「补丁总开关」里重试，或运行终端向导。',
-        '补丁对账仍未完成；刷新页面后可再试，或在终端运行 stmd-wizard.mjs。',
-        '更新没有完成：后端没有给出原因',
-        '当前 1.20.1（tag 1.20.1 · abcdef1）· 官方最新 1.20.1 · 有新版本 · 上次升级 tag 1.20.1',
-        '已是最新（0.8.101）',
-        '开 · 消息底部收起',
-    ];
-    try {
-        globalThis.SillyTavern = {
-            getContext: () => ({ getCurrentLocale: () => 'en-us', translate: (s) => en[s] ?? s }),
-        };
-        resetI18nForTests();
-        for (const sample of samples) {
-            assert.doesNotMatch(translateText(sample), /[\u4e00-\u9fff]/, '还有未翻译的中文：' + sample);
-        }
-    } finally {
-        globalThis.SillyTavern = old;
-        resetI18nForTests();
-    }
-});
-
 test('messages：集中表每条中英文齐全、占位符对齐，t() 按 locale 取文', () => {
     const old = globalThis.SillyTavern;
-    const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+    const placeholders = (text) => [...text.matchAll(/(?<!\{)\{(\w+)\}(?!\})/g)].map((m) => m[1]).sort().join(',');
     try {
         for (const [key, entry] of Object.entries(MESSAGES)) {
             assert.ok(entry.zh && entry.en, `${key} 缺中文或英文`);
@@ -1979,6 +1929,81 @@ test('messages：集中表每条中英文齐全、占位符对齐，t() 按 loca
     } finally {
         globalThis.SillyTavern = old;
     }
+});
+
+test('messages：防遗漏——除日志/内部数据白名单外，源码里没有散落的中文界面文案', () => {
+    const root = fileURLToPath(new URL('../', import.meta.url));
+    const files = [path.join(root, 'script.js')];
+    const walk = (dir) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith('.js')) files.push(full);
+        }
+    };
+    walk(path.join(root, 'modules'));
+    const leftovers = [];
+    for (const file of files) {
+        const rel = path.relative(root, file).split(path.sep).join('/');
+        // 集中表本身放中文，是唯一允许的文案来源。
+        if (rel === 'modules/shared/messages.js') continue;
+        const allowed = new Set(ALLOWED_NON_UI_LITERALS[rel] || []);
+        for (const item of findChineseLiterals(readFileSync(file, 'utf8'))) {
+            if (!allowed.has(item.text)) leftovers.push(`${rel}:${item.line} ${item.text.slice(0, 160)}`);
+        }
+    }
+    assert.deepEqual(
+        leftovers,
+        [],
+        '这些中文没有走 messages.js + t()（确实是日志/内部数据才可加进 test/i18n-allowlist.mjs）：\n' + leftovers.join('\n'),
+    );
+});
+
+test('messages：防遗漏——源码中每个静态 t() key 都存在于集中表', () => {
+    const root = fileURLToPath(new URL('../', import.meta.url));
+    const files = [path.join(root, 'script.js')];
+    const walk = (dir) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith('.js')) files.push(full);
+        }
+    };
+    walk(path.join(root, 'modules'));
+    const problems = [];
+    let checked = 0;
+    for (const file of files) {
+        const rel = path.relative(root, file).split(path.sep).join('/');
+        const src = readFileSync(file, 'utf8');
+        const importRe = /import\s*\{([^}]*)\}\s*from\s*['"][^'"]*messages\.js['"]/g;
+        const aliases = [];
+        let match;
+        while ((match = importRe.exec(src))) {
+            for (const part of match[1].split(',')) {
+                const alias = part.trim().match(/^t(?:\s+as\s+(\w+))?$/);
+                if (alias) aliases.push(alias[1] || 't');
+            }
+        }
+        for (const alias of aliases) {
+            const callRe = new RegExp(`\\b${alias}\\s*\\(\\s*(['"\`])([A-Za-z0-9_.-]+)\\1`, 'g');
+            while ((match = callRe.exec(src))) {
+                checked += 1;
+                if (!Object.prototype.hasOwnProperty.call(MESSAGES, match[2])) {
+                    problems.push(`${rel}: t('${match[2]}') 不在 MESSAGES 里`);
+                }
+            }
+        }
+    }
+    assert.ok(checked > 500, '静态 t() key 扫描数量异常：' + checked);
+    assert.deepEqual(problems, [], '集中表缺 key：\n' + problems.join('\n'));
+});
+
+test('messages：英文表不应夹带中文', () => {
+    const cjk = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+    const bad = Object.entries(MESSAGES)
+        .filter(([, entry]) => cjk.test(entry.en))
+        .map(([key, entry]) => `${key}: ${entry.en}`);
+    assert.deepEqual(bad, [], '英文文案还夹着中文：\n' + bad.join('\n'));
 });
 
 test('删除角色提示：只认主世界书，列出其它也关联同一本的卡并排除已删的', () => {

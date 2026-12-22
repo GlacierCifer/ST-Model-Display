@@ -22,6 +22,7 @@
  */
 import { isLocalPage } from './shared/net.js';
 import { Backend } from './Backend.js';
+import { t } from './shared/messages.js';
 
 const GET_RE = /\/api\/settings\/get(\?|$)/;
 const SAVE_RE = /\/api\/settings\/save(\?|$)/;
@@ -143,7 +144,7 @@ export function reuseFetch(original, {
                     await sendDeferred(pending);
                 } catch (second) {
                     lastSavedBody = null;
-                    try { globalThis.toastr?.error?.('设置延迟保存失败，请再保存一次'); } catch { /* ignore */ }
+                    try { globalThis.toastr?.error?.(t('settingsCache.deferredSaveFailed')); } catch { /* ignore */ }
                     console.warn('[stmd-settings] 延迟保存失败', second?.message || second);
                 }
             } finally {
@@ -316,6 +317,5 @@ export const SettingsCache = {
         });
     },
 };
-
 
 

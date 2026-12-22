@@ -12,6 +12,7 @@
 
 import { extension_settings } from '../../../../extensions.js';
 import { saveSettingsDebounced } from '../../../../../script.js';
+import { t as tr, MESSAGES } from './shared/messages.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -33,14 +34,16 @@ const setPath = (obj, path, value) => {
 export const RENDERER_TARGETS = [
     {
         id: 'jsr',
-        name: '酒馆助手',
+        nameKey: 'rendererTakeover.target.jsr',
+        get name() { return tr('rendererTakeover.target.jsr'); },
         settingsPath: ['tavern_helper', 'render', 'enabled'],
         toggleSelector: '#TH-render-enabled',
         domSelector: '.TH-render iframe',
     },
     {
         id: 'lwb',
-        name: '小白X',
+        nameKey: 'rendererTakeover.target.lwb',
+        get name() { return tr('rendererTakeover.target.lwb'); },
         settingsPath: ['LittleWhiteBox', 'renderEnabled'],
         // 小白X 的「代码块渲染」开关：点它自己的 change 会清掉已渲染的网页（直接改设置不会马上清）。
         toggleSelector: '#xiaobaix_render_enabled',
@@ -55,6 +58,17 @@ export const RENDERER_TARGETS = [
         },
     },
 ];
+
+/** 记录里存的 name 沿用旧数据口径（中文固定串），只用于兼容旧设置；显示时按 id 取当前语言。 */
+function storedTargetName(target) {
+    return target.nameKey && MESSAGES[target.nameKey] ? MESSAGES[target.nameKey].zh : target.name;
+}
+
+export function rendererTargetName(record) {
+    if (!record) return '';
+    const target = RENDERER_TARGETS.find((item) => item.id === record.id);
+    return target ? target.name : (record.name || '');
+}
 
 function readEnabled(target) {
     if (typeof target.isActive === 'function') return target.isActive();
@@ -129,7 +143,7 @@ export async function takeoverRenderers(targets) {
     for (const t of targets) {
         const res = await setTargetEnabled(t, false);
         if (res.ok) {
-            records.push({ id: t.id, name: t.name, prev: t.prev === true, via: res.via });
+            records.push({ id: t.id, name: storedTargetName(t), prev: t.prev === true, via: res.via });
             if (res.needsReload) needsReload = true;
         }
     }
@@ -144,10 +158,10 @@ export async function restoreRenderers(records) {
         if (!rec || rec.prev !== true) continue;
         const target = RENDERER_TARGETS.find(t => t.id === rec.id);
         if (!target) continue;
-        if (readEnabled(target)) { restored.push(rec.name); continue; } // 用户自己又开了，别重复动
+        if (readEnabled(target)) { restored.push(target.name); continue; } // 用户自己又开了，别重复动
         const res = await setTargetEnabled(target, true);
         if (res.ok) {
-            restored.push(rec.name);
+            restored.push(target.name);
             if (res.needsReload) needsReload = true;
         }
     }

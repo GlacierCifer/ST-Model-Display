@@ -27,6 +27,7 @@ import { extension_settings } from '../../../../extensions.js';
 import { Message, MessageCollection, oai_settings, promptManager } from '../../../../../scripts/openai.js';
 import { debug } from './util.js';
 import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
+import { t } from './shared/messages.js';
 
 const GLOBAL_DEFAULTS = Object.freeze({
     presetChatSquash: false,
@@ -211,7 +212,7 @@ function applyHyperRegex(content, order) {
     for (const match of matches) {
         try {
             const reg = /<regex(?: +order *= *\d)?> *"(\/?)(.*)\1(.*?)" *: *"(.*?)" *<\/regex>/.exec(match);
-            if (!reg) throw new Error('无效的 regex 标记');
+            if (!reg) throw new Error(t('sPresetExtras.error.invalidRegex'));
             const replacePattern = new RegExp(reg[2], reg[3]);
             const replacement = JSON.parse('"' + reg[4].replace(/\\?"/g, '\\"') + '"');
             content = content.replace(replacePattern, replacement);
@@ -270,7 +271,7 @@ function getPostScript(source) {
             const expression = String(source ?? '').trim().replace(/;+\s*$/, '');
             const processor = Function('console', '"use strict"; return (\n' + expression + '\n);')(scriptConsole);
             if (typeof processor !== 'function') {
-                throw new TypeError('后处理脚本必须求值为函数');
+                throw new TypeError(t('sPresetExtras.error.postScriptMustBeFunction'));
             }
             entry = { processor };
         } catch (error) {
@@ -305,7 +306,7 @@ function runPostScript(target, messageArrayMode, settings) {
             return target;
         }
         if (!Array.isArray(processed)) {
-            throw new TypeError('关闭合并时，后处理脚本只能返回消息数组或 undefined');
+            throw new TypeError(t('sPresetExtras.error.postScriptReturnArray'));
         }
         target.splice(0, target.length, ...processed);
         return target;
@@ -677,7 +678,7 @@ function substituteParamsRecursive(content, options = {}) {
 
         while (i < s.length) {
             if (++steps > MAX_MACRO_STEPS) {
-                throw new Error('resolveMacrosSync: exceeded MAX_STEPS (可能存在未闭合的大括号或异常增长)');
+                throw new Error(t('sPresetExtras.error.maxMacroSteps'));
             }
 
             if (s[i] === '{' && s[i + 1] === '{') {
@@ -795,7 +796,9 @@ export const SPresetExtras = {
         const settingKey = resolveGlobalKey(key);
         if (!settingKey) return false;
         if (enabled) {
-            const title = settingKey === 'presetMacroNest' ? '预设：宏嵌套解析' : '预设：聊天记录合并与后处理';
+            const title = t(settingKey === 'presetMacroNest'
+                ? 'sPresetExtras.featureTitle.macroNest'
+                : 'sPresetExtras.featureTitle.chatSquash');
             if (!confirmTavernHelperConflict(title)) return false;
         }
         getDisplaySettings()[settingKey] = Boolean(enabled);

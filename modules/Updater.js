@@ -8,6 +8,7 @@
 import { debug } from './util.js';
 import { requestHeaders } from './shared/request-headers.js';
 import { extensionRoot } from './shared/extension-root.js';
+import { t } from './shared/messages.js';
 
 const OWNER = 'GlacierCifer';
 const REPO = 'ST-Model-Display';
@@ -57,13 +58,13 @@ function directoryName() {
  */
 async function describeFailure(path, response) {
     if (response.status === 403) {
-        return '酒馆的安全校验没通过（CSRF），请刷新页面后再试；仍然失败就到「扩展」页手动更新。';
+        return t('updater.csrfError');
     }
     const text = await response.text().catch(() => '');
     if (text.trimStart().startsWith('<')) {
-        return `酒馆返回了错误页（HTTP ${response.status}），请刷新页面后再试。`;
+        return t('updater.errorPage', { status: response.status });
     }
-    return text.trim().slice(0, 200) || `HTTP ${response.status}（${path}）`;
+    return text.trim().slice(0, 200) || t('updater.httpError', { status: response.status, path });
 }
 
 export const UpdaterModule = {
@@ -232,7 +233,7 @@ export const UpdaterModule = {
         const text = await this.fetchText('CHANGELOG.md');
         const section = this.parseChangelog(text, local, remote);
         if (!section) return '';
-        return section.length > maxChars ? `${section.slice(0, maxChars)}\n…（还有更多，见仓库 CHANGELOG.md）` : section;
+        return section.length > maxChars ? section.slice(0, maxChars) + t('updater.changelogMore') : section;
     },
 
     /**
@@ -288,7 +289,7 @@ export const UpdaterModule = {
             await this.post('delete', { extensionName: this.extensionName, global: false });
         } catch (error) {
             // 删除失败时目录还在，直接说清楚，别把原始错误甩到最外层
-            throw new Error(`删除扩展目录失败：${error.message}`);
+            throw new Error(t('updater.deleteFailed', { message: error.message }));
         }
         // 目录已经被删掉了：克隆失败不能让扩展就那么消失，重试一次再明确报错
         try {
@@ -298,11 +299,10 @@ export const UpdaterModule = {
             try {
                 await this.post('install', { url: this.repoUrl, global: false });
             } catch (second) {
-                throw new Error(
-                    `扩展目录已删除，重新克隆失败：${second.message || first.message}
-` +
-                    `请到「扩展」页手动安装：${this.repoUrl}`
-                );
+                throw new Error(t('updater.reinstallFailed', {
+                    message: second.message || first.message,
+                    url: this.repoUrl,
+                }));
             }
         }
         return true;
