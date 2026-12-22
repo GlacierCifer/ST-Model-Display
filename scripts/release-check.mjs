@@ -115,4 +115,4 @@ if (failures.length) {
     for (const line of failures) console.error('  - ' + line.split('\n')[0]);
     process.exit(1);
 }
-console.log('\n发布检查通过。推完 git 后记得在云上同步两个仓库的 HEAD，并实测 /api/extensions/version 与更新检查；前端可直接 npm run deploy:cloud 上传并自动冒烟。');
+console.log('\n发布检查通过。push 后运行 npm run release:sync（可加 --tag --push-tag 打前端版本 tag）：会同步云上两个 git 仓库、后端运行时、重启并冒烟。前端预览仍用 npm run deploy:cloud。');

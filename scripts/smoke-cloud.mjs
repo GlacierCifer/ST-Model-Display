@@ -6,6 +6,7 @@
  *   npm run smoke:cloud              # 默认中英文都跑
  *   npm run smoke:cloud -- --locale en
  *   npm run smoke:cloud -- --locale zh
+ *   npm run smoke:cloud -- --backend-version 0.8.104   # 顺带核对后端 /status 版本（也可用 STMD_EXPECT_BACKEND_VERSION）
  *
  * 凭据：STMD_SMOKE_USER / STMD_SMOKE_PASS；或用 STMD_CREDS_FILE 指向文件（默认 D:/ZhuSun/资源/77.txt）。
  * 目标：STMD_SMOKE_BASE_URL（默认 https://zhusunnode.com）。
@@ -24,6 +25,8 @@ import { launchBrowser, loginAndGetState, newAppContext, readCredentials, baseUr
 const args = process.argv.slice(2);
 const localeArgAt = args.indexOf('--locale');
 const localeArg = localeArgAt >= 0 ? args[localeArgAt + 1] : 'both';
+const backendArgAt = args.indexOf('--backend-version');
+const expectedBackend = backendArgAt >= 0 ? args[backendArgAt + 1] : (process.env.STMD_EXPECT_BACKEND_VERSION || '');
 const LOCALES = [
     { key: 'en', tag: 'en-us', label: 'English' },
     { key: 'zh', tag: 'zh-cn', label: '中文' },
@@ -108,6 +111,20 @@ async function runLocale(browser, storageState, locale) {
             };
         }, locale.key === 'en');
         check('t() 复数按当前语言返回', api.loc === locale.key && api.count1 === api.expected[0] && api.count2 === api.expected[1] && api.chat1 === api.expected[2], `${api.loc}: ${api.count1} / ${api.count2} / ${api.chat1}`);
+
+        if (expectedBackend) {
+            const backend = await page.evaluate(async () => {
+                try {
+                    const headers = await SillyTavern.getContext().getRequestHeaders();
+                    const response = await fetch('/api/plugins/tavern-tools/status', { headers });
+                    const body = await response.json().catch(() => null);
+                    return { status: response.status, ok: body?.ok, version: body?.version || null };
+                } catch (error) {
+                    return { error: String(error?.message || error) };
+                }
+            });
+            check('后端版本 = 期望值', backend.ok === true && backend.version === expectedBackend, backend.error || `${backend.version}`);
+        }
 
         // 打开「测试中」→ 显示页
         await page.evaluate(() => {

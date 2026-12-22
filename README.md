@@ -266,12 +266,14 @@ npm run verify           # i18n:check + 单测 + typecheck + UI 夹具 + build �
 npm run deploy:cloud     # verify → 增量上传/删远端多余文件 → 云上中英文冒烟；失败自动回滚
 npm run deploy:cloud -- --dry-run   # 只看将要上传/删除什么，不动云
 npm run release:check    # push 后完整门禁：verify + 后端 3 项测试 + 版本/CHANGELOG/git 对齐
+npm run release:sync     # push 后云上收尾：两个 git 仓库对齐 → 后端运行时同步+重启 → 中英文冒烟
+npm run release:sync -- --tag --push-tag   # 同上，并打/推送前端 v<manifest.version> tag（需要时 STMD_GIT_PROXY）
 npm run smoke:cloud      # 中英文验收：语言包隔离、Beta/Devtools 懒加载、复数、补丁列表、缺 key/报错
 npm run perf:baseline -- --runs 3 --out D:\AI\Work\tmp\perf.json   # 启动耗时基线（Boot 的 welcomeMs/settledMs）
 ```
 
 `verify` 的 build 产物检查是“build 前后 hash 对比”：若 build 改了 `bundle.js` / `stmd-*.js` / `locales/` / `manifest.json`，说明还没把新生成物提交；`deploy:cloud` 默认先跑 verify，支持 `--skip-verify` / `--no-smoke` / `--no-rollback`。`deploy:cloud` 会把远端当前版本备份到 `/root/stmd-deploy-backups/`；失败时自动恢复备份。
-这些脚本的凭据默认读 `D:/ZhuSun/资源/77.txt`，也可用 `STMD_SMOKE_USER` / `STMD_SMOKE_PASS`、`STMD_CREDS_FILE`、`STMD_SSH_KEY` 等覆盖；目标域名用 `STMD_SMOKE_BASE_URL`。它们不进扩展 bundle、不影响酒馆。`release:check` 的后端部分用 `--backend` / `--st` 指定仓库与酒馆源码沙箱路径。
+这些脚本的凭据默认读 `D:/ZhuSun/资源/77.txt`，也可用 `STMD_SMOKE_USER` / `STMD_SMOKE_PASS`、`STMD_CREDS_FILE`、`STMD_SSH_KEY` 等覆盖；目标域名用 `STMD_SMOKE_BASE_URL`。它们不进扩展 bundle、不影响酒馆。`release:check` 的后端部分用 `--backend` / `--st` 指定仓库与酒馆源码沙箱路径。`release:sync` 要求本地两个仓库都已 commit 且已 push；它会把 `/opt/stmd-server` reset 到 origin/main 后复制到 `/opt/tavern-tools`、重启 `st:st_00`，后端运行时备份放在 `/root/stmd-deploy-backups/`；`--backend-runtime-only` 只重同步运行时（排障/预演用），`--dry-run` 只看计划。**后端改动在 push 前的云上预览仍需手动/后续脚本，当前 `deploy:cloud` 只镜像前端。**
 2026-12-22 的启动基线见 [docs/perf-baseline-20261222.md](docs/perf-baseline-20261222.md)。
 
 DOM 夹具默认找 `D:/chrome-win/chrome.exe`（找不到就退到 Edge），Playwright 从

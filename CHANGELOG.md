@@ -7,6 +7,7 @@
 - `npm run smoke:cloud` 改为走真实用户路径：检查打开设置前不加载 Beta chunk，再点 Extensions 触发构建；中英文仍全部通过。真实浏览器基线（1.19.72 初始版 vs 1.19.73 延后版）记录在 `docs/perf-baseline-20261222.md` / `.json`。
 - 1.19.73 启动载荷：5 个请求 / 239 KB（1.19.72 初始版 6 / 266 KB，1.19.71 2 / 302 KB）；绝对 welcome/settled 在更晚窗口复测为 9831/10642 ms（漂移约 1s），不能据此认为变快或变慢；字节与请求数才是这轮可确定的收益。
 - 发布/验收工具链：新增 `npm run verify`（i18n:check + 单测 + typecheck + UI + build 产物 hash 同步，约 10s）、`npm run deploy:cloud`（默认先 verify → sha256 增量上传 + 自动建目录/删远端多余文件 → 云上冒烟；部署前备份到 `/root/stmd-deploy-backups/`，冒烟失败自动回滚；实测成功部署与强制失败回滚）和增强后的 `npm run release:check`（verify + 后端 test-routes/audit-originals/test-materialize + 版本/CHANGELOG/git 对齐）；`ssh2` 加入 devDependencies。
+- push 后收尾：新增 `npm run release:sync`（要求本地前后端都已 push；云端两个 git 仓库 fetch/reset 对齐、`/opt/stmd-server` → `/opt/tavern-tools` 运行时同步、重启 `st:st_00`、备份可自动回滚、云上冒烟含后端 `/status` 版本核对；`--tag` / `--push-tag` 可打 `v<manifest.version>` 前端 tag）；`smoke:cloud` 增加可选 `--backend-version` 校验；`--backend-runtime-only` 用于只重同步后端运行时并实测通过。
 
 ## 1.19.72 — 2026-12-22
 

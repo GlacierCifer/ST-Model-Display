@@ -12,6 +12,7 @@
     "i18n:accept": "node scripts/i18n-sync.mjs --accept-stale",
     "verify": "node scripts/verify-local.mjs",
     "deploy:cloud": "node scripts/deploy-cloud.mjs",
+    "release:sync": "node scripts/sync-cloud-release.mjs",
     "smoke:cloud": "node scripts/smoke-cloud.mjs",
     "perf:baseline": "node scripts/perf-baseline.mjs",
     "typecheck": "tsc --noEmit",
