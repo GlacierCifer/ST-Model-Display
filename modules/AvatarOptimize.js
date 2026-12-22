@@ -17,6 +17,9 @@
 const ENABLED_KEY = 'stmd.avatar.enabled';
 const THUMB_BASE = '/api/plugins/tavern-tools/avatar-thumb';
 const WIDTH = 768;
+// 旧版后端把 /avatar-thumb 回成 immutable（一年不回源）；URL 没版本号，头像换了也刷新不了。
+// 加一个固定版本参数换 URL，甩掉旧的浏览器缓存；之后由后端的 no-cache + ETag 负责每次校验。
+const THUMB_REV = '2';
 const AVATAR_SRC_RE = /User(?:%20| )Avatars\//;
 // 1.19.1 起人设列表用的是酒馆自己的缩略图接口（/thumbnail?type=persona&file=…），
 // 默认只有 96×144，高分屏上很糊。我们把 file 取出来换成我们 768 长边的缩图。
@@ -103,7 +106,7 @@ function applyToImage(img) {
     // 酒馆点击头像放大时用 src.substring(src.lastIndexOf('=') + 1) 当文件名（1.20.1 script.js 的
     // .mes .avatar click）；file 必须是最后一个查询参数，否则它会把 w 的值（768）当成人设名，
     // 判不出 user 头像对应的人设，放大图会异常闪动。这个顺序同时也让 /avatar-thumb 正常工作。
-    img.setAttribute('src', `${THUMB_BASE}?w=${WIDTH}&file=${encodeURIComponent(name)}`);
+    img.setAttribute('src', `${THUMB_BASE}?w=${WIDTH}&v=${THUMB_REV}&file=${encodeURIComponent(name)}`);
 }
 
 /** 这次 DOM 变动里有没有新增 <img>（头像只可能是图片）：没有就不必排一次全页扫描。 */

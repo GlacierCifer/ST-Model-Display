@@ -1,3 +1,11 @@
+## 1.19.83 — 2026-12-22
+
+### 修复（人设头像优化：换头像后要清缓存才生效）
+
+- 根因在后端 `/avatar-thumb` 的响应头：给人设头像（`1797…-.png` 这类文件名）回了 `public, max-age=31536000, immutable`。但酒馆改人设头像时用 `overwrite_name` **覆盖同一个文件**（`uploadPersonaAvatar`），URL 没变 → 浏览器一年不回源 → 只有清缓存才看到新图。
+- 前端缩图 URL 加 `&v=2`（`file` 仍保持最后一个参数），先换 URL 甩掉浏览器里已经 immutable 的旧缓存；后端 0.8.106 同时改成 `Cache-Control: no-cache`，之后每次用前靠 ETag / Last-Modified 自动校验，换头像立刻生效。
+- 角色卡头像不走 `/avatar-thumb`（只换 `User Avatars` / `type=persona`），不受这个问题影响。
+
 ## 1.19.82 — 2026-12-22
 
 ### 新增（兼容重型前端：允许前端卡访问酒馆页面）
