@@ -8,6 +8,7 @@
 - 顺手补齐英文模式「扩展体积清理」里后端返回的 scope 标签：`用户` / `全局` 现在按当前语言显示，不再漏中文。
 - 新增 `test/ui` 夹具装 locale 包的方式；`test/run.mjs` 新增 per-locale 源文件结构测试；`i18n:check` 可查缺 key、占位符、仍为中文的待翻译项。
 - 同步脚本增加「过期译文」检测：`modules/messages/.i18n-state.json` 记录上次确认的中文/英文 hash；中文改了而英文未改时，`i18n:sync` 提示、`i18n:check` 报错，但不会覆盖旧英文；更新英文后自动解除；确认旧译文仍可用时跑 `npm run i18n:accept`（仅刷新基线）。新增隔离夹具回归测试。
+- 新增正式开发脚本：`npm run smoke:cloud`（中英文云上验收：语言包隔离、Beta/Devtools 懒加载、复数、补丁列表、缺 key/报错）与 `npm run perf:baseline`（Boot `welcomeMs` / `settledMs` 启动基线，可 `--expect-version` 对比旧版）。2026-12-22 A/B（1.19.71 vs 1.19.72，各 3 次冷缓存）：扩展加载后初始化约快 0.6s，但绝对 welcome/settled 在噪声内、扩展开始执行晚约 0.31s（shared chunk 多一轮请求）；结论和原始数据在 `docs/perf-baseline-20261222.md` / `.json`。下一步应优化共享块的首屏请求。
 
 ## 1.19.71 — 2026-12-22
 

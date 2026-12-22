@@ -1,0 +1,366 @@
+{
+  "date": "2026-12-22",
+  "note": "Cloud https://zhusunnode.com, headless Edge, 1440x1000, en-us, fresh browser context per run (cold cache), 3 runs each; old 1.19.71 temporarily deployed for measurement then restored to 1.19.72.",
+  "old": {
+    "summary": {
+      "label": "1.19.71-old",
+      "version": "1.19.71",
+      "locale": "en-us",
+      "baseUrl": "https://zhusunnode.com",
+      "runs": 3,
+      "welcomeMs": {
+        "median": 8954,
+        "min": 8594,
+        "max": 9464
+      },
+      "settledMs": {
+        "median": 9397,
+        "min": 9356,
+        "max": 9880
+      },
+      "extensionLoadedAt": {
+        "median": 5409,
+        "min": 5256,
+        "max": 5907
+      },
+      "welcomeAfterLoadMs": {
+        "median": 3557,
+        "min": 3185,
+        "max": 3698
+      },
+      "settledAfterLoadMs": {
+        "median": 3988,
+        "min": 3973,
+        "max": 4100
+      },
+      "bootFinishMs": {
+        "median": 5700,
+        "min": 5595,
+        "max": 6176
+      },
+      "domContentLoaded": {
+        "median": 4511,
+        "min": 4303,
+        "max": 4921
+      },
+      "loadEventEnd": {
+        "median": 4530,
+        "min": 4324,
+        "max": 4939
+      },
+      "requestCount": {
+        "median": 2,
+        "min": 2,
+        "max": 2
+      },
+      "transferKB": {
+        "median": 302,
+        "min": 302,
+        "max": 302
+      }
+    },
+    "runs": [
+      {
+        "index": 1,
+        "at": "2026-12-22T03:58:47.333Z",
+        "version": "1.19.71",
+        "welcomeMs": 8594,
+        "settledMs": 9397,
+        "totalMs": 5700,
+        "extensionLoadedAt": 5409,
+        "welcomeAfterLoadMs": 3185,
+        "settledAfterLoadMs": 3988,
+        "navigation": {
+          "domContentLoaded": 4511,
+          "loadEventEnd": 4530,
+          "responseEnd": 1021
+        },
+        "timeline": {
+          "at": "2026-12-22T03:58:47.041Z",
+          "loadedAt": 5409,
+          "splashGone": 6594,
+          "appReady": 5881,
+          "homeReady": 6133,
+          "settings": 2950,
+          "characters": 2869,
+          "backgrounds": 2899,
+          "chatsRecent": 6826,
+          "scripts": 1,
+          "longTasks": 4,
+          "longTaskMs": 307,
+          "maxTaskMs": 94
+        },
+        "extensionRequests": [
+          "bundle.js?v=1.19.71",
+          "style.css?v=1.19.71"
+        ],
+        "requestCount": 2,
+        "transferKB": 302,
+        "errors": []
+      },
+      {
+        "index": 2,
+        "at": "2026-12-22T03:58:56.756Z",
+        "version": "1.19.71",
+        "welcomeMs": 8954,
+        "settledMs": 9356,
+        "totalMs": 5595,
+        "extensionLoadedAt": 5256,
+        "welcomeAfterLoadMs": 3698,
+        "settledAfterLoadMs": 4100,
+        "navigation": {
+          "domContentLoaded": 4303,
+          "loadEventEnd": 4324,
+          "responseEnd": 1030
+        },
+        "timeline": {
+          "at": "2026-12-22T03:58:56.417Z",
+          "loadedAt": 5256,
+          "splashGone": 6800,
+          "appReady": 5709,
+          "homeReady": 5962,
+          "settings": 2856,
+          "characters": 2674,
+          "backgrounds": 2707,
+          "chatsRecent": 6837,
+          "scripts": 1,
+          "longTasks": 6,
+          "longTaskMs": 581,
+          "maxTaskMs": 170
+        },
+        "extensionRequests": [
+          "bundle.js?v=1.19.71",
+          "style.css?v=1.19.71"
+        ],
+        "requestCount": 2,
+        "transferKB": 302,
+        "errors": []
+      },
+      {
+        "index": 3,
+        "at": "2026-12-22T03:59:06.844Z",
+        "version": "1.19.71",
+        "welcomeMs": 9464,
+        "settledMs": 9880,
+        "totalMs": 6176,
+        "extensionLoadedAt": 5907,
+        "welcomeAfterLoadMs": 3557,
+        "settledAfterLoadMs": 3973,
+        "navigation": {
+          "domContentLoaded": 4921,
+          "loadEventEnd": 4939,
+          "responseEnd": 1105
+        },
+        "timeline": {
+          "at": "2026-12-22T03:59:06.575Z",
+          "loadedAt": 5907,
+          "splashGone": 7125,
+          "appReady": 6343,
+          "homeReady": 6594,
+          "settings": 3146,
+          "characters": 3077,
+          "backgrounds": 3113,
+          "chatsRecent": 7240,
+          "scripts": 1,
+          "longTasks": 4,
+          "longTaskMs": 294,
+          "maxTaskMs": 88
+        },
+        "extensionRequests": [
+          "bundle.js?v=1.19.71",
+          "style.css?v=1.19.71"
+        ],
+        "requestCount": 2,
+        "transferKB": 302,
+        "errors": []
+      }
+    ]
+  },
+  "new": {
+    "summary": {
+      "label": "1.19.72-new",
+      "version": "1.19.72",
+      "locale": "en-us",
+      "baseUrl": "https://zhusunnode.com",
+      "runs": 3,
+      "welcomeMs": {
+        "median": 8837,
+        "min": 8661,
+        "max": 9293
+      },
+      "settledMs": {
+        "median": 9471,
+        "min": 9239,
+        "max": 10113
+      },
+      "extensionLoadedAt": {
+        "median": 5719,
+        "min": 5475,
+        "max": 6408
+      },
+      "welcomeAfterLoadMs": {
+        "median": 2942,
+        "min": 2885,
+        "max": 3362
+      },
+      "settledAfterLoadMs": {
+        "median": 3752,
+        "min": 3705,
+        "max": 3764
+      },
+      "bootFinishMs": {
+        "median": 6133,
+        "min": 5879,
+        "max": 6820
+      },
+      "domContentLoaded": {
+        "median": 4576,
+        "min": 4318,
+        "max": 5282
+      },
+      "loadEventEnd": {
+        "median": 4595,
+        "min": 4339,
+        "max": 5301
+      },
+      "requestCount": {
+        "median": 6,
+        "min": 6,
+        "max": 6
+      },
+      "transferKB": {
+        "median": 266,
+        "min": 266,
+        "max": 266
+      }
+    },
+    "runs": [
+      {
+        "index": 1,
+        "at": "2026-12-22T03:59:38.747Z",
+        "version": "1.19.72",
+        "welcomeMs": 9293,
+        "settledMs": 10113,
+        "totalMs": 6820,
+        "extensionLoadedAt": 6408,
+        "welcomeAfterLoadMs": 2885,
+        "settledAfterLoadMs": 3705,
+        "navigation": {
+          "domContentLoaded": 5282,
+          "loadEventEnd": 5301,
+          "responseEnd": 1637
+        },
+        "timeline": {
+          "at": "2026-12-22T03:59:38.335Z",
+          "loadedAt": 6408,
+          "splashGone": 6977,
+          "appReady": 6662,
+          "homeReady": 6662,
+          "settings": 3800,
+          "characters": 3740,
+          "backgrounds": 3783,
+          "chatsRecent": 7259,
+          "scripts": 1,
+          "longTasks": 2,
+          "longTaskMs": 214,
+          "maxTaskMs": 142
+        },
+        "extensionRequests": [
+          "bundle.js?v=1.19.72",
+          "style.css?v=1.19.72",
+          "stmd-chunk-OE26XDQ5.js",
+          "stmd-chunk-QWDKUS7M.js",
+          "locales/en.json?v=1.19.72",
+          "stmd-Beta-EVZYYGO3.js"
+        ],
+        "requestCount": 6,
+        "transferKB": 266,
+        "errors": []
+      },
+      {
+        "index": 2,
+        "at": "2026-12-22T03:59:48.057Z",
+        "version": "1.19.72",
+        "welcomeMs": 8837,
+        "settledMs": 9239,
+        "totalMs": 5879,
+        "extensionLoadedAt": 5475,
+        "welcomeAfterLoadMs": 3362,
+        "settledAfterLoadMs": 3764,
+        "navigation": {
+          "domContentLoaded": 4318,
+          "loadEventEnd": 4339,
+          "responseEnd": 1024
+        },
+        "timeline": {
+          "at": "2026-12-22T03:59:47.653Z",
+          "loadedAt": 5475,
+          "splashGone": 6465,
+          "appReady": 5727,
+          "homeReady": 5727,
+          "settings": 2856,
+          "characters": 2777,
+          "backgrounds": 2808,
+          "chatsRecent": 6707,
+          "scripts": 1,
+          "longTasks": 2,
+          "longTaskMs": 202,
+          "maxTaskMs": 134
+        },
+        "extensionRequests": [
+          "bundle.js?v=1.19.72",
+          "style.css?v=1.19.72",
+          "stmd-chunk-OE26XDQ5.js",
+          "stmd-chunk-QWDKUS7M.js",
+          "locales/en.json?v=1.19.72",
+          "stmd-Beta-EVZYYGO3.js"
+        ],
+        "requestCount": 6,
+        "transferKB": 266,
+        "errors": []
+      },
+      {
+        "index": 3,
+        "at": "2026-12-22T03:59:57.707Z",
+        "version": "1.19.72",
+        "welcomeMs": 8661,
+        "settledMs": 9471,
+        "totalMs": 6133,
+        "extensionLoadedAt": 5719,
+        "welcomeAfterLoadMs": 2942,
+        "settledAfterLoadMs": 3752,
+        "navigation": {
+          "domContentLoaded": 4576,
+          "loadEventEnd": 4595,
+          "responseEnd": 1038
+        },
+        "timeline": {
+          "at": "2026-12-22T03:59:57.292Z",
+          "loadedAt": 5719,
+          "splashGone": 6283,
+          "appReady": 5971,
+          "homeReady": 5971,
+          "settings": 3023,
+          "characters": 2863,
+          "backgrounds": 2911,
+          "chatsRecent": 6566,
+          "scripts": 1,
+          "longTasks": 3,
+          "longTaskMs": 375,
+          "maxTaskMs": 152
+        },
+        "extensionRequests": [
+          "bundle.js?v=1.19.72",
+          "style.css?v=1.19.72",
+          "stmd-chunk-OE26XDQ5.js",
+          "stmd-chunk-QWDKUS7M.js",
+          "locales/en.json?v=1.19.72",
+          "stmd-Beta-EVZYYGO3.js"
+        ],
+        "requestCount": 6,
+        "transferKB": 266,
+        "errors": []
+      }
+    ]
+  }
+}

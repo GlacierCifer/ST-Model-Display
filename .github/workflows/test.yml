@@ -18,6 +18,7 @@ jobs:
           node --check script.js
           node --check bundle.js
           for f in modules/*.js modules/*/*.js; do node --check "$f"; done
+          for f in scripts/*.mjs; do node --check "$f"; done
       - name: 装依赖
         run: npm ci --no-audit --no-fund
       - name: 单元测试

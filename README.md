@@ -259,6 +259,17 @@ CI 分两个 job：`check` 跑语法检查、单元测试、类型检查，并�
 断言的是「按钮有没有被挤成竖排」「详情有没有被切掉」「排序/勾选/清理有没有按预期联动」这类
 单元测试抓不到、只能量 DOM 的问题。
 
+### 云上验收 / 启动耗时基线（本机开发用，需要能访问云酒馆）
+
+```powershell
+npm run smoke:cloud      # 中英文验收：语言包隔离、Beta/Devtools 懒加载、复数、补丁列表、缺 key/报错
+npm run perf:baseline -- --runs 3 --out D:\AI\Work\tmp\perf.json   # 启动耗时基线（Boot 的 welcomeMs/settledMs）
+```
+
+两个脚本凭据默认读 `D:/ZhuSun/资源/77.txt`，也可用 `STMD_SMOKE_USER` / `STMD_SMOKE_PASS` 或
+`STMD_CREDS_FILE`，目标域名用 `STMD_SMOKE_BASE_URL`。它们不进扩展 bundle、不影响酒馆。
+2026-12-22 的启动基线见 [docs/perf-baseline-20261222.md](docs/perf-baseline-20261222.md)。
+
 DOM 夹具默认找 `D:/chrome-win/chrome.exe`（找不到就退到 Edge），Playwright 从
 `STMD_PLAYWRIGHT` → 当前环境 → 本机工具目录依次找；路径都会在报错里列出来。
 
