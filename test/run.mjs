@@ -1945,8 +1945,8 @@ test('messages：防遗漏——除日志/内部数据白名单外，源码里�
     const leftovers = [];
     for (const file of files) {
         const rel = path.relative(root, file).split(path.sep).join('/');
-        // 集中表本身放中文，是唯一允许的文案来源。
-        if (rel === 'modules/shared/messages.js') continue;
+        // 集中表本身放中文，是唯一允许的文案来源（入口 + 按模块拆的 fragment）。
+        if (rel === 'modules/shared/messages.js' || rel.startsWith('modules/messages/')) continue;
         const allowed = new Set(ALLOWED_NON_UI_LITERALS[rel] || []);
         for (const item of findChineseLiterals(readFileSync(file, 'utf8'))) {
             if (!allowed.has(item.text)) leftovers.push(`${rel}:${item.line} ${item.text.slice(0, 160)}`);
@@ -2004,6 +2004,26 @@ test('messages：英文表不应夹带中文', () => {
         .filter(([, entry]) => cjk.test(entry.en))
         .map(([key, entry]) => `${key}: ${entry.en}`);
     assert.deepEqual(bad, [], '英文文案还夹着中文：\n' + bad.join('\n'));
+});
+
+test('messages：按模块拆分的 fragment 无重复 key，且全部并入 MESSAGES', async () => {
+    const dir = new URL('../modules/messages/', import.meta.url);
+    const files = readdirSync(dir).filter((name) => name.endsWith('.js')).sort();
+    assert.ok(files.length > 0, 'modules/messages/ 下应该有按模块拆的文案文件');
+    const seen = new Map();
+    for (const file of files) {
+        const mod = await import(new URL(file, dir).href);
+        const entries = mod.default || {};
+        const prefix = file.replace(/\.js$/, '');
+        for (const [key, entry] of Object.entries(entries)) {
+            assert.ok(entry.zh && entry.en, `${file}: ${key} 缺中文或英文`);
+            assert.equal(key.split('.')[0], prefix, `${file} 里的 ${key} 前缀和文件名不一致`);
+            assert.ok(!seen.has(key), `${key} 在 ${seen.get(key)} 和 ${file} 重复`);
+            seen.set(key, file);
+        }
+    }
+    assert.equal(seen.size, Object.keys(MESSAGES).length, 'fragment 条目总数和合并后的 MESSAGES 不一致（有文件没 import？）');
+    for (const key of seen.keys()) assert.ok(Object.prototype.hasOwnProperty.call(MESSAGES, key), `${key} 没有并入 MESSAGES`);
 });
 
 test('删除角色提示：只认主世界书，列出其它也关联同一本的卡并排除已删的', () => {

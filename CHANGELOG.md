@@ -1,3 +1,12 @@
+## 1.19.65 — 2026-12-22
+
+### 文案表按模块拆分
+
+- `modules/shared/messages.js` 只保留 `t()` / `currentLocale()` 和合并入口；1622 条文案按 key 前缀拆进 `modules/messages/` 下 50 个模块文件（文件名就是 namespace，例如 `betaFeatures.js`、`tavernAudio.js`、`script.js`）。改哪个模块的文案只改对应文件，每个文件顶部标了来源模块；目录里附 README 对照表。
+- 合并入口里逐个 import + 展开，运行时 `MESSAGES` 和 `t()` 的用法不变；新增测试检查每个 fragment 的中英文/占位符、key 前缀与文件名一致、fragment 之间没有重复 key、没有漏 import。
+- 测试解析钩子只把仓库里不存在的酒馆路径换成 stub，不会再把 `modules/messages/script.js` 误认成酒馆入口。
+- 测试 178 项通过（较 1.19.64 新增 fragment 完整性测试 1 项）。
+
 ## 1.19.64 — 2026-12-22
 
 ### 文案集中化：全插件所有界面文案迁入 messages.js + t()
@@ -3373,4 +3382,3 @@
 ## 1.6.2
 
 - 主页按角色分组（初版）
-
