@@ -7,7 +7,7 @@
  *   npm run release:sync -- --tag        # 另在本地打前端版本 tag（v<manifest.version>）
  *   npm run release:sync -- --push-tag   # 打 tag 并推送该 tag（隐含 --tag）
  *   npm run release:sync -- --dry-run    # 只检查并列出计划，不 reset/不重启
- *   npm run release:sync -- --skip-smoke
+ *   npm run release:sync -- --skip-smoke   # 跳过云上冒烟（金丝雀仍跑；另可 --skip-canary）
  *   npm run release:sync -- --backend-runtime-only  # 只把当前 /opt/stmd-server 同步进 /opt/tavern-tools 并重启（排障/预演）
  *
  * 做之前会要求：前端 + 后端本地仓库都干净、HEAD == origin/main（也就是已经 push）。
@@ -15,7 +15,8 @@
  * 云端后端仓库：/opt/stmd-server reset 到 origin/main 后，把 services/patches/upstream/boot/tools 等
  * 复制到运行时 /opt/tavern-tools（备份到 /root/stmd-deploy-backups/），重启 supervisor 并核对
  * VERSION / 首页 200 / 云上浏览器冒烟（含后端 /status 版本）。
- * 任一步失败：恢复运行时备份并把服务拉回旧版本，不会自动 reset 回旧 commit。
+ * 运行时同步或重启失败：恢复运行时备份并把服务拉回旧版本（不会自动 reset 回旧 commit）；
+ * 冒烟或金丝雀失败：只退出报错（此时两个 git 仓库已对齐、运行时已更新，保留现场供排查）。
  */
 import { spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -38,6 +39,7 @@ const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
 const dryRun = has('--dry-run');
 const skipSmoke = has('--skip-smoke');
+const skipCanary = has('--skip-canary');
 const runtimeOnly = has('--backend-runtime-only');
 const tagWanted = has('--tag') || has('--push-tag');
 const pushTag = has('--push-tag');
@@ -193,6 +195,16 @@ async function runSmoke() {
     if (result.status !== 0) throw new Error('云上冒烟未通过');
 }
 
+async function runCanary() {
+    if (skipCanary) {
+        console.log('\n跳过兼容性金丝雀（--skip-canary）。');
+        return;
+    }
+    console.log('\n── 兼容性金丝雀（只读）──');
+    const result = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'compat-canary.mjs')], { cwd: ROOT, stdio: 'inherit' });
+    if (result.status !== 0) throw new Error('酒馆兼容性金丝雀未通过（补丁未审计/未物化/冲突）');
+}
+
 async function createTag() {
     const tagName = `v${frontVersion}`;
     const head = git(ROOT, 'rev-parse', 'HEAD');
@@ -246,8 +258,11 @@ async function createTag() {
             await syncBackendRuntime(conn, repoVersion);
         }
 
-        if (dryRun) console.log('\n[dry-run] 未做 reset/重启/冒烟/tag。');
-        else await runSmoke();
+        if (dryRun) console.log('\n[dry-run] 未做 reset/重启/冒烟/金丝雀/tag。');
+        else {
+            await runSmoke();
+            await runCanary();
+        }
         if (tagWanted && !runtimeOnly) await createTag();
 
         console.log(`\n${runtimeOnly ? '后端运行时同步' : '云上发布收尾'}完成：前端 ${frontVersion} / 后端 ${expectedBackendVersion || '（按云端）'}；耗时 ${((Date.now() - startedAt) / 1000).toFixed(1)}s。`);
