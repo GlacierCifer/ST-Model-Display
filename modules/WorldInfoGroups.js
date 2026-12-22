@@ -22,6 +22,7 @@ const FILTER_KEY = 'stmd_group';
 const NONE_FILTER = '__none__';
 const MANAGE_FILTER = '__manage__';
 const PALETTE = ['#7fb39f', '#c9a66b', '#8ea7c9', '#b58fb5', '#c98f8f', '#9aa89f', '#8fbf9f', '#c9b47f'];
+const safeGroupColor = (value) => (/^#[0-9a-f]{3,8}$/i.test(String(value || '')) ? String(value) : 'transparent');
 
 function getDisplaySettings() {
     const root = extension_settings.misc_beautify || (extension_settings.misc_beautify = {});
@@ -592,7 +593,7 @@ export const WorldInfoGroups = {
             </button>
             ${book.groups.map((group) => `
                 <button type="button" class="stmd-wi-group-option ${current === group.id ? 'on' : ''}" data-gid="${this.escapeAttr(group.id)}">
-                    <span class="stmd-wi-group-dot small" style="--stmd-group-color:${group.color}"></span>${this.escapeHtml(group.name)}
+                    <span class="stmd-wi-group-dot small" style="--stmd-group-color:${safeGroupColor(group.color)}"></span>${this.escapeHtml(group.name)}
                 </button>`).join('')}
             <button type="button" class="stmd-wi-group-option" data-manage="1">
                 <span class="stmd-wi-group-option-plus">${t('worldInfoGroups.plus')}</span>${t('worldInfoGroups.newManageGroups')}
@@ -710,7 +711,7 @@ export const WorldInfoGroups = {
             <div class="stmd-wi-group-manager-list">
                 ${book.groups.length ? book.groups.map((group) => `
                     <div class="stmd-wi-group-manager-row" data-gid="${this.escapeAttr(group.id)}">
-                        <span class="stmd-wi-group-dot small" style="--stmd-group-color:${group.color}"></span>
+                        <span class="stmd-wi-group-dot small" style="--stmd-group-color:${safeGroupColor(group.color)}"></span>
                         <button type="button" class="stmd-wi-group-name" data-group-rename="${this.escapeAttr(group.id)}" title="${t('worldInfoGroups.clickToRename')}">${this.escapeHtml(group.name)}</button>
                         <span class="stmd-wi-group-count">${this.countGroup(group.id)}</span>
                         <button type="button" class="stmd-wi-group-del" data-group-delete="${this.escapeAttr(group.id)}" title="${t('worldInfoGroups.deleteGroup')}">×</button>
@@ -824,7 +825,6 @@ export const WorldInfoGroups = {
         return this.escapeHtml(value);
     },
 };
-
 
 
 

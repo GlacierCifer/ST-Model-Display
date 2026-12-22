@@ -1,4 +1,4 @@
-import { showToast, escapeHtml } from './deps.js';
+import { showToast, escapeHtml, sanitizeSvgMarkup } from './deps.js';
 import { t } from '../shared/messages.js';
 
 const SHAPE_LABEL_KEYS = {
@@ -157,7 +157,7 @@ export const settingsMethods = {
             thumb.style.overflow = 'visible';
             thumb.style.opacity = String(a);   // 统一透明度
             thumb.style.color = rgba;
-            thumb.innerHTML = s.svgCode || '';
+            thumb.innerHTML = sanitizeSvgMarkup(s.svgCode);
             const svg = thumb.querySelector('svg');
             if (svg) {
                 svg.style.width = '100%';

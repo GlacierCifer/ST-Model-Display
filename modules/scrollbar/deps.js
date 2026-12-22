@@ -4,4 +4,4 @@ export * as script from '../../../../../../script.js';
 export { extension_settings } from '../../../../../extensions.js';
 export { ThemeColorModule } from '../ThemeColor.js';
 export { showToast } from '../Toast.js';
-export { escapeHtml, debug } from '../util.js';
+export { escapeHtml, debug, sanitizeSvgMarkup } from '../util.js';

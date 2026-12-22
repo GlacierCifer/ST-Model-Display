@@ -64,17 +64,13 @@ if (!skipVerify) {
     console.log('\n— 跳过本地验证（--skip-verify）—');
 }
 
-// 2) 后端验证
+// 2) 后端验证（与 deploy:backend 共用 verify-backend，不再各写一份三步）
 if (!fs.existsSync(BACK)) {
     fail(`后端目录不存在：${BACK}（可用 --backend 指定）`);
+} else if (!fs.existsSync(ST_SANDBOX)) {
+    fail(`酒馆源码沙箱不存在：${ST_SANDBOX}（可用 --st 指定；test-materialize 需要它）`);
 } else {
-    runNode('后端路由测试', 'tools/test-routes.mjs', [], BACK);
-    runNode('补丁支持版本审计', 'tools/audit-originals.mjs', [], BACK);
-    if (!fs.existsSync(ST_SANDBOX)) {
-        fail(`酒馆源码沙箱不存在：${ST_SANDBOX}（可用 --st 指定；test-materialize 需要它）`);
-    } else {
-        runNode('补丁物化/还原测试', 'tools/test-materialize.mjs', ['--st', ST_SANDBOX], BACK);
-    }
+    runNode('后端验证 verify-backend', path.join(HERE, 'verify-backend.mjs'), ['--backend', BACK, '--st', ST_SANDBOX], FRONT);
 }
 
 // 3) 前端版本/生成物检查

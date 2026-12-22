@@ -19,12 +19,15 @@
  *   - 改之前先把当前远端打包备份；上传后校验 hash；smoke 失败自动回滚；
  *   - 上传内容 = 本地 git tracked + untracked（不含 .git / node_modules），和仓库整体保持一致。
  */
-import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { shq, connectSsh, exec, openSftp, putFile, mapLimit } from './ssh-cloud.mjs';
+import {
+    localRepoFiles, hashFile, remoteFileHashes, diffFileHashes,
+    backupName, backupRemoteDir, restoreRemoteDir,
+} from './deploy-files.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REMOTE_ROOT = process.env.STMD_REMOTE_ROOT || '/root/SillyTavern-1.19.1/data/default-user/extensions/ST-Model-Display';
@@ -37,46 +40,6 @@ const noSmoke = has('--no-smoke');
 const noRollback = has('--no-rollback');
 const manifest = JSON.parse(readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
 
-const hashOf = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
-
-function localFiles() {
-    const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 }).split('\0');
-    const untracked = execFileSync('git', ['-C', ROOT, 'ls-files', '--others', '--exclude-standard', '-z'], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 }).split('\0');
-    return [...new Set([...tracked, ...untracked])]
-        .filter((name) => name && !name.startsWith('.git/') && existsSync(path.join(ROOT, name)))
-        .sort();
-}
-
-async function remoteHashes(conn) {
-    await exec(conn, `mkdir -p ${shq(REMOTE_ROOT)}`);
-    const command = `cd ${shq(REMOTE_ROOT)} && find . -type f ! -path './.git/*' -print0 | sort -z | xargs -0 -r sha256sum`;
-    const result = await exec(conn, command);
-    const out = {};
-    for (const line of result.stdout.split('\n')) {
-        if (!line.trim()) continue;
-        const match = /^([0-9a-f]{64})\s+\*?(.+)$/.exec(line);
-        if (!match) throw new Error('无法解析远端 sha256 输出：' + line.slice(0, 160));
-        let name = match[2].replace(/^\.\//, '');
-        if (name.startsWith('.git/')) continue;
-        out[name] = match[1];
-    }
-    return out;
-}
-
-function changedFiles(localHashes, remote) {
-    const upload = [];
-    for (const name of Object.keys(localHashes)) {
-        if (remote[name] !== localHashes[name]) upload.push(name);
-    }
-    const remove = Object.keys(remote).filter((name) => !Object.prototype.hasOwnProperty.call(localHashes, name));
-    return { upload, remove };
-}
-
-async function restoreBackup(conn, backupFile) {
-    const command = `find ${shq(REMOTE_ROOT)} -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf -- {} + && tar -xzf ${shq(backupFile)} -C ${shq(REMOTE_ROOT)}`;
-    await exec(conn, command);
-}
-
 (async () => {
     const startedAt = Date.now();
     if (!skipVerify) {
@@ -88,9 +51,9 @@ async function restoreBackup(conn, backupFile) {
         }
     }
 
-    const files = localFiles();
+    const files = localRepoFiles(ROOT);
     const localHashes = {};
-    for (const name of files) localHashes[name] = hashOf(path.join(ROOT, name));
+    for (const name of files) localHashes[name] = hashFile(path.join(ROOT, name));
 
     console.log(`\n连接云服务器（目标 ${REMOTE_ROOT}）...`);
     const conn = await connectSsh();
@@ -98,8 +61,8 @@ async function restoreBackup(conn, backupFile) {
     let deployed = false;
     let sftp = null;
     try {
-        const remote = await remoteHashes(conn);
-        const { upload, remove } = changedFiles(localHashes, remote);
+        const remote = await remoteFileHashes(conn, REMOTE_ROOT);
+        const { upload, remove } = diffFileHashes(localHashes, remote);
         const unchanged = files.length - upload.length;
         console.log(`本地 ${files.length} 个文件；远端 ${Object.keys(remote).length} 个；待上传 ${upload.length}、跳过 ${unchanged}、待删除 ${remove.length}。`);
         if (upload.length) console.log('  上传：' + upload.slice(0, 30).join(', ') + (upload.length > 30 ? ` …（共 ${upload.length} 个）` : ''));
@@ -110,10 +73,9 @@ async function restoreBackup(conn, backupFile) {
             return;
         }
 
-        const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
-        backupFile = `${REMOTE_BACKUP_DIR}/front-${stamp}-v${String(manifest.version || 'unknown').replace(/[^0-9A-Za-z._-]/g, '_')}.tar.gz`;
+        backupFile = `${REMOTE_BACKUP_DIR}/${backupName('front', manifest.version)}`;
         if (upload.length || remove.length) {
-            await exec(conn, `mkdir -p ${shq(REMOTE_BACKUP_DIR)} && tar -czf ${shq(backupFile)} -C ${shq(REMOTE_ROOT)} --exclude=.git .`);
+            await backupRemoteDir(conn, REMOTE_ROOT, backupFile);
             console.log('已备份远端：' + backupFile);
             deployed = true;
         }
@@ -133,8 +95,8 @@ async function restoreBackup(conn, backupFile) {
             await exec(conn, 'rm -f -- ' + remove.map((name) => shq(`${REMOTE_ROOT}/${name}`)).join(' '));
         }
         // 如果只是改文件数/校验，任何变更都标记 deployed；backupFile 存在才回滚。
-        const after = await remoteHashes(conn);
-        const { upload: missing, remove: extra } = changedFiles(localHashes, after);
+        const after = await remoteFileHashes(conn, REMOTE_ROOT);
+        const { upload: missing, remove: extra } = diffFileHashes(localHashes, after);
         if (missing.length || extra.length) {
             throw new Error(`上传后 hash 校验失败：缺/不一致 ${missing.length} 个（${missing.slice(0, 5).join(', ')}），远端多余 ${extra.length} 个（${extra.slice(0, 5).join(', ')}）`);
         }
@@ -152,7 +114,7 @@ async function restoreBackup(conn, backupFile) {
         if (deployed && backupFile && !noRollback) {
             console.error('正在自动回滚远端...');
             try {
-                await restoreBackup(conn, backupFile);
+                await restoreRemoteDir(conn, REMOTE_ROOT, backupFile);
                 console.error('已回滚到：' + backupFile + '（备份保留，未删除）');
             } catch (rollbackError) {
                 console.error('自动回滚失败：' + String(rollbackError?.message || rollbackError));

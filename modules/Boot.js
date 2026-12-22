@@ -12,6 +12,7 @@
  */
 
 import { t as msg } from './shared/messages.js';
+import { escapeHtml } from './util.js';
 
 const RUNS_KEY = 'stmd.boot.runs';
 const TIMELINE_KEY = 'stmd.boot.timeline';
@@ -318,7 +319,7 @@ function timelineHtml() {
         [msg('boot.timeline.label.backgrounds'), fmtSec(t.backgrounds)],
         [msg('boot.timeline.label.scripts'), msg('boot.timeline.scriptCount', { count: t.scripts })],
         [msg('boot.timeline.label.longTasks'), msg('boot.timeline.longTasks', { count: t.longTasks, total: fmtSec(t.longTaskMs), max: fmtSec(t.maxTaskMs) })],
-        [msg('boot.timeline.label.recordedAt'), t.at || '—'],
+        [msg('boot.timeline.label.recordedAt'), escapeHtml(t.at || '—')],
     ];
     return `<div class="stmd-boot-history-title">${msg('boot.detailsTitle')}</div>` +
         rows.map(([k, v]) => `<div class="stmd-boot-history-row">${k} · ${v}</div>`).join('');

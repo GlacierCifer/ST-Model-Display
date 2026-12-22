@@ -1,3 +1,15 @@
+## 1.19.74 — 2026-12-22
+
+### 安全加固：用户数据型 HTML 注入与高风险渲染隔离
+
+- **世界书拖拽标题 XSS**：拖拽 ghost 的标题来自条目 `comment`（可随世界书 JSON 导入/分享）；之前直接进 `innerHTML`，现在 `escapeHtml`。`WorldInfoDrag.js`
+- **Apple 前端卡渲染隔离**：`Renderer.js` 的 iframe 去掉 `allow-same-origin`（原先 `allow-scripts + allow-same-origin` 让任意消息里的本地 HTML 卡能以同源身份读 parent/DOM/cookie、调用酒馆接口）。基础样式/量高脚本改为随 srcdoc 注入 head；高度仍走 postMessage，只读态点击转发也改成 postMessage。**代价：开启「苹果专研渲染」时，依赖访问酒馆页面/接口/本地存储的卡片会受限；纯展示/卡内交互不受影响。**
+- **自定义 SVG 净化**：滚动条素材（`scrollbar/overlay.js`、`settings.js`）和模型自定义 SVG（`ModelDisplay.js`）不再把原始字符串塞进 `innerHTML`；新增 `sanitizeSvgMarkup()`（DOMParser 白名单：几何/渐变元素，删 `on*`、`style`、外链 href、javascript:、外部 url()）。`util.js`
+- **字体名转义**：`GlobalFont.js` 的 `<option>` 标签/值走 `escapeHtml`；写进 `@font-face` 与 `--mainFontFamily` 的字体名做 CSS 字符串转义（挡住 `"` 破句 + CSS 注入）。
+- **其他后端/设置元数据转义**：`PerfLog.js` 遥测 `feature`、数值字段；`Placeholder.js` 自定义占位符/slogan；`WorldInfoGroups.js` 分组颜色白名单；`beta/panels.js` 补丁 id/target/upstream、更新 tag/branch/version；`Boot.js` 时间线记录时间。
+- `test:ui` 新增 SVG 净化回归（onload/script/外链/foreignObject/img 去掉，内部渐变保留）。
+- 发布工具链去重：`deploy-cloud.mjs` / `deploy-backend-cloud.mjs` 共用 `deploy-files.mjs`，并在镜像前拒绝 `.env` / 私钥 / 凭据类敏感文件名；`release:check` 改为调用 `verify-backend.mjs`，不再内联重复三步。
+
 ## 1.19.73 — 2026-12-22
 
 ### 让 Beta 懒加载真正避开启动：面板空闲兜底 3s → 15s；共享块拆分实验

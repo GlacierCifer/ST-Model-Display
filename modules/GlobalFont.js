@@ -1,6 +1,6 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
-import { debug } from './util.js';
+import { escapeHtml, debug } from './util.js';
 import { t } from './shared/messages.js';
 
 // Font payloads live outside settings.json.
@@ -13,6 +13,7 @@ import { t } from './shared/messages.js';
 // Only the metadata (id / name / source tag / file reference) stays in settings.
 const FONT_DB = 'stmd-fonts';
 const FONT_STORE = 'fonts';
+const cssQuoted = (value) => String(value ?? '').replaceAll('\\', '\\\\').replaceAll('"', '\\"').replace(/[\r\n\f]/g, ' ');
 const FONT_SOURCE = 'stmd'; // entries without this tag are never deleted
 
 const FontStore = {
@@ -295,8 +296,8 @@ export const GlobalFontModule = {
         }
         const base64 = await FontSync.fetchBase64(font.fileName);
         if (!base64) return null;
-        const format = font.format || 'woff2';
-        return `@font-face {\n    font-family: "${font.name}";\n    src: url(data:font/${format};base64,${base64}) format("${format}");\n}`;
+        const format = String(font.format || 'woff2').replace(/[^a-z0-9]/gi, '') || 'woff2';
+        return `@font-face {\n    font-family: "${cssQuoted(font.name)}";\n    src: url(data:font/${format};base64,${base64}) format("${cssQuoted(format)}");\n}`;
     },
 
     getSettings() {
@@ -382,7 +383,8 @@ export const GlobalFontModule = {
 
         // overrideRule 里的 `body *` 已经覆盖全部元素（含之后新建的），
         // 不需要再靠 MutationObserver 给输入框打标（那套每次 DOM 变动都要全文档扫一遍）。
-        const overrideRule = `:root { --mainFontFamily: "${fontName}" !important; --monoFontFamily: "${fontName}" !important; } body, body *:not([class*="fa-"]):not([class*="icon"]):not([class*="material-symbols"]) { font-family: var(--mainFontFamily, "${fontName}") !important; }`;
+        const safeName = cssQuoted(fontName);
+        const overrideRule = `:root { --mainFontFamily: "${safeName}" !important; --monoFontFamily: "${safeName}" !important; } body, body *:not([class*="fa-"]):not([class*="icon"]):not([class*="material-symbols"]) { font-family: var(--mainFontFamily, "${safeName}") !important; }`;
         styleEl.textContent = `${baseRules}\n\n${overrideRule}`;
     },
 
@@ -423,7 +425,7 @@ export const GlobalFontModule = {
         const fontOptions = s.storedFonts.map(font => {
             const base = font.name || this.extractFontName(this.rulesCache.get(font.id)) || t('globalFont.unknownFont');
             const label = base + (this.rulesCache.get(font.id) ? '' : t('globalFont.notCached'));
-            return `<option value="${font.id}" ${s.activeFontId === font.id ? 'selected' : ''}>${label}</option>`;
+            return `<option value="${escapeHtml(font.id)}" ${s.activeFontId === font.id ? 'selected' : ''}>${escapeHtml(label)}</option>`;
         }).join('');
 
         return `

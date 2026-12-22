@@ -1,6 +1,6 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
-import { escapeHtml, debug } from './util.js';
+import { escapeHtml, debug, sanitizeSvgMarkup } from './util.js';
 import { extensionRoot, extensionVersion } from './shared/extension-root.js';
 import { t } from './shared/messages.js';
 
@@ -456,7 +456,7 @@ export const ModelDisplayModule = {
                 matchedRuleCache = matchedRule;
 
                 if (matchedRule.type === 'custom' && matchedRule.customSvg) {
-                    iconHtml = this.makeSvgIdsUnique(matchedRule.customSvg);
+                    iconHtml = this.makeSvgIdsUnique(sanitizeSvgMarkup(matchedRule.customSvg));
                     activePrefix = '';
                 } else if (matchedRule.type === 'text') {
                     iconHtml = '';

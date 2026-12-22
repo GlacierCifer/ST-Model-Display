@@ -236,6 +236,18 @@ const MEASURE_SCRIPT = `(function(){
     window.addEventListener('unhandledrejection',function(ev){
         try{var r=ev.reason;parent.postMessage({source:'stmd-render',type:'error',message:'unhandledrejection: '+String((r&&r.message)||r||''),line:0},'*')}catch(e){}
     });
+    window.addEventListener('message',function(ev){
+        var d=ev.data;
+        if(ev.source!==window.parent||!d||d.source!=='stmd-render-host'||d.type!=='tap')return;
+        try{
+            var el=document.elementFromPoint(Number(d.x),Number(d.y));
+            if(!el)return;
+            var opts={bubbles:true,cancelable:true,clientX:d.x,clientY:d.y,view:window};
+            function mk(t){ return (typeof PointerEvent==='function')?new PointerEvent(t,{bubbles:true,cancelable:true,clientX:d.x,clientY:d.y,view:window,pointerId:1,pointerType:'touch',isPrimary:true}):new MouseEvent(t==='pointerdown'?'mousedown':t==='pointerup'?'mouseup':t,opts); }
+            el.dispatchEvent(mk('pointerdown')); el.dispatchEvent(mk('pointerup'));
+            if(typeof el.click==='function')el.click(); else el.dispatchEvent(new MouseEvent('click',opts));
+        }catch(e){}
+    });
     window.addEventListener('load',schedule);
     schedule();
 })();`;
@@ -253,45 +265,16 @@ function buildSrcDoc(code) {
     const head = '<meta charset="utf-8">' +
         '<meta name="viewport" content="width=device-width,initial-scale=1' + (plat.webkit ? ',viewport-fit=cover' : '') + '">' +
         '<style>' + BASE_CSS + '</style>';
-    // 卡里自带完整 html 文档：原样返回；量高脚本与基础样式改为 onload 后从父页面注入
-    // 为什么不在这里对用户内容做字符串替换：卡里的 </body> 可能出现在 <script> 字符串里，
-    // 替换会注入到错误位置；没有 </body> 时干脆注入失败，高度就永远停在占位值。
-    if (/<html[\s>]/i.test(code)) return code;
+    // 卡里自带完整 html 文档：把基础样式 + 量高/点击转发脚本注入 <head>（或紧跟 <html>）。
+    // 卡片在 sandbox 里没有 allow-same-origin，父页面不能再直接访问 contentDocument 注入；
+    // 所以不能沿用以前 load 后再注入的做法。
+    if (/<html[\s>]/i.test(code)) {
+        const injection = `<style id="stmd-base-style">${BASE_CSS}</style>${MEASURE_TAG}`;
+        if (/<head[\s>]/i.test(code)) return code.replace(/<head[^>]*>/i, (tag) => tag + injection);
+        return code.replace(/<html[^>]*>/i, (tag) => tag + `<head>${injection}</head>`);
+    }
     // 自己拼文档时，脚本直接进 head，不依赖任何字符串匹配
     return `<!doctype html><html><head>${head}${MEASURE_TAG}</head>${code}</html>`;
-}
-
-/** 同源 iframe：给自带完整文档的卡补基础样式（幂等） */
-function injectBaseStyles(iframe) {
-    try {
-        const doc = iframe.contentDocument;
-        if (!doc || doc.getElementById('stmd-base-style')) return false;
-        const style = doc.createElement('style');
-        style.id = 'stmd-base-style';
-        style.textContent = BASE_CSS;
-        (doc.head || doc.documentElement).appendChild(style);
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-/** 同源 iframe：从父页面把量高脚本注入进去（幂等）。只在卡自带完整文档时用得上。 */
-function injectMeasure(iframe) {
-    try {
-        const doc = iframe.contentDocument;
-        if (!doc) return false;
-        if (doc.getElementById('stmd-measure')) return true;
-        const target = doc.body || doc.documentElement;
-        if (!target) return false;
-        const script = doc.createElement('script');
-        script.id = 'stmd-measure';
-        script.textContent = MEASURE_SCRIPT;
-        target.appendChild(script);
-        return true;
-    } catch (e) {
-        return false;
-    }
 }
 
 function isFrontendPre(pre, wide = false) {
@@ -437,17 +420,12 @@ function doMount(record, settings) {
     iframe.className = 'stmd-render-frame';
     iframe.setAttribute('title', t('renderer.frameTitle'));
     iframe.setAttribute('loading', 'lazy');
-    // 沙箱：不指望它能防住「同源 + 脚本」的卡片（那种卡片自己就能摘掉 sandbox），
-    // 但能挡住手滑/意外把整个酒馆页面导航走（top 导航），代价很低。
-    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock');
+    // 卡片脚本运行在独立 opaque origin：不能访问 parent/document.cookie/localStorage/酒馆接口；
+    // 高度与只读态点击转发改走 postMessage（见 MEASURE_SCRIPT / forwardTap）。
+    iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock');
     iframe.style.cssText = 'width:100%;border:0;background:transparent;' +
         'height:' + startHeight + 'px;';
     iframe.srcdoc = buildSrcDoc(code);
-    // 卡自带完整 html 文档时，基础样式 + 量高脚本都要在 load 之后从父页面注入（同源）
-    iframe.addEventListener('load', () => {
-        if (/<html[\s>]/i.test(code)) injectBaseStyles(iframe);
-        injectMeasure(iframe);
-    });
     wrap.appendChild(iframe);
     wrap.classList.add('stmd-render-live');
     wrap.classList.remove('stmd-render-active');
@@ -758,21 +736,9 @@ function forwardTap(record, event) {
         const rect = iframe.getBoundingClientRect();
         const x = event.clientX - rect.left;
         const y = event.clientY - rect.top;
-        const doc = iframe.contentDocument;
-        const el = doc && doc.elementFromPoint(x, y);
-        if (!el) return;
-        const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: iframe.contentWindow };
-        // 只补 click 会漏掉用 pointerdown/pointerup 的组件（滑块、拖拽），所以按真实点击顺序补一遍
-        const make = (type) => {
-            try {
-                return (typeof PointerEvent === 'function') ? new PointerEvent(type, { ...opts, pointerId: 1, pointerType: 'touch', isPrimary: true })
-                    : new MouseEvent(type, opts);
-            } catch (e) { return new MouseEvent(type === 'pointerdown' ? 'mousedown' : type === 'pointerup' ? 'mouseup' : type, opts); }
-        };
-        el.dispatchEvent(make('pointerdown'));
-        el.dispatchEvent(make('pointerup'));
-        if (typeof el.click === 'function') el.click();
-        else el.dispatchEvent(new MouseEvent('click', opts));
+        // 卡片已隔离为 opaque origin：不能直接用 contentDocument.elementFromPoint，
+        // 改为 postMessage 让卡内脚本自己派发点击（只补 click 会漏掉用 pointerdown/up 的滑块/拖拽）。
+        iframe.contentWindow?.postMessage({ source: 'stmd-render-host', type: 'tap', x, y }, '*');
     } catch (e) { /* 跨域/异常就只激活，不转发 */ }
 }
 

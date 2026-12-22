@@ -11,6 +11,7 @@ import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
 import { t, MESSAGES } from './shared/messages.js';
 import { PERF_LOG_LEGACY_IDS } from './shared/legacy-ui-ids.js';
+import { escapeHtml } from './util.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
 
@@ -436,18 +437,18 @@ export const PerfLog = {
             const rows = list.map((item, index) => `
                                 <tr>
                                     <td>${index + 1}</td>
-                                    <td>${featureText(item.feature)}</td>
-                                    <td>${item.count}</td>
-                                    <td>${(item.totalMs / 1000).toFixed(1)} s</td>
-                                    <td>${fmtSec(item.medianMs)}</td>
-                                    <td>${fmtSec(item.maxMs)}</td>
+                                    <td>${escapeHtml(featureText(item.feature))}</td>
+                                    <td>${Number(item.count) || 0}</td>
+                                    <td>${((Number(item.totalMs) || 0) / 1000).toFixed(1)} s</td>
+                                    <td>${fmtSec(Number(item.medianMs) || 0)}</td>
+                                    <td>${fmtSec(Number(item.maxMs) || 0)}</td>
                                 </tr>`).join('');
             box.innerHTML = `
                                 <table class="stmd-beta-table" style="width: 100%; border-collapse: collapse;">
                                     <thead><tr><th>#</th><th>${t('perfLog.col.feature')}</th><th>${t('perfLog.col.count')}</th><th>${t('perfLog.col.total')}</th><th>${t('perfLog.col.median')}</th><th>${t('perfLog.col.slowest')}</th></tr></thead>
                                     <tbody>${rows}</tbody>
                                 </table>
-                                <div class="stmd-beta-line">${t('perfLog.footer', { total: data.total, days: data.days })}</div>`;
+                                <div class="stmd-beta-line">${t('perfLog.footer', { total: Number(data.total) || 0, days: Number(data.days) || 0 })}</div>`;
         } catch (error) {
             box.textContent = t('perfLog.loadFailed', { error: error?.message || error });
         }

@@ -1,4 +1,4 @@
-import { debug } from './deps.js';
+import { debug, sanitizeSvgMarkup } from './deps.js';
 
 /** 从 Scrollbar.js 拆出：overlay。成员在门面里合并成同一个对象，this 指向不变。 */
 export const overlayMethods = {
@@ -493,7 +493,7 @@ export const overlayMethods = {
             thumb.style.transformOrigin = 'center center';
         } else if (shape === 'svg') {
             thumb.textContent = '';
-            thumb.innerHTML = s.svgCode || '';
+            thumb.innerHTML = sanitizeSvgMarkup(s.svgCode);
         } else {
             thumb.textContent = '';
             thumb.innerHTML = '';

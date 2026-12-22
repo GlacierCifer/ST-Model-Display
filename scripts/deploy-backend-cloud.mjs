@@ -20,6 +20,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { shq, connectSsh, exec, openSftp, mapLimit } from './ssh-cloud.mjs';
+import {
+    localRepoFiles, remoteFileHashes, diffFileHashes,
+    backupName, backupRemoteDir, restoreRemoteDir,
+} from './deploy-files.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BACK = path.resolve(process.env.STMD_BACKEND_DIR || path.join(ROOT, '..', '..', 'stmd-server'));
@@ -35,14 +39,6 @@ const skipSmoke = has('--skip-smoke');
 const noRollback = has('--no-rollback');
 
 const version = readFileSync(path.join(BACK, 'VERSION'), 'utf8').trim();
-function localFiles() {
-    const tracked = execFileSync('git', ['-C', BACK, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 }).split('\0');
-    const untracked = execFileSync('git', ['-C', BACK, 'ls-files', '--others', '--exclude-standard', '-z'], { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 }).split('\0');
-    return [...new Set([...tracked, ...untracked])]
-        .filter((name) => name && !name.startsWith('.git/') && existsSync(path.join(BACK, name)))
-        .sort();
-}
-
 /**
  * 后端仓库在 Windows 上可能被 autocrlf/编辑器写成 CRLF（当前有 6 个），而云端仓库/补丁 hunk 需要 LF。
  * 上传前按 .gitattributes 的语义把 CRLF 文本规范成 LF（只在内存里转换，不改本地工作区），
@@ -74,24 +70,6 @@ function readLocalEntries(files) {
     return entries;
 }
 
-async function remoteHashes(conn) {
-    await exec(conn, `mkdir -p ${shq(REMOTE_BACK_REPO)}`);
-    const out = await exec(conn, `cd ${shq(REMOTE_BACK_REPO)} && find . -type f ! -path './.git/*' -print0 | sort -z | xargs -0 -r sha256sum`);
-    const map = {};
-    for (const line of out.stdout.split('\n')) {
-        if (!line.trim()) continue;
-        const match = /^([0-9a-f]{64})\s+\*?(.+)$/.exec(line);
-        if (!match) throw new Error('无法解析远端 sha256 输出：' + line.slice(0, 160));
-        const name = match[2].replace(/^\.\//, '');
-        if (!name.startsWith('.git/')) map[name] = match[1];
-    }
-    return map;
-}
-
-async function restoreRepoBackup(conn, backupFile) {
-    await exec(conn, `find ${shq(REMOTE_BACK_REPO)} -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf -- {} + && tar -xzf ${shq(backupFile)} -C ${shq(REMOTE_BACK_REPO)}`);
-}
-
 function runChild(argsList) {
     const child = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'sync-cloud-release.mjs'), ...argsList], { cwd: ROOT, stdio: 'inherit' });
     return child.status === 0;
@@ -108,7 +86,7 @@ function runChild(argsList) {
         }
     }
 
-    const files = localFiles();
+    const files = localRepoFiles(BACK);
     const entries = readLocalEntries(files);
     const localHashes = {};
     for (const name of files) localHashes[name] = createHash('sha256').update(entries[name].buffer).digest('hex');
@@ -118,7 +96,7 @@ function runChild(argsList) {
     let changed = false;
     let sftp = null;
     try {
-        const remote = await remoteHashes(conn);
+        const remote = await remoteFileHashes(conn, REMOTE_BACK_REPO);
         const upload = Object.keys(localHashes).filter((name) => remote[name] !== localHashes[name]);
         const remove = Object.keys(remote).filter((name) => !Object.prototype.hasOwnProperty.call(localHashes, name));
         console.log(`远端 ${Object.keys(remote).length} 个；待上传 ${upload.length}、待删除 ${remove.length}、跳过 ${files.length - upload.length}。`);
@@ -131,9 +109,8 @@ function runChild(argsList) {
 
         changed = upload.length > 0 || remove.length > 0;
         if (changed) {
-            const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
-            repoBackup = `${BACKUP_DIR}/backend-repo-${stamp}-v${String(version).replace(/[^0-9A-Za-z._-]/g, '_')}.tar.gz`;
-            await exec(conn, `mkdir -p ${shq(BACKUP_DIR)} && tar -czf ${shq(repoBackup)} -C ${shq(REMOTE_BACK_REPO)} --exclude=.git .`);
+            repoBackup = `${BACKUP_DIR}/${backupName('backend-repo', version)}`;
+            await backupRemoteDir(conn, REMOTE_BACK_REPO, repoBackup);
             console.log('已备份云端后端工作区：' + repoBackup);
 
             if (upload.length) {
@@ -151,7 +128,7 @@ function runChild(argsList) {
             if (remove.length) {
                 await exec(conn, 'rm -f -- ' + remove.map((name) => shq(`${REMOTE_BACK_REPO}/${name}`)).join(' '));
             }
-            const after = await remoteHashes(conn);
+            const after = await remoteFileHashes(conn, REMOTE_BACK_REPO);
             const missing = Object.keys(localHashes).filter((name) => after[name] !== localHashes[name]);
             const extra = Object.keys(after).filter((name) => !Object.prototype.hasOwnProperty.call(localHashes, name));
             if (missing.length || extra.length) {
@@ -172,7 +149,7 @@ function runChild(argsList) {
         if (!noRollback && changed && repoBackup) {
             try {
                 console.error('正在恢复云端后端工作区备份...');
-                await restoreRepoBackup(conn, repoBackup);
+                await restoreRemoteDir(conn, REMOTE_BACK_REPO, repoBackup);
                 console.error('已恢复工作区；正在把旧版本重新同步进运行时...');
                 const rolled = runChild(['--backend-runtime-only', '--skip-smoke', '--skip-canary']);
                 console.error(rolled ? '运行时已恢复到旧版本。' : '运行时回滚未完成，请手动处理。');

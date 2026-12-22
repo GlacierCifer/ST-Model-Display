@@ -1,7 +1,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { loadWorldInfo, saveWorldInfo, createWorldInfoEntry } from '../../../../../scripts/world-info.js';
-import { debug } from './util.js';
+import { debug, escapeHtml } from './util.js';
 import { t } from './shared/messages.js';
 import { PLACEHOLDER_WORLDBOOK_LEGACY_LABELS } from './shared/legacy-ui-ids.js';
 
@@ -779,7 +779,7 @@ export const PlaceholderModule = {
                     <label><input type="radio" name="placeholder_source_radio" value="auto" ${s.placeholderSource === 'auto' ? 'checked' : ''}><span>${t('placeholder.sourceAuto')}</span></label>
                     <label><input type="radio" name="placeholder_source_radio" value="worldbook" ${s.placeholderSource === 'worldbook' ? 'checked' : ''}><span>${t('placeholder.sourceWorldbook')}</span></label>
                 </div>
-                <div id="placeholder_panel_custom" class="placeholder-panel" style="${s.placeholderSource === 'custom' ? '' : 'display: none;'}"><input type="text" id="custom_placeholder_input" class="text_pole" placeholder="${t('placeholder.customPlaceholder')}" value="${s.customPlaceholder}"></div>
+                <div id="placeholder_panel_custom" class="placeholder-panel" style="${s.placeholderSource === 'custom' ? '' : 'display: none;'}"><input type="text" id="custom_placeholder_input" class="text_pole" placeholder="${t('placeholder.customPlaceholder')}" value="${escapeHtml(s.customPlaceholder)}"></div>
                 <div id="placeholder_panel_auto" class="placeholder-panel" style="${s.placeholderSource === 'auto' ? '' : 'display: none;'}">
                     <p class="sub-label">${t('placeholder.positionLabel')}</p>
                     <select id="slogan_position_select" class="text_pole" style="margin-bottom: 10px;">
@@ -788,7 +788,7 @@ export const PlaceholderModule = {
                         <option value="system_start" ${s.sloganPosition === 'system_start' ? 'selected' : ''}>${t('placeholder.positionSystemStart')}</option>
                     </select>
                     <p class="sub-label">${t('placeholder.promptLabel')}</p>
-                    <textarea id="slogan_prompt_input" class="text_pole" rows="4">${s.sloganPrompt}</textarea>
+                    <textarea id="slogan_prompt_input" class="text_pole" rows="4">${escapeHtml(s.sloganPrompt)}</textarea>
                 </div>
                 <div id="placeholder_panel_worldbook" class="placeholder-panel" style="${s.placeholderSource === 'worldbook' ? '' : 'display: none;'}"><p class="sub-label">${t('placeholder.worldbookEntryLabel')}</p><textarea id="worldbook_placeholder_input" class="text_pole" rows="3" placeholder="${t('placeholder.worldbookLoading')}"></textarea></div>
             <hr></div>`;

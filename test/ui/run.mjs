@@ -183,6 +183,29 @@ async function prepare() {
             .map((button) => ({ text: button.textContent, h: Math.round(button.getBoundingClientRect().height), w: Math.round(button.getBoundingClientRect().width) })));
         check('窄屏下工具栏按钮都是横排（高 < 32）', narrow.every((item) => item.h < 32), JSON.stringify(narrow));
 
+        // ── 8. 自定义 SVG 净化（滚动条素材 / 模型图标）：只留几何与渐变
+        await build({
+            entryPoints: [path.join(ROOT, 'modules', 'util.js')],
+            outfile: path.join(tmp, 'util.js'),
+            bundle: true,
+            format: 'iife',
+            globalName: 'STMD_UTIL',
+            logLevel: 'warning',
+        });
+        await page.addScriptTag({ path: path.join(tmp, 'util.js') });
+        const svg = await page.evaluate(() => {
+            const run = (value) => window.STMD_UTIL.sanitizeSvgMarkup(value);
+            const cleaned = run('<svg viewBox="0 0 10 10" onload="alert(1)"><path d="M0 0" fill="#fff"/><script>alert(1)</script><a href="javascript:alert(1)"><text>x</text></a><foreignObject><img src="x" onerror="alert(1)"/></foreignObject></svg>');
+            const bad = run('<svg><img src="x" onerror="alert(1)"/></svg>');
+            const good = run('<svg viewBox="0 0 20 20"><defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs><path fill="url(#g)" d="M0 0h10v10z"/></svg>');
+            return { cleaned, bad, good, notSvg: run('<div onclick="alert(1)">x</div>') };
+        });
+        check('SVG 净化：保留几何路径，去掉 onload/script/外链/foreignObject',
+            svg.cleaned.includes('<svg') && svg.cleaned.includes('path') && !/onload|script|javascript:|<a\b|foreignObject/i.test(svg.cleaned),
+            svg.cleaned.slice(0, 120));
+        check('SVG 净化：去掉 img/onerror，非 SVG 返回空', !/img|onerror/i.test(svg.bad) && svg.notSvg === '', `${svg.bad} | ${svg.notSvg}`);
+        check('SVG 净化：保留内部渐变引用', /linearGradient/.test(svg.good) && svg.good.includes('url(#g)'), svg.good.slice(0, 120));
+
         check('无页面脚本错误', errs.length === 0, errs.slice(0, 2).join(' | '));
     } finally {
         await browser.close();

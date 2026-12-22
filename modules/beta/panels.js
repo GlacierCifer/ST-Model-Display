@@ -43,27 +43,27 @@ export function renderPatchesPanel(feature, module) {
             ? `
                                 <div class="stmd-beta-actions">
                                     <label class="checkbox_label stmd-patch-toggle">
-                                        <input type="checkbox" data-patch-toggle="${item.id}"${enabled ? ' checked' : ''}${unsupported ? ' disabled' : ''}>
+                                        <input type="checkbox" data-patch-toggle="${escapeHtml(item.id)}"${enabled ? ' checked' : ''}${unsupported ? ' disabled' : ''}>
                                         <span>${unsupported ? t('betaPanels.patch.status.unsupported') : (enabled ? t('betaPanels.patch.status.applied') : t('betaPanels.patch.status.pending'))}${item.restart ? t('betaPanels.patches.restartSuffix') : ''}</span>
                                     </label>
                                 </div>`
             : `
                                 <div class="stmd-beta-actions">
-                                    <button type="button" data-patch-apply="${item.id}"${enabled || item.status === 'partial' || upstreamFixed || unsupported ? ' disabled' : ''}>${t('betaPanels.patches.apply')}</button>
-                                    <button type="button" data-patch-revert="${item.id}"${enabled || item.status === 'partial' ? '' : ' disabled'}>${t('betaPanels.patches.revert')}</button>
+                                    <button type="button" data-patch-apply="${escapeHtml(item.id)}"${enabled || item.status === 'partial' || upstreamFixed || unsupported ? ' disabled' : ''}>${t('betaPanels.patches.apply')}</button>
+                                    <button type="button" data-patch-revert="${escapeHtml(item.id)}"${enabled || item.status === 'partial' ? '' : ' disabled'}>${t('betaPanels.patches.revert')}</button>
                                 </div>`;
         return `
-                            <div class="stmd-patch" data-patch="${item.id}">
+                            <div class="stmd-patch" data-patch="${escapeHtml(item.id)}">
                                 <div class="stmd-patch-head">
                                     <span class="stmd-patch-title">${escapeHtml(patchText(item, 'title'))}</span>
-                                    <button type="button" class="stmd-beta-helpbtn" data-help-patch="${item.id}"
+                                    <button type="button" class="stmd-beta-helpbtn" data-help-patch="${escapeHtml(item.id)}"
                                         title="${t('betaPanels.patches.viewHelp')}" aria-label="${t('betaPanels.patches.viewHelp')}">?</button>
-                                    <span class="stmd-beta-chip" data-tone="${status.tone}">${status.text}</span>
+                                    <span class="stmd-beta-chip" data-tone="${escapeHtml(status.tone)}">${escapeHtml(status.text)}</span>
                                 </div>
-                                <div class="stmd-beta-note" id="stmd_patch_note_${item.id}" style="display: none;">
+                                <div class="stmd-beta-note" id="stmd_patch_note_${escapeHtml(item.id)}" style="display: none;">
                                     <div>${escapeHtml(patchText(item, 'why'))}</div>
                                     <div>${escapeHtml(t('betaPanels.patches.fixLine', { fix: patchText(item, 'fix') }))}</div>
-                                    <div class="stmd-patch-meta">${item.upstream ? t('betaPanels.patches.metaUpstream', { target: item.target, upstream: item.upstream }) : item.target}</div>
+                                    <div class="stmd-patch-meta">${item.upstream ? t('betaPanels.patches.metaUpstream', { target: escapeHtml(item.target), upstream: escapeHtml(item.upstream) }) : escapeHtml(item.target)}</div>
                                 </div>
 ${actions}
                             </div>`;
@@ -1077,15 +1077,15 @@ export function renderTavernUpdatePanel(feature, module) {
     const body = module.stateOf(feature.id).body || {};
     const current = body.current || {};
     const tags = Array.isArray(body.tags) ? body.tags : [];
-    const where = current.detached ? `tag ${current.tag || '?'}` : t('betaPanels.tavern.branch', { branch: current.branch || '?' });
-    const latestBase = body.latest || t(body.tagsError ? 'betaPanels.tavern.notFound' : 'betaPanels.tavern.unknown');
+    const where = current.detached ? `tag ${escapeHtml(current.tag || '?')}` : t('betaPanels.tavern.branch', { branch: escapeHtml(current.branch || '?') });
+    const latestBase = body.latest ? escapeHtml(body.latest) : t(body.tagsError ? 'betaPanels.tavern.notFound' : 'betaPanels.tavern.unknown');
     const latestLabel = body.tagsPending ? t('betaPanels.tavern.checking')
         : latestBase + (body.tagsRefreshing ? t('betaPanels.tavern.refreshingSuffix') : '');
     const options = tags
-        .map((tag) => `<option value="${tag}"${tag === current.version ? ' selected' : ''}>${tag}${tag === body.latest ? t('betaPanels.tavern.latestTagSuffix') : ''}</option>`)
+        .map((tag) => `<option value="${escapeHtml(tag)}"${tag === current.version ? ' selected' : ''}>${escapeHtml(tag)}${tag === body.latest ? t('betaPanels.tavern.latestTagSuffix') : ''}</option>`)
         .join('');
     return `<div class="stmd-beta-line">
-        ${t('betaPanels.tavern.currentLine', { version: current.version || '?', where, commit: current.commit || '?', latest: latestLabel })}
+        ${t('betaPanels.tavern.currentLine', { version: escapeHtml(current.version || '?'), where, commit: escapeHtml(current.commit || '?'), latest: latestLabel })}
     </div>
     <div class="stmd-beta-line stmd-tavern-pick">
         <select id="stmd_tavern_tag" class="text_pole"${options ? '' : ' disabled'}>

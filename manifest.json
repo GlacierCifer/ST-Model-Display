@@ -1,16 +1,16 @@
 {
     "display_name": "小美化集",
-    "version": "1.19.73",
+    "version": "1.19.74",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.73",
-    "css": "style.css?v=1.19.73",
+    "js": "bundle.js?v=1.19.74",
+    "css": "style.css?v=1.19.74",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.9：「正在翻看」的临时提示和常驻提示统一左对齐。"
+        "message": "版本 1.19.74：XSS 安全加固（世界书拖拽标题、前端卡渲染 iframe、自定义 SVG、字体名等）与发布工具链去重。"
     }
 }
