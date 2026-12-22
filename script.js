@@ -615,8 +615,10 @@ function schedulePanelBuild() {
         if (/** @type {Element} */ (event.target)?.closest?.('#misc_beautify_settings .inline-drawer-toggle')) build();
     }, true);
 
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(build, { timeout: 3000 });
-    else setTimeout(build, 3000);
+    // 空闲兜底放到 15s：3s 空闲就建面板会把 Beta 懒加载块在启动阶段提前拉起来，
+    // 既抵消了懒加载，又让 Boot 的「完全稳定」包含这块 parse；用户点开设置区
+    // （上面的 pointerdown / keydown / IntersectionObserver）仍然会立刻 build。
+    setTimeout(build, 15000);
 }
 
 function bindMainSettingsEvents() {

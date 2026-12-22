@@ -1,14 +1,23 @@
+## 1.19.73 — 2026-12-22
+
+### 让 Beta 懒加载真正避开启动：面板空闲兜底 3s → 15s；共享块拆分实验
+
+- `schedulePanelBuild()` 的空闲兜底从 3s 改到 15s：原来 3s 空闲就把设置面板建起来并拉起 `stmd-Beta-*`（121.8 KB），等于在 Boot 的「完全稳定」之前又加载/解析了测试中整套。现在启动阶段不再请求 Beta chunk；用户点开 Extensions 抽屉 / 点开设置区 / 键盘打开时仍然立刻构建（云上实测点 Extensions 后约 1.4s 面板就绪）。
+- 按启动基线继续试了「消除 shared chunk」的方向：试过把 Beta 收回主包 + Devtools 单独打包（迁移到 1.19.72 的 messages 全局共享字典使 Devtools 可用）。结果：shared chunk 删除后 `extensionLoadedAt` 只早约 150ms，绝对 `welcome/settled` 反而回到噪声范围、且丢了 Beta 懒加载，因此**回退该实验**，保留 1.19.72 的拆分结构；这也说明之前把 310ms 全归因于 shared chunk RTT 不准确，启动时间主要受酒馆页面本身调度/波动影响（详见 `docs/perf-baseline-20261222.md` 的后续实验）。
+- `npm run smoke:cloud` 改为走真实用户路径：检查打开设置前不加载 Beta chunk，再点 Extensions 触发构建；中英文仍全部通过。真实浏览器基线（1.19.72 初始版 vs 1.19.73 延后版）记录在 `docs/perf-baseline-20261222.md` / `.json`。
+- 1.19.73 启动载荷：5 个请求 / 239 KB（1.19.72 初始版 6 / 266 KB，1.19.71 2 / 302 KB）；绝对 welcome/settled 在更晚窗口复测为 9831/10642 ms（漂移约 1s），不能据此认为变快或变慢；字节与请求数才是这轮可确定的收益。
+
 ## 1.19.72 — 2026-12-22
 
 ### 多语言按语言分包 + 按需加载（启动优化）
 
 - 文案源从「一个模块一份中英对照 JS」改成 `modules/messages/<locale>/<namespace>.json`：`zh/` 是唯一手写源，`en/` 用新增的 `npm run i18n:sync` 同步新增 key（先复制中文占位，不覆盖已有英文译文）；配套 `npm run i18n:watch`、`npm run i18n:check`、`node scripts/i18n-sync.mjs --init <locale>`。
 - 构建生成 `locales/zh.json` / `locales/en.json`；运行时 `loadLocaleMessages()` 按酒馆 locale 只 fetch 当前语言包（`en-US → en`、`zh-TW → zh`，未知 locale 回退 zh；加载失败回退 zh），不再下载另一种语言。`MESSAGES` 改成「已加载语言」的测试视图；`PerfLog` / `Placeholder` / `RendererTakeover` 的历史中文标识改为 `modules/shared/legacy-ui-ids.js` 里的内部数据，不再依赖双语 MESSAGES。
-- 启动拆包：`Beta`（测试中整套功能 + 面板 + 开发工具）移出主包，设置面板首次构建时才动态 import；`Devtools` 并入同一个按需图，不再单独生成 `devtools.js`；`Beta` 121.7 KB / `Devtools` 16.6 KB 作为按需 chunk 放在扩展根目录（`stmd-*.js`，不放子目录以保持酒馆外部模块相对路径正确）。主 `bundle.js` 从约 995 KB 降到约 548.8 KB，首屏只加载主包 + 当前语言包。
+- 启动拆包：`Beta`（测试中整套功能 + 面板 + 开发工具）移出主包，设置面板首次构建时才动态 import；`Devtools` 并入同一个按需图，不再单独生成 `devtools.js`；`Beta` 121.7 KB / `Devtools` 16.6 KB 作为按需 chunk 放在扩展根目录（`stmd-*.js`，不放子目录以保持酒馆外部模块相对路径正确）。主 `bundle.js` 从约 995 KB 降到约 548.8 KB，首屏加载主包 + 2 个共享块 + 当前语言包（6 个请求）。
 - 顺手补齐英文模式「扩展体积清理」里后端返回的 scope 标签：`用户` / `全局` 现在按当前语言显示，不再漏中文。
 - 新增 `test/ui` 夹具装 locale 包的方式；`test/run.mjs` 新增 per-locale 源文件结构测试；`i18n:check` 可查缺 key、占位符、仍为中文的待翻译项。
 - 同步脚本增加「过期译文」检测：`modules/messages/.i18n-state.json` 记录上次确认的中文/英文 hash；中文改了而英文未改时，`i18n:sync` 提示、`i18n:check` 报错，但不会覆盖旧英文；更新英文后自动解除；确认旧译文仍可用时跑 `npm run i18n:accept`（仅刷新基线）。新增隔离夹具回归测试。
-- 新增正式开发脚本：`npm run smoke:cloud`（中英文云上验收：语言包隔离、Beta/Devtools 懒加载、复数、补丁列表、缺 key/报错）与 `npm run perf:baseline`（Boot `welcomeMs` / `settledMs` 启动基线，可 `--expect-version` 对比旧版）。2026-12-22 A/B（1.19.71 vs 1.19.72，各 3 次冷缓存）：扩展加载后初始化约快 0.6s，但绝对 welcome/settled 在噪声内、扩展开始执行晚约 0.31s（shared chunk 多一轮请求）；结论和原始数据在 `docs/perf-baseline-20261222.md` / `.json`。下一步应优化共享块的首屏请求。
+- 新增正式开发脚本：`npm run smoke:cloud`（中英文云上验收：语言包隔离、Beta/Devtools 懒加载、复数、补丁列表、缺 key/报错）与 `npm run perf:baseline`（Boot `welcomeMs` / `settledMs` 启动基线，可 `--expect-version` 对比旧版）。2026-12-22 第一组 A/B（1.19.71 vs 1.19.72，各 3 次冷缓存）：扩展加载后初始化约快 0.6s，但绝对 welcome/settled 在噪声内；当时猜测 shared chunk 多一轮 RTT，后续实验（见 1.19.73）表明归因不准确。结论和原始数据在 `docs/perf-baseline-20261222.md` / `.json`。
 
 ## 1.19.71 — 2026-12-22
 

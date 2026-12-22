@@ -60,7 +60,20 @@ async function runLocale(browser, storageState, locale) {
     try {
         await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
         await page.waitForFunction((expected) => window.__STMD_VERSION__ === expected, version, { timeout: 90000 });
-        await page.waitForSelector('.stmd-group[data-group="beta"] .stmd-group-head', { state: 'attached', timeout: 120000 });
+        await page.waitForTimeout(600);
+        const beforeOpen = await page.evaluate(() => ({
+            version: window.__STMD_VERSION__,
+            root: window.__STMD_EXT_ROOT__,
+            betaHead: !!document.querySelector('.stmd-group[data-group="beta"] .stmd-group-head'),
+        }));
+        const pathsBeforeOpen = [...new Set(requests.map((u) => u.split('/ST-Model-Display/')[1] || ''))];
+        check('云上版本 = 本地 manifest', beforeOpen.version === version, `${beforeOpen.version}`);
+        check('扩展根目录正确', beforeOpen.root.endsWith('/ST-Model-Display/'), beforeOpen.root);
+        check('打开设置前不加载 Beta 懒加载块', !beforeOpen.betaHead && !pathsBeforeOpen.some((p) => /^stmd-Beta-.*\.js$/.test(p)), pathsBeforeOpen.filter((p) => p.startsWith('stmd-')).join(', '));
+
+        // 用真实用户路径触发：点开 Extensions 抽屉 → 面板才构建（15s 空闲兜底之前）。
+        await page.evaluate(() => document.querySelector('.drawer-icon.fa-cubes')?.click());
+        await page.waitForSelector('.stmd-group[data-group="beta"] .stmd-group-head', { state: 'attached', timeout: 15000 });
         // 等 Beta chunk 的同步任务跑完、panel 完成绑定
         await page.waitForTimeout(1200);
 
@@ -77,8 +90,6 @@ async function runLocale(browser, storageState, locale) {
         const extPaths = [...new Set(requests.map((u) => u.split('/ST-Model-Display/')[1] || ''))];
         const expectedPack = `locales/${locale.key}.json`;
         const otherPack = `locales/${locale.key === 'en' ? 'zh' : 'en'}.json`;
-        check('云上版本 = 本地 manifest', first.version === version, `${first.version}`);
-        check('扩展根目录正确', first.root.endsWith('/ST-Model-Display/'), first.root);
         check('只请求当前语言包', extPaths.some((p) => p.startsWith(expectedPack)) && !extPaths.some((p) => p.startsWith(otherPack)), extPaths.filter((p) => p.startsWith('locales/')).join(', '));
         check('Beta 按需 chunk 已加载，未请求旧 devtools.js', extPaths.some((p) => /^stmd-Beta-.*\.js$/.test(p)) && !extPaths.some((p) => p === 'devtools.js'));
 
