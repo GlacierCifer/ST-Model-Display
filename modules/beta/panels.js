@@ -3,6 +3,7 @@ import { classifyHttp } from './classify.js';
 import { featureRowHtml } from './render.js';
 import { escapeHtml } from '../util.js';
 import { t } from '../shared/messages.js';
+import { patchText } from './patch-text.js';
 
 export const PATCH_STATUS = {
     applied: { get text() { return t('betaPanels.patch.status.applied'); }, tone: 'ok' },
@@ -48,14 +49,14 @@ export function renderPatchesPanel(feature, module) {
         return `
                             <div class="stmd-patch" data-patch="${item.id}">
                                 <div class="stmd-patch-head">
-                                    <span class="stmd-patch-title">${item.title}</span>
+                                    <span class="stmd-patch-title">${escapeHtml(patchText(item, 'title'))}</span>
                                     <button type="button" class="stmd-beta-helpbtn" data-help-patch="${item.id}"
                                         title="${t('betaPanels.patches.viewHelp')}" aria-label="${t('betaPanels.patches.viewHelp')}">?</button>
                                     <span class="stmd-beta-chip" data-tone="${status.tone}">${status.text}</span>
                                 </div>
                                 <div class="stmd-beta-note" id="stmd_patch_note_${item.id}" style="display: none;">
-                                    <div>${item.why}</div>
-                                    <div>${t('betaPanels.patches.fixLine', { fix: item.fix })}</div>
+                                    <div>${escapeHtml(patchText(item, 'why'))}</div>
+                                    <div>${escapeHtml(t('betaPanels.patches.fixLine', { fix: patchText(item, 'fix') }))}</div>
                                     <div class="stmd-patch-meta">${item.upstream ? t('betaPanels.patches.metaUpstream', { target: item.target, upstream: item.upstream }) : item.target}</div>
                                 </div>
 ${actions}
@@ -87,7 +88,7 @@ ${actions}
         ? children.map((child) => featureRowHtml(child)).join('')
         : '';
     const offNames = [
-        ...patches.filter((item) => !['applied', 'official-fixed', 'unsupported'].includes(item.status)).map((item) => item.title),
+        ...patches.filter((item) => !['applied', 'official-fixed', 'unsupported'].includes(item.status)).map((item) => escapeHtml(patchText(item, 'title'))),
         ...children.filter((child) => !(
             module.stateOf(child.id).state === 'ready'
             && (typeof child.isEnabled === 'function' ? child.isEnabled() : Boolean(module.getSettings?.()[child.id]?.enabled))

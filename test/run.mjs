@@ -36,6 +36,7 @@ import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
 import { findMatchingMessageIndex, GlobalChatSearch } from '../modules/GlobalChatSearch.js';
 import { worldBookOf, otherCardsLinkedToWorld } from '../modules/shared/worldbook-links.js';
 import { MESSAGES, t as messageT } from '../modules/shared/messages.js';
+import { patchText } from '../modules/beta/patch-text.js';
 import { findChineseLiterals } from './i18n-scan.mjs';
 import { ALLOWED_NON_UI_LITERALS } from './i18n-allowlist.mjs';
 
@@ -762,7 +763,7 @@ test('更新横条条件：前端或后端任一 needsUpdate 才算有更新', (
 
 console.log('Boot.js');
 
-test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启动加速补丁在性能页，其余在内存页', () => {
+test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启动加速补丁在性能页，iOS 修复在显示优化「修复」组，其余在内存页', () => {
     for (const feature of BETA_FEATURES) {
         assert.ok(['memory', 'perf', 'display', 'pinned'].includes(feature.page), `${feature.id} 的 page 不合法`);
     }
@@ -780,7 +781,7 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     assert.equal(patchOff.body.mode, 'off');
     assert.equal(patchOff.skipAfterAction, undefined, '还原后还能重新探测，不再封存后端');
     assert.ok(patchMode.toggleAction(true).path.endsWith('/patches/unpark'), '物化总开关开启 = 重新物化');
-    // 启动加速补丁归性能页，iOS 修复归内存页
+    // 启动加速补丁归性能页，iOS 修复归显示优化
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'perf').map((feature) => feature.id),
         ['perfPatches', 'saveGzip', 'settingsPersist'],
@@ -801,6 +802,7 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     }
     const ios = BETA_FEATURES.find((feature) => feature.id === 'iosPatches');
     const perf = BETA_FEATURES.find((feature) => feature.id === 'perfPatches');
+    assert.equal(ios.page, 'display', 'iOS 修复应在显示优化页');
     assert.ok(ios.probePath.includes('group=ios'), 'iOS 修复应只取 ios 组');
     assert.ok(perf.probePath.includes('group=perf'), '启动加速应只取 perf 组');
     for (const feature of BETA_FEATURES) {
@@ -1831,7 +1833,7 @@ test('全局查找：手机键盘弹出（visualViewport 缩小）后，遮罩�
     }
 });
 
-test('后端功能分类：显示优化里除了需要后端的 Logo 替换，其余是纯前端', () => {
+test('后端功能分类：显示优化里 Logo 替换和 iOS 修复需要后端，其余是纯前端', () => {
     for (const feature of BETA_FEATURES) {
         if (feature.id === 'wiMobileFit') {
             assert.equal(feature.backend, false, '移动端防溢出是纯前端');
@@ -1846,6 +1848,10 @@ test('后端功能分类：显示优化里除了需要后端的 Logo 替换，�
                 assert.equal(feature.backend, true, 'Logo 替换要上传图 + 物化，应标记为后端功能');
                 continue;
             }
+            if (feature.id === 'iosPatches') {
+                assert.equal(feature.backend, true, 'iOS 修复要调后端补丁接口，应标记为后端功能');
+                continue;
+            }
             assert.equal(feature.backend, false, feature.id + ' 显示优化应为纯前端');
             assert.equal(typeof feature.onToggle, 'function', feature.id + ' 显示优化要能直接开关');
         } else {
@@ -1854,14 +1860,15 @@ test('后端功能分类：显示优化里除了需要后端的 Logo 替换，�
     }
 });
 
-test('显示优化按面板分组：Logo 1、世界书 8、预设 11、正则 2、渲染 3；移动端防溢出收进 iOS 修复', () => {
+test('显示优化按面板分组：修复 1、Logo 1、世界书 8、预设 11、正则 2、渲染 3；移动端防溢出收进修复', () => {
     const html = BetaModule.pageHtml('display');
     const groups = [...html.matchAll(/<details class="stmd-display-group" data-display-group="([^"]+)">/g)].map((m) => m[1]);
-    assert.deepEqual(groups, ['Logo', '世界书', '预设', '正则', '渲染']);
+    assert.deepEqual(groups, ['修复', 'Logo', '世界书', '预设', '正则', '渲染']);
     const counts = [...html.matchAll(/<summary class="stmd-display-group-head">.*?<small>(\d+) 项<\/small>/g)].map((m) => Number(m[1]));
-    assert.deepEqual(counts, [1, 8, 11, 2, 3]);
+    assert.deepEqual(counts, [1, 1, 8, 11, 2, 3]);
     assert.doesNotMatch(html, /<details class="stmd-display-group"[^>]*\bopen\b/);
-    assert.equal((html.match(/data-beta=/g) || []).length, 25);
+    assert.equal((html.match(/data-beta=/g) || []).length, 26);
+    assert.match(html, /data-display-group="修复"[\s\S]*?data-beta="iosPatches"/, 'iOS 修复应挂在「修复」分组里');
     const logoFeature = BETA_FEATURES.find((item) => item.id === 'logoPatches');
     assert.equal(logoFeature.title, '酒馆 Logo 替换', 'Logo 组改名但内部 title 不变');
     assert.equal(logoFeature.displayGroup, 'Logo');
@@ -1887,10 +1894,12 @@ test('显示优化按面板分组：Logo 1、世界书 8、预设 11、正则 2�
     }
     const mobileFit = BETA_FEATURES.find((feature) => feature.id === 'wiMobileFit');
     assert.equal(mobileFit.inFold, 'iosPatches');
-    assert.equal(mobileFit.page, 'memory');
+    assert.equal(mobileFit.page, 'display');
     assert.deepEqual(BetaModule.foldChildren('iosPatches').map((feature) => feature.id), ['wiMobileFit']);
     const memoryHtml = BetaModule.pageHtml('memory');
     assert.equal((memoryHtml.match(/data-beta="wiMobileFit"/g) || []).length, 0, '不应在内存页顶层单独再出现一次');
+    assert.equal((memoryHtml.match(/data-beta="iosPatches"/g) || []).length, 0, 'iOS 修复不应再出现在内存页');
+    assert.equal((html.match(/data-beta="wiMobileFit"/g) || []).length, 0, '移动端防溢出不应在显示页顶层单独出现');
 });
 
 console.log('worldbook-links.js');
@@ -2024,6 +2033,32 @@ test('messages：按模块拆分的 fragment 无重复 key，且全部并入 MES
     }
     assert.equal(seen.size, Object.keys(MESSAGES).length, 'fragment 条目总数和合并后的 MESSAGES 不一致（有文件没 import？）');
     for (const key of seen.keys()) assert.ok(Object.prototype.hasOwnProperty.call(MESSAGES, key), `${key} 没有并入 MESSAGES`);
+});
+
+test('补丁文案：每个后端补丁的 title/why/fix 都有中英文，patchText 按 id 取当前语言', () => {
+    const ids = new Set(Object.keys(MESSAGES)
+        .filter((key) => key.startsWith('betaPatches.'))
+        .map((key) => key.slice('betaPatches.'.length).replace(/\.(title|why|fix)$/, '')));
+    assert.ok(ids.size >= 30, 'iOS 3 条 + 性能 27 条补丁都应有文案，当前只有 ' + ids.size + ' 条');
+    for (const id of ids) {
+        for (const field of ['title', 'why', 'fix']) {
+            const key = `betaPatches.${id}.${field}`;
+            assert.ok(MESSAGES[key]?.zh && MESSAGES[key]?.en, `${key} 缺中文或英文`);
+        }
+    }
+    const old = globalThis.SillyTavern;
+    try {
+        globalThis.SillyTavern = { getContext: () => ({ getCurrentLocale: () => 'en-us' }) };
+        assert.equal(patchText({ id: 'st-6250-card-replace', title: '中文', why: '中文', fix: '中文' }, 'title'),
+            'Character card "Replace / Update" does nothing on iOS');
+        globalThis.SillyTavern = { getContext: () => ({ getCurrentLocale: () => 'zh-cn' }) };
+        assert.equal(patchText({ id: 'st-6250-card-replace', title: '中文', why: '中文', fix: '中文' }, 'title'),
+            '角色卡「替换 / 更新」在 iOS 上没反应');
+        assert.equal(patchText({ id: 'future-patch', title: '未翻译的新补丁', why: '', fix: '' }, 'title'),
+            '未翻译的新补丁', '未知的新补丁要退回后端原文，不能变空');
+    } finally {
+        globalThis.SillyTavern = old;
+    }
 });
 
 test('删除角色提示：只认主世界书，列出其它也关联同一本的卡并排除已删的', () => {

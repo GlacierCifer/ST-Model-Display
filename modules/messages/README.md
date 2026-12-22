@@ -11,6 +11,7 @@
 | `betaDevtools.js` | `modules/beta/Devtools.js` |
 | `betaFeatures.js` | `modules/beta/features.js` |
 | `betaPanels.js` | `modules/beta/panels.js` |
+| `betaPatches.js` | 后端补丁目录 `patches/{ios,perf}/<id>/meta.json` 的 `title` / `why` / `fix` 英文译文（前端按补丁 id 取文） |
 | `betaRender.js` | `modules/beta/render.js` |
 | `boot.js` | `modules/Boot.js` |
 | `characterDeleteWorldbook.js` | `modules/CharacterDeleteWorldbook.js` |

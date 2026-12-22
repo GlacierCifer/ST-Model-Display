@@ -12,6 +12,7 @@ export default {
     "betaRender.effect": { "zh": "效果：{benefit}", "en": "Effect: {benefit}" },
     "betaRender.enable": { "zh": "启用", "en": "Enable" },
     "betaRender.groupCount": { "zh": "{count} 项", "en": "{count} items" },
+    "betaRender.groupFix": { "zh": "修复", "en": "Fixes" },
     "betaRender.groupLogo": { "zh": "Logo", "en": "Logo" },
     "betaRender.groupOther": { "zh": "其它", "en": "Other" },
     "betaRender.groupPreset": { "zh": "预设", "en": "Presets" },

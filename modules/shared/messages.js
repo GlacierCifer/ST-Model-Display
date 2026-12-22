@@ -18,6 +18,7 @@ import betaConstants from '../messages/betaConstants.js';
 import betaDevtools from '../messages/betaDevtools.js';
 import betaFeatures from '../messages/betaFeatures.js';
 import betaPanels from '../messages/betaPanels.js';
+import betaPatches from '../messages/betaPatches.js';
 import betaRender from '../messages/betaRender.js';
 import boot from '../messages/boot.js';
 import characterDeleteWorldbook from '../messages/characterDeleteWorldbook.js';
@@ -70,6 +71,7 @@ export const MESSAGES = {
     ...betaDevtools,
     ...betaFeatures,
     ...betaPanels,
+    ...betaPatches,
     ...betaRender,
     ...boot,
     ...characterDeleteWorldbook,

@@ -35,7 +35,7 @@ export default {
     "beta.detecting": { "zh": "检测中…", "en": "Detecting…" },
     "beta.detectLocal": { "zh": "检测本机后端", "en": "Detect local backend" },
     "beta.devtoolsEnable": { "zh": "启用开发工具：后端终端 / 实时后端（按需加载，默认关闭，刷新后需重新勾选）", "en": "Enable developer tools: backend terminal / live backend (lazy-loaded, off by default, re-enable after refresh)" },
-    "beta.displayIntro": { "zh": "大多是不依赖后端的显示优化；「酒馆 Logo 替换」需要后端参与（上传图 + 物化），纯前端模式下不可用。按面板分组，点开一组看里面的开关；关掉会恢复酒馆原样。", "en": "Mostly display optimizations that do not need the backend; \"Tavern Logo replacement\" needs the backend (image upload + materialization) and is unavailable in front-end-only mode. Grouped by panel; open a group to see its switches. Turning them off restores SillyTavern's original look." },
+    "beta.displayIntro": { "zh": "大多是不依赖后端的显示优化；「酒馆 Logo 替换」和「修复」需要后端参与（Logo 上传图 + 物化，修复是后端补丁），纯前端模式下不可用。按面板分组，点开一组看里面的开关；关掉会恢复酒馆原样。", "en": "Mostly display optimizations that do not need the backend; \"Tavern Logo replacement\" and \"Fixes\" need the backend (image upload + materialization for the logo; backend patches for fixes) and are unavailable in front-end-only mode. Grouped by panel; open a group to see its switches. Turning them off restores SillyTavern's original look." },
     "beta.done": { "zh": "完成", "en": "Done" },
     "beta.enabledState": { "zh": "已启用", "en": "Enabled" },
     "beta.errorParenthetical": { "zh": "（{error}）", "en": " ({error})" },

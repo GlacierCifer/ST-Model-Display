@@ -26,6 +26,7 @@ import {
 import { PROBE_TIMEOUT_MS, classifyHttp, classifyProbe } from './beta/classify.js';
 import { BETA_FEATURES } from './beta/features.js';
 import { featureRowHtml, tabsHtml, guideHtml, panelHtml } from './beta/render.js';
+import { patchText } from './beta/patch-text.js';
 import { BootModule } from './Boot.js';
 import { PerfLog } from './PerfLog.js';
 import { Backend } from './Backend.js';
@@ -93,6 +94,7 @@ function updateChanges(value) {
  */
 function displayGroupKeyOf(feature) {
     const id = String(feature?.id || '');
+    if (id === 'iosPatches') return 'betaRender.groupFix';
     if (id === 'logoPatches') return 'betaRender.groupLogo';
     if (id.startsWith('wi') || id === 'deleteCharWorldbook') return 'betaRender.groupWorldInfo';
     if (id.startsWith('preset')) return 'betaRender.groupPreset';
@@ -610,7 +612,7 @@ ${rows}
         });
         try { localStorage.setItem('stmd.beta.tab', valid); } catch { /* 隐私模式 */ }
         // 原有约定：只有展开「测试中」才探测。启动时页面可能还收着，别在这时发请求。
-        if (valid === 'memory' && group.classList.contains('open')) this.ensureProbed();
+        if (group.classList.contains('open')) this.ensureProbed();
     },
 
     /** 重新计算并刷新「逐项开关（x/15 已启用）」：不可用的子项不算启用。 */
@@ -644,7 +646,7 @@ ${rows}
                 + (body.stVersion ? t('beta.foldUnsupportedVersion', { version: body.stVersion }) : ''));
         }
         const offNames = [
-            ...patches.filter((item) => !['applied', 'official-fixed', 'unsupported'].includes(item.status)).map((item) => item.title),
+            ...patches.filter((item) => !['applied', 'official-fixed', 'unsupported'].includes(item.status)).map((item) => patchText(item, 'title')),
             ...children.filter((child) => !(
                 this.stateOf(child.id).state === 'ready'
                 && (typeof child.isEnabled === 'function' ? child.isEnabled() : Boolean(this.getSettings()[child.id]?.enabled))
