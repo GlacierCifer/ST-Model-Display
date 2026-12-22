@@ -26,6 +26,8 @@
   "renderer.settings.maxLiveUnit": "cards",
   "renderer.settings.options": "Rendering options",
   "renderer.settings.rescan": "Rescan",
+  "renderer.settings.reuseUnchanged": "After generation, rebuild only changed cards",
+  "renderer.settings.reuseUnchangedHint": "When generation ends, check the stream view against the final content: unchanged cards keep their iframe, and only changed or missing cards are rebuilt. If they don't match up, it falls back to a full-message rescan. Off by default (rebuild everything at the end — safest).",
   "renderer.settings.skipHljs": "Skip syntax highlighting in front-end cards",
   "renderer.settings.takeover": "Detect & take over",
   "renderer.settings.wideDetect": "Loose detection",

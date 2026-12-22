@@ -26,6 +26,8 @@
   "renderer.settings.maxLiveUnit": "个",
   "renderer.settings.options": "渲染参数",
   "renderer.settings.rescan": "重新扫描",
+  "renderer.settings.reuseUnchanged": "生成结束后只重建有变化的卡",
+  "renderer.settings.reuseUnchangedHint": "结束时用最终内容核对流式视图：没变化的卡保留原 iframe，只重建有变化或漏掉的卡；核对不上会自动退回整楼重扫。默认关闭（结束后全部重建，最稳）。",
   "renderer.settings.skipHljs": "前端卡跳过代码高亮",
   "renderer.settings.takeover": "检测并接管",
   "renderer.settings.wideDetect": "宽松识别",

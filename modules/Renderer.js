@@ -36,6 +36,7 @@ const DEFAULTS = Object.freeze({
     placeholderHeight: 220, // 未挂载时的占位高度
     skipHljs: true,
     wideDetect: false, // 宽松识别：把其他渲染器认得、但不是 <body>/完整 <html> 的代码块也当前端卡
+    reuseUnchanged: false, // 流式结束后只重建有变化/漏掉的卡（默认关闭：整楼重建最稳）
     tookOver: [],      // 接管记录：我们关掉过的其它渲染器（用于还原）
 });
 
@@ -189,6 +190,7 @@ function readSettings() {
         placeholderHeight: Number.isFinite(Number(s.placeholderHeight)) ? Math.max(40, Number(s.placeholderHeight)) : DEFAULTS.placeholderHeight,
         skipHljs: s.skipHljs !== false,
         wideDetect: s.wideDetect === true,
+        reuseUnchanged: s.reuseUnchanged === true,
         tookOver: Array.isArray(s.tookOver) ? s.tookOver : [],
     };
 }
@@ -538,6 +540,17 @@ function requestScan({ all = false, messageId = null } = {}) {
         const settings = readSettings();
         if (!settings.enabled) return;
         if (jsrRendererEnabled()) return;      // 酒馆助手接管中：让位，避免双份
+        // 结束后保留的流式视图（开启「只重建有变化的卡」时）如果和当前 DOM 对不上，
+        // 先丢掉它再照常扫描：后面的插入 / 重排事件不能又被旧视图挡住。
+        if (!rt.isGenerating && rt.streamViews.size) {
+            const watched = doAll ? [...rt.streamViews.keys()] : [...ids];
+            for (const id of watched) {
+                if (!rt.streamViews.has(id)) continue;
+                let ok = false;
+                try { ok = streamViewMatchesFinal(id); } catch { ok = false; }
+                if (!ok) destroyStreamView(id);
+            }
+        }
         pruneRecords();
         // 一次批量扫描：chat 元素与楼数各取一次，分给下面所有消息
         const chatEl = document.getElementById('chat');
@@ -1060,10 +1073,10 @@ function armGeneratingWatchdog() {
         rt.generatingTimer = null;
         if (!rt.isGenerating) return;
         // 真的空了 30 秒：先把已有的铺上去，但不彻底放弃——下一个 token 到达时会自愈回生成态。
-        try { streamScan(true); } catch (e) { /* ignore */ }
+        // 走和正常结束同一套收尾：丢掉流式快照，按当前 DOM 深层重扫，避免留下漏卡的旧视图。
         rt.isGenerating = false;
         stopStreamWatch();
-        requestScan({ all: true });
+        rescanAfterStreaming();
     }, 30000);
 }
 
@@ -1077,11 +1090,59 @@ function setGenerating(value) {
         armGeneratingWatchdog();
         return;
     }
-    // 结束：最后一块也铺一遍（模型可能没写收官围栏），然后保留视图（销毁重建等于每张卡重载一次）
     stopStreamWatch();
-    // 最后一块也铺一遍（模型可能没写收官围栏），然后**保留视图**：
-    // 一销毁再回归内渲染，就等于每张卡重建一次（iframe 搬家必重载）。
-    try { streamScan(true); } catch (e) { /* ignore */ }
+    // 结束：不再信任流式快照，丢掉这一楼的流式宿主并按最终 DOM 深层重扫。
+    // 以前这里保留视图（省一次 iframe 重建），但 renderPre 只要看到 .stmd-stream-view
+    // 就会对整楼早退：流式切分只要漏掉一块（重型前端 / 正则重排时最常见），
+    // 结束后就再也没有机会补回来。酒馆助手和小白X 都是在结束时按当前 DOM 重扫。
+    rescanAfterStreaming();
+}
+
+/** 视图里的文字段与卡片是否与最终 .mes_text 完全一致（含顺序）。 */
+function streamViewMatchesFinal(mesid) {
+    const view = rt.streamViews.get(mesid);
+    if (!view) return false;
+    const mes = document.querySelector(`#chat .mes[mesid="${mesid}"]`);
+    const mesText = mes && mes.querySelector('.mes_text');
+    if (!mesText) return false;
+    const cfg = readSettings();
+    if (hasNestedFrontendPre(mesText, cfg.wideDetect === true)) return false;
+    const isFrontend = cfg.wideDetect
+        ? (text, el) => isFrontendPre(el, true)
+        : (text) => isFrontendText(text);
+    const segs = splitMessage(mesText, Infinity, isFrontend);
+    let gi = 0;
+    let ci = 0;
+    let node = view.host.firstElementChild;
+    for (const seg of segs) {
+        if (seg.type === 'text') {
+            const gap = view.gaps[gi++];
+            if (!gap || gap.dataset.stmdSig !== textSegSig(seg.nodes) || node !== gap) return false;
+        } else {
+            const card = view.cards[ci++];
+            if (!card || card.hash !== hashOf(seg.code) || node !== card.wrap) return false;
+        }
+        node = node ? node.nextElementSibling : null;
+    }
+    if (node) return false;
+    return gi === view.gaps.length && ci === view.cards.length;
+}
+
+/** 结束/看门狗超时后：默认丢掉最后一楼的流式视图做完整重扫；开启「只重建有变化的卡」时先核对再复用。 */
+function rescanAfterStreaming() {
+    let lastId = -1;
+    try {
+        const chatArr = window.SillyTavern?.getContext?.()?.chat;
+        if (Array.isArray(chatArr)) lastId = chatArr.length - 1;
+    } catch (e) { /* ignore */ }
+    let reuse = false;
+    if (lastId >= 0 && readSettings().reuseUnchanged) {
+        try {
+            streamScan(true);   // 按最终 DOM 重算切段；同 hash 的卡原地复用，不重载 iframe
+            reuse = streamViewMatchesFinal(lastId);
+        } catch (e) { reuse = false; }
+    }
+    if (lastId >= 0 && !reuse) destroyStreamView(lastId);
     requestScan({ all: true });
 }
 
@@ -1539,6 +1600,12 @@ export const RendererModule = {
                 </label>
                 <div class="stmd-hint">${t('renderer.settings.wideHint')}</div>
 
+                <label class="checkbox_label">
+                    <input type="checkbox" id="stmd_render_reconcile" ${s.reuseUnchanged ? 'checked' : ''}>
+                    <span>${t('renderer.settings.reuseUnchanged')}</span>
+                </label>
+                <div class="stmd-hint">${t('renderer.settings.reuseUnchangedHint')}</div>
+
                 <div class="stmd-render-actions">
                     <button type="button" class="menu_button" id="stmd_render_rescan">${t('renderer.settings.rescan')}</button>
                     <button type="button" class="menu_button" id="stmd_render_takeover">${t('renderer.settings.takeover')}</button>
@@ -1584,6 +1651,9 @@ export const RendererModule = {
             .on('change.stmdRender', '#stmd_render_wide', e => {
                 this.saveSettings({ wideDetect: e.currentTarget.checked });
                 if (readSettings().enabled) { this.destroy(); this.init(); }
+            })
+            .on('change.stmdRender', '#stmd_render_reconcile', e => {
+                this.saveSettings({ reuseUnchanged: e.currentTarget.checked });
             })
             .on('click.stmdRender', '#stmd_render_rescan', () => {
                 this.rescan();
