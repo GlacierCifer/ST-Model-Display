@@ -741,6 +741,18 @@ test('更新检查：前端或后端任一有新版本，详情分别列出两�
     assert.match(both.detail, /后端 0\.8\.87 → 0\.8\.88.*前端 1\.17\.251 → 1\.17\.252/);
 });
 
+test('更新请求超时放宽到 5 分钟（旧版跨多版本更新不能按 12 秒探测超时掐断）', () => {
+    for (const id of ['selfUpdate', 'tavernUpdate']) {
+        const feature = BETA_FEATURES.find((item) => item.id === id);
+        const posts = feature.actions.filter((item) => item.method === 'POST');
+        assert.ok(posts.length > 0, `${id} 应有 POST 动作`);
+        for (const action of posts) {
+            assert.ok(Number.isFinite(action.timeoutMs) && action.timeoutMs >= 300000,
+                `${id} ${action.path} 应带 >=300000ms 超时，实际 ${action.timeoutMs}`);
+        }
+    }
+});
+
 test('更新横条条件：前端或后端任一 needsUpdate 才算有更新', () => {
     const saved = BetaModule.stateOf;
     const withBody = (body) => {
@@ -2899,7 +2911,7 @@ test('更新后对账：先查预算建了补丁，再更新、对账；3=跳过
     const feature = { id: 'selfUpdate', title: '更新' };
     const action = {
         label: '立即更新', path: '/api/plugins/tavern-tools/update', method: 'POST',
-        body: { dryRun: false, restart: true }, reconcilePatchesAfterRestart: true,
+        body: { dryRun: false, restart: true }, reconcilePatchesAfterRestart: true, timeoutMs: 123456,
     };
     const answers = ['3', '1'];
     try {
@@ -2912,7 +2924,7 @@ test('更新后对账：先查预算建了补丁，再更新、对账；3=跳过
             BetaModule.renderLine = () => {};
             BetaModule.waitForRestart = async () => true;
             BetaModule.fetchJson = async (url, init) => {
-                calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(init.body) : null });
+                calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(init.body) : null, timeoutMs: init?.timeoutMs });
                 if (url.endsWith('/patches/mode')) return { status: 200, body: { ok: true, summary: { patched: 2 } } };
                 if (url.endsWith('/update')) return { status: 200, body: { ok: true, restarting: true } };
                 if (url.endsWith('/patches/reconcile')) {
@@ -2926,6 +2938,7 @@ test('更新后对账：先查预算建了补丁，再更新、对账；3=跳过
             await BetaModule.runAction(feature, action);
             assert.equal(calls[0].url, '/api/plugins/tavern-tools/patches/mode');
             assert.equal(calls[1].url, '/api/plugins/tavern-tools/update');
+            assert.equal(calls[1].timeoutMs, 123456, '动作上的 timeoutMs 必须传给 fetchJson');
             assert.equal(calls.filter((c) => c.url.endsWith('/patches/reconcile')).length, 3);
             const retries = calls.filter((c) => c.url.endsWith('/patches/reconcile')).slice(1);
             assert.deepEqual(retries[0].body, { replaceExternal: [], skipExternal: ['a.js'] });

@@ -1,16 +1,16 @@
 {
     "display_name": "小美化集",
-    "version": "1.19.74",
+    "version": "1.19.75",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.74",
-    "css": "style.css?v=1.19.74",
+    "js": "bundle.js?v=1.19.75",
+    "css": "style.css?v=1.19.75",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.74：XSS 安全加固（世界书拖拽标题、前端卡渲染 iframe、自定义 SVG、字体名等）与发布工具链去重。"
+        "message": "版本 1.19.75：修复「更新后端」请求 12 秒超时与重启超时误报；更新请求放宽到 5 分钟，并区分「重启没生效」与「连不上」。"
     }
 }

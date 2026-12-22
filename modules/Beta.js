@@ -1616,16 +1616,20 @@ ${rows}
         const elapsed = () => Math.max(1, Math.round((Date.now() - started) / 1000));
         this.renderLine(feature, t('beta.updatingWaiting'));
 
+        let lastProbe = 'unknown';
         const alive = async () => {
             // 用不需要联网的本地健康检查判断“新进程回来了”。
             // update/check 会 git fetch，网络抖动时即使后端已重启也会被误判为没回来。
             const result = await this.fetchJson('/api/plugins/tavern-tools/health', { method: 'GET' });
-            if (result.status !== 200) return false;
+            if (result.status !== 200) { lastProbe = 'down'; return false; }
             const uptime = Number(result.body?.uptime);
             // 「酒馆本体升级」的脚本要跑几十秒，这期间旧进程还会回 200 —— 只看 200 会在 3 秒时
             // 误报「重启完成」。新进程的 uptime 一定小于从开始等待到现在经过的时间；
             // 旧进程的 uptime 早就大于它。没有 uptime 字段的老后端退回只看 200。
-            return Number.isFinite(uptime) ? uptime * 1000 <= Date.now() - started + 2000 : true;
+            if (!Number.isFinite(uptime)) { lastProbe = 'ok'; return true; }
+            if (uptime * 1000 <= Date.now() - started + 2000) { lastProbe = 'restarted'; return true; }
+            lastProbe = 'old';
+            return false;
         };
 
         // 等 3 秒再开始探：重启命令本身有 0.9 秒延迟，太快探到的是旧进程
@@ -1656,7 +1660,7 @@ ${rows}
             this.renderLine(feature, detail);
             await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS));
         }
-        this.renderLine(feature, t('beta.updateTimeout'));
+        this.renderLine(feature, t(lastProbe === 'old' ? 'beta.updateRestartNotHappened' : 'beta.updateTimeout'));
         if (reload) reload.style.display = '';
         return false;
     },
@@ -1690,6 +1694,7 @@ ${rows}
             result = await this.fetchJson(action.path, {
                 method: action.method,
                 body: action.method === 'GET' ? undefined : JSON.stringify(action.body || {}),
+                ...(Number.isFinite(action.timeoutMs) ? { timeoutMs: action.timeoutMs } : {}),
             });
         } finally {
             if (ticker) clearInterval(ticker);
@@ -1715,6 +1720,7 @@ ${rows}
                     replaceExternal: decisions.replaceTargets,
                     skipExternal: decisions.skipTargets,
                 }),
+                ...(Number.isFinite(action.timeoutMs) ? { timeoutMs: action.timeoutMs } : {}),
             });
         }
         const http = classifyHttp(result.status);
