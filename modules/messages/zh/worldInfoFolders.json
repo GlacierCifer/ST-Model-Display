@@ -1,0 +1,7 @@
+{
+  "worldInfoFolders.deleteFolder": "取消文件夹分组",
+  "worldInfoFolders.disableFolder": "关闭文件夹（不参与生成，不动每条开关）",
+  "worldInfoFolders.enableFolder": "开启文件夹（参与生成）",
+  "worldInfoFolders.headerTitle": "{name}（已启用 {enabled} / 共 {total}）",
+  "worldInfoFolders.renameFolder": "重命名文件夹"
+}

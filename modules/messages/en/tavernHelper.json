@@ -1,0 +1,4 @@
+{
+  "tavernHelper.conflictMessage": "Tavern Helper is still enabled and provides similar features.\n\nEnabling \"{title}\" now would conflict with it: settings may be saved or triggered twice, or the two codebases may overwrite each other.\n\nDisable Tavern Helper in Extensions first.\n\nEnable \"{title}\" anyway?",
+  "tavernHelper.defaultTitle": "This feature"
+}

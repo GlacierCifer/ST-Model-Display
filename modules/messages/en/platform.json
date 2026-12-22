@@ -1,0 +1,15 @@
+{
+  "platform.describe.other": "Detected: {label} · Not an Apple platform; this renderer is tuned for Apple platforms but can still be tried | {features}",
+  "platform.describe.partial": "Detected: {label} · Apple device, but the engine is not WebKit; Apple optimizations only partly apply | {features}",
+  "platform.describe.ready": "Detected: {label} · Apple optimizations available | {features}",
+  "platform.engineUnknown": "Unknown engine",
+  "platform.features": "contain {contain} · offscreen skip {offscreen} · scroll anchoring {anchor}",
+  "platform.iosShellSuffix": " (third-party iOS shell)",
+  "platform.label": "{os} · {engine}{shell}",
+  "platform.osUnknown": "Unknown OS",
+  "platform.reason.androidUa": "UA contains Android",
+  "platform.reason.iosUa": "UA contains iPhone/iPad/iPod",
+  "platform.reason.ipados": "iPadOS posing as Mac (Mac UA + multitouch)",
+  "platform.reason.macUa": "UA contains Macintosh",
+  "platform.reason.unknown": "No Apple device signature matched"
+}

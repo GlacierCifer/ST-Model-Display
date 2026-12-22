@@ -1,0 +1,8 @@
+{
+  "updater.changelogMore": "\n…（还有更多，见仓库 CHANGELOG.md）",
+  "updater.csrfError": "酒馆的安全校验没通过（CSRF），请刷新页面后再试；仍然失败就到「扩展」页手动更新。",
+  "updater.deleteFailed": "删除扩展目录失败：{message}",
+  "updater.errorPage": "酒馆返回了错误页（HTTP {status}），请刷新页面后再试。",
+  "updater.httpError": "HTTP {status}（{path}）",
+  "updater.reinstallFailed": "扩展目录已删除，重新克隆失败：{message}\n请到「扩展」页手动安装：{url}"
+}

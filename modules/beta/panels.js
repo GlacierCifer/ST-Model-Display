@@ -4,6 +4,12 @@ import { featureRowHtml } from './render.js';
 import { escapeHtml } from '../util.js';
 import { t } from '../shared/messages.js';
 import { patchText } from './patch-text.js';
+import { EXTENSION_SCOPE_TEXT_KEYS } from '../shared/legacy-ui-ids.js';
+
+function extensionScopeText(scope) {
+    const key = EXTENSION_SCOPE_TEXT_KEYS[scope];
+    return key ? t(key) : (scope || '');
+}
 
 export const PATCH_STATUS = {
     applied: { get text() { return t('betaPanels.patch.status.applied'); }, tone: 'ok' },
@@ -639,7 +645,7 @@ function extRowHtml(item) {
                                     </label>
                                     <button type="button" class="stmd-ext-head" data-ext-head="${escapeHtml(item.name)}" aria-expanded="${open ? 'true' : 'false'}">
                                         <span class="stmd-ext-name">${escapeHtml(item.name)}</span>
-                                        <span class="stmd-ext-scope">${escapeHtml(item.scope || '')}</span>
+                                        <span class="stmd-ext-scope">${escapeHtml(extensionScopeText(item.scope))}</span>
                                         <span class="stmd-ext-size${size === null ? ' is-dim' : ''}" title="${escapeHtml(title)}">${sizeText}</span>
                                         <span class="stmd-ext-caret">${open ? '▾' : '▸'}</span>
                                     </button>

@@ -1,0 +1,11 @@
+{
+  "worldInfoUi.activateMore": "Activate more World Info",
+  "worldInfoUi.activeCount": "{count} active · all participate in generation",
+  "worldInfoUi.activeCount.one": "{count} active · included in generation",
+  "worldInfoUi.deactivate": "Deactivate",
+  "worldInfoUi.done": "Done",
+  "worldInfoUi.editBook": "Edit this book",
+  "worldInfoUi.noMatch": "No matching World Info",
+  "worldInfoUi.noneActive": "No active World Info",
+  "worldInfoUi.searchPlaceholder": "Search World Info…"
+}

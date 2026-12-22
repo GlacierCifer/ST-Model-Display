@@ -1,0 +1,8 @@
+{
+  "tavernOptimize.msgPerPageRender": "每頁渲染的訊息數",
+  "tavernOptimize.msgToRender": "要渲染 # 条消息",
+  "tavernOptimize.title.chatRenderWindow": "聊天：只渲染最近 N 条消息",
+  "tavernOptimize.title.presetDisableIncompatible": "预设：禁用不兼容选项",
+  "tavernOptimize.title.presetLorebookRecommended": "预设：世界书推荐全局设置",
+  "tavernOptimize.title.presetMaxContext": "预设：最大化上下文长度"
+}

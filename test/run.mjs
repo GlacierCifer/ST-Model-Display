@@ -35,10 +35,23 @@ import { isCooldownSatisfied } from '../modules/shared/tool-cadence.js';
 import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
 import { findMatchingMessageIndex, GlobalChatSearch } from '../modules/GlobalChatSearch.js';
 import { worldBookOf, otherCardsLinkedToWorld } from '../modules/shared/worldbook-links.js';
-import { MESSAGES, t as messageT } from '../modules/shared/messages.js';
+import { MESSAGES, installLocaleMessages, resolveLocale, t as messageT } from '../modules/shared/messages.js';
 import { patchText } from '../modules/beta/patch-text.js';
 import { findChineseLiterals } from './i18n-scan.mjs';
 import { ALLOWED_NON_UI_LITERALS } from './i18n-allowlist.mjs';
+
+// 单测没有浏览器 fetch：直接从源 locale 目录装中英两份（生产运行时只装当前 locale 的 locales/<locale>.json）。
+const messagesSourceDir = new URL('../modules/messages/', import.meta.url);
+function loadLocaleSource(locale) {
+    const dir = new URL(`${locale}/`, messagesSourceDir);
+    const dict = {};
+    for (const file of readdirSync(dir).filter((name) => name.endsWith('.json'))) {
+        Object.assign(dict, JSON.parse(readFileSync(new URL(file, dir), 'utf8')));
+    }
+    return dict;
+}
+installLocaleMessages('zh', loadLocaleSource('zh'));
+installLocaleMessages('en', loadLocaleSource('en'));
 
 let passed = 0;
 const queue = [];
@@ -1950,6 +1963,24 @@ test('messages：集中表每条中英文齐全、占位符对齐，t() 按 loca
     }
 });
 
+test('messages：locale 回退链 en-US→en、zh-TW→zh、未知→zh，新语言进入打包清单后按基础语言命中', () => {
+    assert.equal(resolveLocale('en-us'), 'en');
+    assert.equal(resolveLocale('en_GB'), 'en');
+    assert.equal(resolveLocale('zh-tw'), 'zh');
+    assert.equal(resolveLocale('zh-cn'), 'zh');
+    assert.equal(resolveLocale('fr-FR'), 'zh');
+    const old = globalThis.__STMD_LOCALES__;
+    try {
+        globalThis.__STMD_LOCALES__ = ['zh', 'en', 'ja'];
+        assert.equal(resolveLocale('ja-JP'), 'ja');
+        assert.equal(resolveLocale('ja'), 'ja');
+        assert.equal(resolveLocale('fr-FR'), 'zh');
+    } finally {
+        if (old === undefined) delete globalThis.__STMD_LOCALES__;
+        else globalThis.__STMD_LOCALES__ = old;
+    }
+});
+
 test('messages：防遗漏——除日志/内部数据白名单外，源码里没有散落的中文界面文案', () => {
     const root = fileURLToPath(new URL('../', import.meta.url));
     const files = [path.join(root, 'script.js')];
@@ -2025,24 +2056,33 @@ test('messages：英文表不应夹带中文', () => {
     assert.deepEqual(bad, [], '英文文案还夹着中文：\n' + bad.join('\n'));
 });
 
-test('messages：按模块拆分的 fragment 无重复 key，且全部并入 MESSAGES', async () => {
+test('messages：per-locale 模块文案 zh/en 文件同名、key 一致、无重复、前缀=文件名', () => {
     const dir = new URL('../modules/messages/', import.meta.url);
-    const files = readdirSync(dir).filter((name) => name.endsWith('.js')).sort();
-    assert.ok(files.length > 0, 'modules/messages/ 下应该有按模块拆的文案文件');
-    const seen = new Map();
-    for (const file of files) {
-        const mod = await import(new URL(file, dir).href);
-        const entries = mod.default || {};
-        const prefix = file.replace(/\.js$/, '');
-        for (const [key, entry] of Object.entries(entries)) {
-            assert.ok(entry.zh && entry.en, `${file}: ${key} 缺中文或英文`);
-            assert.equal(key.split('.')[0], prefix, `${file} 里的 ${key} 前缀和文件名不一致`);
-            assert.ok(!seen.has(key), `${key} 在 ${seen.get(key)} 和 ${file} 重复`);
-            seen.set(key, file);
+    const locales = ['zh', 'en'];
+    const dicts = {};
+    const filesByLocale = {};
+    for (const locale of locales) {
+        const localeDir = new URL(`${locale}/`, dir);
+        const files = readdirSync(localeDir).filter((name) => name.endsWith('.json')).sort();
+        assert.ok(files.length > 0, `modules/messages/${locale}/ 下应该有按模块拆的文案文件`);
+        filesByLocale[locale] = files;
+        const map = new Map();
+        for (const file of files) {
+            const body = JSON.parse(readFileSync(new URL(file, localeDir), 'utf8'));
+            const prefix = file.replace(/\.json$/, '');
+            for (const [key, text] of Object.entries(body)) {
+                assert.equal(typeof text, 'string', `${locale}/${file}: ${key} 必须是字符串`);
+                assert.ok(text, `${locale}/${file}: ${key} 是空文案`);
+                assert.equal(key.split('.')[0], prefix, `${locale}/${file} 里的 ${key} 前缀和文件名不一致`);
+                assert.ok(!map.has(key), `${key} 在 ${locale} 的 ${file} 和 ${map.get(key)} 重复`);
+                map.set(key, file);
+            }
         }
+        dicts[locale] = map;
     }
-    assert.equal(seen.size, Object.keys(MESSAGES).length, 'fragment 条目总数和合并后的 MESSAGES 不一致（有文件没 import？）');
-    for (const key of seen.keys()) assert.ok(Object.prototype.hasOwnProperty.call(MESSAGES, key), `${key} 没有并入 MESSAGES`);
+    assert.deepEqual(filesByLocale.en, filesByLocale.zh, 'zh/en 模块文件列表应一致');
+    assert.deepEqual([...dicts.en.keys()].sort(), [...dicts.zh.keys()].sort(), 'zh/en 的 key 集合应一致');
+    assert.equal(dicts.zh.size, Object.keys(MESSAGES).length, '源文案 key 总数与装进 MESSAGES 的不一致');
 });
 
 test('补丁文案：每个后端补丁的 title/why/fix 都有中英文，patchText 按 id 取当前语言', () => {

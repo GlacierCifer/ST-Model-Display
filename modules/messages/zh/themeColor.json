@@ -1,0 +1,21 @@
+{
+  "themeColor.accentColor": "重点色",
+  "themeColor.apiHintCss": "接口：CSS <code>--stmd-accent</code> / <code>--stmd-accent-rgb</code> / <code>--stmd-accent-soft</code> /",
+  "themeColor.apiHintEvent": "事件 <code>stmd:theme-color</code>",
+  "themeColor.apiHintJs": "<code>--stmd-wall-dominant</code>；JS <code>window.STModelDisplay.theme</code>；",
+  "themeColor.autoLabel": "换壁纸自动重算",
+  "themeColor.autoTitle": "换壁纸后自动重新计算",
+  "themeColor.corsBlocked": "这张壁纸是外链，浏览器不允许读像素（换本地壁纸即可）",
+  "themeColor.dominantColor": "主色",
+  "themeColor.extractNow": "立即提取",
+  "themeColor.imageLoadFailed": "壁纸图片加载失败",
+  "themeColor.noClearColors": "这张壁纸取不到明显颜色（可能整体过暗/过亮）",
+  "themeColor.notExtracted": "未提取",
+  "themeColor.noWallpaper": "没找到壁纸（#bg1 上没有背景图）",
+  "themeColor.sampledAuto": "已取到色（壁纸变化）",
+  "themeColor.sampledCached": "已取到色（缓存）",
+  "themeColor.sampledManual": "已取到色（手动）",
+  "themeColor.sampleFailed": "取色失败：{error}",
+  "themeColor.sampling": "正在取色…",
+  "themeColor.wallpaperUnchanged": "壁纸未变，沿用上次取色"
+}

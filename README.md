@@ -201,12 +201,14 @@ git clone --depth 1 https://gh.catmak.name/github.com/GlacierCifer/ST-Model-Disp
 
 ```
 manifest.json     # 扩展清单（版本、加载入口、更新说明）
-bundle.js         # 酒馆实际加载的入口：script.js + modules/ 打包而成（生成物，勿手改）
-devtools.js       # 懒加载块：勾「启用开发工具」才加载（黑框终端 + 实时后端）
+bundle.js         # 酒馆实际加载的入口：script.js + 首屏必需模块（生成物，勿手改）
+stmd-*.js         # 按需加载块：测试中 / 开发工具等，打开对应面板才加载（生成物）
+locales/          # 按语言合并的文案包 zh.json / en.json（生成物；源在 modules/messages/）
 style.css         # 扩展的全部样式
 script.js         # 源码入口：设置面板 + 各模块装配
 build.mjs         # 打包脚本（esbuild）
-modules/          # 61 个模块文件（42 个平铺在顶层 + scrollbar/ beta/ shared/ model_icons/）
+modules/          # 模块源码；messages/<locale>/<namespace>.json 放各语言文案
+scripts/          # 开发工具：i18n-sync.mjs（文案同步，不参与酒馆运行）
 test/             # 纯逻辑单测 + 需要酒馆的 DOM 夹具 + 离线 UI 夹具
 docs/             # MODULES.md（完整模块地图）+ README 截图
 types/            # 酒馆本体模块的 shim 声明
@@ -216,22 +218,28 @@ types/            # 酒馆本体模块的 shim 声明
 
 ## 构建
 
-酒馆加载的是 `bundle.js`（`manifest.json` 的 `js` 字段）。**61 个模块文件合成一个文件**，
-冷启动时扩展只剩 `bundle.js` + `style.css` 两个请求；不打包时每个模块都是独立请求，
-直连酒馆（HTTP/1.1，同源 6 连接）要排队好几轮。
+酒馆加载的是 `bundle.js`（`manifest.json` 的 `js` 字段）。首屏只带核心模块；「测试中」整套功能
+和开发工具拆成根目录的 `stmd-*.js`，打开对应面板/勾选开发工具时才加载。文案按语言拆包，启动时只 fetch
+当前语言的那份 `locales/<locale>.json`，不下载另一种语言。
 
 ```bash
 npm install        # 只装开发依赖（esbuild / typescript / playwright，酒馆不读它们）
-npm run build      # 生成 bundle.js；版本号取自 manifest.json
+npm run build      # 生成 bundle.js / stmd-*.js / locales/；版本号取自 manifest.json
 ```
 
-改完 `script.js` / `modules/` 后必须重新 `npm run build` 并**把 bundle.js 一起提交**，
-否则线上跑的还是旧代码。CI 会校验 bundle.js 与源码是否同步。
+改完 `script.js` / `modules/` 后必须重新 `npm run build` 并把 `bundle.js`、`stmd-*.js`、`locales/`
+一起提交，否则线上跑的还是旧代码。CI 会校验这些生成物与源码是否同步。
+
+### 文案（多语言）
+
+平时只需要改 `modules/messages/zh/<模块>.json`；保存时开着 `npm run i18n:watch` 会自动把新增 key
+同步到 `en/` 对应位置（先填中文占位，人工英文译文不会被覆盖）。收尾时 `npm run i18n:check`
+列出仍为中文的英文条目；详细约定见 [modules/messages/README.md](modules/messages/README.md)。
 
 ## 自测
 
 ```bash
-node test/run.mjs              # 142 项纯逻辑断言（切段、签名、正则、黑框、替换），不需要浏览器
+node test/run.mjs              # 181 项纯逻辑断言（切段、签名、正则、黑框、替换、文案），不需要浏览器
 npm run typecheck              # tsc --checkJs + JSDoc：源码零类型错误（不产出文件）
 npm run test:ui                # 面板 UI 夹具断言（离线渲染真实模块：布局/展开/排序/多选/清理组包）
 node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）

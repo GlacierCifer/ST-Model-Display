@@ -1,0 +1,15 @@
+{
+  "regexGroups.deleteConfirm": "删除分组「{name}」？组内脚本会回到未分组，不会删脚本。",
+  "regexGroups.deleteGroup": "删除分组",
+  "regexGroups.disableGroup": "关闭组（不参与运行，不动每条开关）",
+  "regexGroups.enabledCount": "已启用 {enabled} / 共 {total}",
+  "regexGroups.enableGroup": "开启组（参与运行）",
+  "regexGroups.groupNamePrompt": "分组名称",
+  "regexGroups.newGroup": "＋ 建组",
+  "regexGroups.newGroupTitle": "在这一列里选起止条目，建一个文件夹",
+  "regexGroups.noSelectable": "这一列没有可选的条目",
+  "regexGroups.pickEnd": "再点一条作为终点",
+  "regexGroups.pickStart": "点一条正则脚本作为起点",
+  "regexGroups.rename": "改名",
+  "regexGroups.renamePrompt": "分组名"
+}

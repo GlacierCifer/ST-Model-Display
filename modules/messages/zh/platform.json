@@ -1,0 +1,15 @@
+{
+  "platform.describe.other": "已识别：{label} · 非苹果平台，本渲染器为苹果平台专精，仍可试用 ｜ {features}",
+  "platform.describe.partial": "已识别：{label} · 苹果设备，但引擎不是 WebKit，专研优化仅部分生效 ｜ {features}",
+  "platform.describe.ready": "已识别：{label} · 苹果专研优化可用 ｜ {features}",
+  "platform.engineUnknown": "未知引擎",
+  "platform.features": "contain {contain} · 离屏跳过 {offscreen} · 滚动锚定 {anchor}",
+  "platform.iosShellSuffix": "（iOS 三方壳）",
+  "platform.label": "{os} · {engine}{shell}",
+  "platform.osUnknown": "未知系统",
+  "platform.reason.androidUa": "UA 含 Android",
+  "platform.reason.iosUa": "UA 含 iPhone/iPad/iPod",
+  "platform.reason.ipados": "iPadOS 伪装成 Mac（Mac UA + 多点触控）",
+  "platform.reason.macUa": "UA 含 Macintosh",
+  "platform.reason.unknown": "未匹配苹果设备特征"
+}

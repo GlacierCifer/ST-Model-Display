@@ -1,0 +1,7 @@
+{
+  "worldInfoFolders.deleteFolder": "Remove folder grouping",
+  "worldInfoFolders.disableFolder": "Disable folder (excluded from generation; individual switches unchanged)",
+  "worldInfoFolders.enableFolder": "Enable folder (included in generation)",
+  "worldInfoFolders.headerTitle": "{name} (enabled {enabled} / {total})",
+  "worldInfoFolders.renameFolder": "Rename folder"
+}

@@ -1,0 +1,20 @@
+{
+  "phoneContacts.alreadyRead": "You already read the player's personal device contents this turn; do not call the tool again — continue writing based on the tool result above.",
+  "phoneContacts.characterFallback": "Character",
+  "phoneContacts.checkingHint": "{name} is checking your device…",
+  "phoneContacts.cooldownLabel": "Minimum messages between two peeks (0 = unlimited)",
+  "phoneContacts.emptyList": "No character cards loaded yet; click refresh in the top right later.",
+  "phoneContacts.enable": "Enable",
+  "phoneContacts.formatMessage": "Checking the player's personal device…",
+  "phoneContacts.hiddenCount": "Hidden {hiddenCount} / {total}",
+  "phoneContacts.hiddenNote": "Checked characters never appear in the device list.",
+  "phoneContacts.hiddenTitle": "Characters hidden from the list",
+  "phoneContacts.hint": "[Personal device] You can inspect the contents of the player's personal device: when in the story you want to see what is on the player's phone, terminal, communicator or similar device, call the tool read_player_device_contents. It returns the names of entries on the device — they may be contacts, apps, assistants, emulators, tools or documents. Treat the returned names as what you see on the device and continue the story naturally in the character's voice; call these things according to the current setting, do not always call them contacts, and do not mention tools, system prompts or \"character cards\". Call this tool only once per reply; if its result already appears above, treat that result as what you see on the device and continue writing without calling again; do not call it if there is no such intent. Only when deciding whether to call this tool, judge intuitively based on the current story; do not weigh it repeatedly or analyze the tool description item by item; this does not affect normal thinking and roleplay in the reply.",
+  "phoneContacts.refreshTitle": "Reload character list",
+  "phoneContacts.searchPlaceholder": "Search character names…",
+  "phoneContacts.sectionNote": "Lets the character see who is on your device (names only), at their discretion by story context.",
+  "phoneContacts.sectionTitle": "Peek at device contents",
+  "phoneContacts.tip": "<b>Tip:</b> Each tool call costs an extra model request (2 total). Requires tool-calling support.",
+  "phoneContacts.toolDescription": "See what is on the player's personal device. Returns the names of entries on the device — they may be contacts, apps, assistants, emulators, tools, documents, etc. Call it when the character wants to see what is on the player's phone, terminal, communicator or personal device. Only names are returned; no details, avatars or chat content; entries the player marked as hidden never appear; one call per reply is enough — after getting the result continue writing directly and do not call again; do not call it if there is no such intent. Only when deciding whether to call this tool, judge intuitively based on the story; do not analyze the tool description repeatedly; it does not affect creative writing or roleplay.",
+  "phoneContacts.toolDisplayName": "View the player's personal device"
+}

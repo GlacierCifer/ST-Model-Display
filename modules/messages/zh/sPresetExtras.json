@@ -1,0 +1,8 @@
+{
+  "sPresetExtras.error.invalidRegex": "无效的 regex 标记",
+  "sPresetExtras.error.maxMacroSteps": "resolveMacrosSync: exceeded MAX_STEPS (可能存在未闭合的大括号或异常增长)",
+  "sPresetExtras.error.postScriptMustBeFunction": "后处理脚本必须求值为函数",
+  "sPresetExtras.error.postScriptReturnArray": "关闭合并时，后处理脚本只能返回消息数组或 undefined",
+  "sPresetExtras.featureTitle.chatSquash": "预设：聊天记录合并与后处理",
+  "sPresetExtras.featureTitle.macroNest": "预设：宏嵌套解析"
+}

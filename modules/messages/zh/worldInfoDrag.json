@@ -1,0 +1,8 @@
+{
+  "worldInfoDrag.bookChanged": "世界书刚切换，再拖一次",
+  "worldInfoDrag.dragToSort": "拖动排序",
+  "worldInfoDrag.fallbackTitle": "条目",
+  "worldInfoDrag.needCustomSort": "先在上方的排序里选「自定义」，再拖动",
+  "worldInfoDrag.notReady": "这个页面还没准备好拖拽，先切换一下世界书再试",
+  "worldInfoDrag.orderUpdated": "顺序已更新（仅当前页）"
+}

@@ -17,7 +17,6 @@ import { DayNightModule } from './modules/DayNight.js';
 import { PersonaBranchModule } from './modules/PersonaBranch.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
-import { BetaModule } from './modules/Beta.js';
 import { BootModule } from './modules/Boot.js';
 import { PerfLog } from './modules/PerfLog.js';
 import { ResumeGen } from './modules/ResumeGen.js';
@@ -45,7 +44,7 @@ import { PresetCollapse } from './modules/PresetCollapse.js';
 import { PresetDrag } from './modules/PresetDrag.js';
 import { RegexDrag } from './modules/RegexDrag.js';
 import { RegexGroups } from './modules/RegexGroups.js';
-import { t } from './modules/shared/messages.js';
+import { t, loadLocaleMessages } from './modules/shared/messages.js';
 import { debug } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
@@ -54,6 +53,28 @@ const DEFAULT_DETAILS_FOLD_ENABLED = true;
 let combinedExtensionInitialized = false;
 let settingsEventsBound = false;
 let panelBuilt = false;
+let betaModulePromise = null;
+
+/**
+ * 「测试中」整套（Beta.js + 面板/功能清单）只在设置面板真正要渲染时加载。
+ * 它是首屏完全用不到的 ~400KB 源码，放主 bundle 会拖慢启动；这里动态 import 成一个独立 chunk。
+ * deps 在加载完成后才注入（酒馆的 extension_settings / saveSettingsDebounced 只有入口文件拿得到）。
+ */
+async function loadBetaModule() {
+    if (!betaModulePromise) {
+        betaModulePromise = import('./modules/Beta.js').then(({ BetaModule }) => {
+            BetaModule.deps = {
+                extensionSettings: extension_settings,
+                saveSettings: () => script.saveSettingsDebounced(),
+            };
+            return BetaModule;
+        }).catch((error) => {
+            betaModulePromise = null;
+            throw error;
+        });
+    }
+    return betaModulePromise;
+}
 
 function getDetailsFoldEnabled() {
     const settings = extension_settings.misc_beautify || {};
@@ -144,13 +165,6 @@ function initializeCombinedExtension() {
         window.__stmdPhoneContacts = PhoneContactsModule; // 调试/自测出口
         window.__stmdChatRecords = ChatRecordsModule;     // 调试/自测出口
 
-        // 「测试中」要读写设置：酒馆只把 extension_settings / saveSettingsDebounced
-        // 当模块导出、不是全局，所以在这里注入（裸用会在真实页面里抛 ReferenceError）。
-        BetaModule.deps = {
-            extensionSettings: extension_settings,
-            saveSettings: () => script.saveSettingsDebounced(),
-        };
-
         // 面板内容很贵（10 个模块的 HTML），但它要等用户打开设置才用得上：
         // 这里只插抽屉外壳，内容交给 buildPanel() 在「首次可见 / 用户点开 / 空闲」时建。
         mountPanelShell();
@@ -237,8 +251,9 @@ function runIncidentInits() {
 }
 
 /** 设置面板的内容（除抽屉外壳以外的全部 HTML）。只在 buildPanel() 里调用一次。 */
-function renderPanelContent() {
+async function renderPanelContent() {
     const detailsFoldEnabled = getDetailsFoldEnabled();
+    const beta = await loadBetaModule();
     return `
                     <div class="stmd-panel-head">
                         <div class="version-row">
@@ -442,7 +457,7 @@ function renderPanelContent() {
                     <!-- 测试中：依赖自建后端。没有后端的用户看到的是一整块灰的说明，
                          不发请求、不报错；展开这一组才会探测一次。 -->
                     <div class="stmd-beta-wrap" data-stmd-tabs="advanced" data-stmd-search="测试 后端 小优化集 去重 头像优化 背景压缩 beta backend">
-                        ${BetaModule.renderSettingsHtml()}
+                        ${beta.renderSettingsHtml()}
                     </div>
 
                     <div class="stmd-advanced" data-stmd-tabs="advanced" data-stmd-search="调试 日志 debug">
@@ -501,7 +516,7 @@ function panelBindSteps() {
         ['昼夜模式设置', () => DayNightModule.bindSettingsEvents()],
         ['滚动条设置', () => ScrollbarModule.bindSettingsEvents()],
         ['渲染器设置', () => RendererModule.bindSettingsEvents()],
-        ['测试中设置', () => BetaModule.bindSettingsEvents()],
+        ['测试中设置', () => loadBetaModule().then((mod) => mod.bindSettingsEvents())],
         ['打码设置', () => PrivacyMaskModule.bindSettingsEvents()],
         ['主页分组设置', () => RecentFoldersModule.bindSettingsEvents()],
         ['翻设备设置', () => PhoneContactsModule.bindSettingsEvents()],
@@ -517,7 +532,7 @@ async function buildPanel() {
     panelBuilt = true;
     try {
         const t0 = performance.now();
-        const html = renderPanelContent();
+        const html = await renderPanelContent();
         const t1 = performance.now();
         content.innerHTML = html;
         const t2 = performance.now();
@@ -1111,7 +1126,12 @@ function waitForExtensionSettings() {
     return false;
 }
 
-$(document).ready(() => {
+$(document).ready(async () => {
+    try {
+        await loadLocaleMessages();
+    } catch (error) {
+        console.error('[小美化集] 语言包加载失败:', error);
+    }
     if (waitForExtensionSettings()) return;
     let frames = 0;
     const tick = () => {

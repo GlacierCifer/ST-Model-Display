@@ -1,0 +1,23 @@
+{
+  "placeholder.customPlaceholder": "输入自定义全局提示...",
+  "placeholder.defaultSloganPrompt": "slogan内容变量内仅包含当前角色极具个人风格的语录，格式模仿座右铭、网络用语、另类名言、爱语、吐槽等形式，具备黑色幽默感，最长 15 个汉字。\n语录不要重复，也不要额外解释。",
+  "placeholder.loadFailed": "加载失败，请检查控制台。",
+  "placeholder.loadingWorldbook": "正在读取世界书...",
+  "placeholder.noWorldbook": "当前角色没有关联世界书。",
+  "placeholder.positionAppendLastUser": "附加在最后一条用户消息末尾 (推荐)",
+  "placeholder.positionLabel": "指令插入位置：",
+  "placeholder.positionPushEnd": "作为独立系统消息放于最末尾",
+  "placeholder.positionSystemStart": "附加在主系统提示词末尾 (顶部)",
+  "placeholder.promptLabel": "注入的提示词（别忘记限制回复字数）：",
+  "placeholder.sloganPromptPrefix": "请在每次正文的末尾额外输出一个隐藏的HTML元素，格式为 `<div hidden class=\"slogan-container\">✦❋{{内容}}</div>`。",
+  "placeholder.sourceAuto": "AI摘录",
+  "placeholder.sourceCustom": "自定义",
+  "placeholder.sourceWorldbook": "世界书",
+  "placeholder.subtitle": "选择提示来源，对应配置项会动态显示。",
+  "placeholder.title": "输入框文字替换",
+  "placeholder.worldbookEditPlaceholder": "修改此处可同步更新世界书条目...",
+  "placeholder.worldbookEntryLabel": "当前角色世界书中的“输入框”条目：",
+  "placeholder.worldbookEntryName": "输入框",
+  "placeholder.worldbookLoading": "正在从世界书加载...",
+  "placeholder.worldbookNotFound": "未找到“输入框”条目，输入内容可创建。"
+}

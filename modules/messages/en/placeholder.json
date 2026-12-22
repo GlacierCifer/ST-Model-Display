@@ -1,0 +1,23 @@
+{
+  "placeholder.customPlaceholder": "Enter a custom global hint...",
+  "placeholder.defaultSloganPrompt": "The slogan variable should contain only quotes in the current character's distinctive style — motto, internet slang, quirky sayings, love notes, quips, etc. — with dark humor, at most 15 Chinese characters.\nDo not repeat quotes and do not add explanations.",
+  "placeholder.loadFailed": "Failed to load; check the console.",
+  "placeholder.loadingWorldbook": "Reading World Info...",
+  "placeholder.noWorldbook": "No World Info is linked to the current character.",
+  "placeholder.positionAppendLastUser": "Append to the last user message (recommended)",
+  "placeholder.positionLabel": "Instruction position:",
+  "placeholder.positionPushEnd": "As a separate system message at the very end",
+  "placeholder.positionSystemStart": "Append to the main system prompt (top)",
+  "placeholder.promptLabel": "Injected prompt (remember to limit the reply length):",
+  "placeholder.sloganPromptPrefix": "At the end of every reply, also output a hidden HTML element in the format `<div hidden class=\"slogan-container\">✦❋{{content}}</div>`.",
+  "placeholder.sourceAuto": "AI excerpt",
+  "placeholder.sourceCustom": "Custom",
+  "placeholder.sourceWorldbook": "World Info",
+  "placeholder.subtitle": "Choose a prompt source; the relevant options appear below.",
+  "placeholder.title": "Input placeholder replacement",
+  "placeholder.worldbookEditPlaceholder": "Edit here to update the World Info entry...",
+  "placeholder.worldbookEntryLabel": "The \"Input box\" entry in the current character's World Info:",
+  "placeholder.worldbookEntryName": "Input box",
+  "placeholder.worldbookLoading": "Loading from World Info...",
+  "placeholder.worldbookNotFound": "No \"Input box\" entry found; enter content to create one."
+}

@@ -1,0 +1,21 @@
+{
+  "themeColor.accentColor": "Accent color",
+  "themeColor.apiHintCss": "API: CSS <code>--stmd-accent</code> / <code>--stmd-accent-rgb</code> / <code>--stmd-accent-soft</code> /",
+  "themeColor.apiHintEvent": "events <code>stmd:theme-color</code>",
+  "themeColor.apiHintJs": "<code>--stmd-wall-dominant</code>; JS <code>window.STModelDisplay.theme</code>;",
+  "themeColor.autoLabel": "Recalculate when wallpaper changes",
+  "themeColor.autoTitle": "Recalculate automatically when the wallpaper changes",
+  "themeColor.corsBlocked": "This wallpaper is hosted externally, so the browser blocks reading its pixels (use a local wallpaper instead)",
+  "themeColor.dominantColor": "Dominant color",
+  "themeColor.extractNow": "Extract now",
+  "themeColor.imageLoadFailed": "Failed to load the wallpaper image",
+  "themeColor.noClearColors": "No distinct colors could be sampled from this wallpaper (it may be too dark or too bright overall)",
+  "themeColor.notExtracted": "Not sampled yet",
+  "themeColor.noWallpaper": "No wallpaper found (no background image on #bg1)",
+  "themeColor.sampledAuto": "Color sampled (wallpaper changed)",
+  "themeColor.sampledCached": "Color sampled (cached)",
+  "themeColor.sampledManual": "Color sampled (manual)",
+  "themeColor.sampleFailed": "Color sampling failed: {error}",
+  "themeColor.sampling": "Sampling colors…",
+  "themeColor.wallpaperUnchanged": "Wallpaper unchanged; reusing the previous color sample"
+}

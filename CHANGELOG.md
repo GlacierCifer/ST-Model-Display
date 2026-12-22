@@ -1,3 +1,13 @@
+## 1.19.72 — 2026-12-22
+
+### 多语言按语言分包 + 按需加载（启动优化）
+
+- 文案源从「一个模块一份中英对照 JS」改成 `modules/messages/<locale>/<namespace>.json`：`zh/` 是唯一手写源，`en/` 用新增的 `npm run i18n:sync` 同步新增 key（先复制中文占位，不覆盖已有英文译文）；配套 `npm run i18n:watch`、`npm run i18n:check`、`node scripts/i18n-sync.mjs --init <locale>`。
+- 构建生成 `locales/zh.json` / `locales/en.json`；运行时 `loadLocaleMessages()` 按酒馆 locale 只 fetch 当前语言包（`en-US → en`、`zh-TW → zh`，未知 locale 回退 zh；加载失败回退 zh），不再下载另一种语言。`MESSAGES` 改成「已加载语言」的测试视图；`PerfLog` / `Placeholder` / `RendererTakeover` 的历史中文标识改为 `modules/shared/legacy-ui-ids.js` 里的内部数据，不再依赖双语 MESSAGES。
+- 启动拆包：`Beta`（测试中整套功能 + 面板 + 开发工具）移出主包，设置面板首次构建时才动态 import；`Devtools` 并入同一个按需图，不再单独生成 `devtools.js`；`Beta` 121.7 KB / `Devtools` 16.6 KB 作为按需 chunk 放在扩展根目录（`stmd-*.js`，不放子目录以保持酒馆外部模块相对路径正确）。主 `bundle.js` 从约 995 KB 降到约 548.8 KB，首屏只加载主包 + 当前语言包。
+- 顺手补齐英文模式「扩展体积清理」里后端返回的 scope 标签：`用户` / `全局` 现在按当前语言显示，不再漏中文。
+- 新增 `test/ui` 夹具装 locale 包的方式；`test/run.mjs` 新增 per-locale 源文件结构测试；`i18n:check` 可查缺 key、占位符、仍为中文的待翻译项。
+
 ## 1.19.71 — 2026-12-22
 
 ### 文案复数与整句优化（按业界 i18n 做法）

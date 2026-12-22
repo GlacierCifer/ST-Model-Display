@@ -1,5 +1,6 @@
 /**
- * 打包：把入口 script.js 与它 import 的 32 个模块合成一个 bundle.js。
+ * 打包：入口 script.js + 首屏必需模块合成 bundle.js；「测试中」/开发工具按需拆成 chunks/。
+ * 文案按 locale 合成 locales/<locale>.json，运行时只 fetch 当前语言的那一份。
  *
  * 为什么打包：每个模块都是一个独立请求。直连酒馆（没有反代 / 没有 HTTP/2）时同源只有
  * 6 个连接，34 个文件要排 5–6 轮；再叠加 script → modules → shared/scrollbar → 子模块
@@ -53,10 +54,53 @@ manifest.css = `${String(manifest.css).split('?')[0]}?v=${encodeURIComponent(man
 const manifestNext = `${JSON.stringify(manifest, null, 4)}\n`;
 if (fs.readFileSync(manifestPath, 'utf8') !== manifestNext) fs.writeFileSync(manifestPath, manifestNext);
 
+// 每种语言合并成一个运行时包；同时校验 zh 和所有目标语言的模块文件、key 集合完全一致。
+const messagesRoot = path.join(root, 'modules', 'messages');
+const localeDirs = fs.readdirSync(messagesRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+const zhNamespaceFiles = fs.readdirSync(path.join(messagesRoot, 'zh'))
+    .filter((name) => name.endsWith('.json')).sort();
+if (!localeDirs.includes('zh') || zhNamespaceFiles.length === 0) throw new Error('modules/messages/zh 文案缺失');
+const localesDir = path.join(root, 'locales');
+fs.mkdirSync(localesDir, { recursive: true });
+const localeCodes = [];
+for (const locale of localeDirs) {
+    const dir = path.join(messagesRoot, locale);
+    const files = fs.readdirSync(dir).filter((name) => name.endsWith('.json')).sort();
+    if (JSON.stringify(files) !== JSON.stringify(zhNamespaceFiles)) {
+        throw new Error(`modules/messages/${locale}/ 的模块文件和 zh 不一致：${files.join(', ')}`);
+    }
+    const merged = {};
+    for (const file of files) {
+        const body = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+        for (const [key, text] of Object.entries(body)) {
+            if (typeof text !== 'string') throw new Error(`${locale}/${file}: ${key} 不是字符串`);
+            if (Object.prototype.hasOwnProperty.call(merged, key)) throw new Error(`${locale}: ${key} 重复`);
+            merged[key] = text;
+        }
+    }
+    const sorted = Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b)));
+    fs.writeFileSync(path.join(localesDir, `${locale}.json`), JSON.stringify(sorted) + '\n');
+    localeCodes.push(locale);
+    console.log(`locales/${locale}.json 已生成：${Object.keys(sorted).length} 条（${files.length} 个模块）`);
+}
+for (const file of fs.readdirSync(localesDir)) {
+    if (file.endsWith('.json') && !localeCodes.includes(file.replace(/\.json$/, ''))) fs.unlinkSync(path.join(localesDir, file));
+}
+
+// 入口 + 动态 import 的按需块：esbuild 需要 splitting + outdir。
+// chunk 必须放在扩展根目录（不能进子目录）：源码里酒馆外部模块的相对路径按扩展根目录归一化
+// （../../../../script.js），放进 chunks/ 会多一层目录而 404。每次清掉旧哈希文件防止堆积。
+for (const file of fs.readdirSync(root)) {
+    if (/^stmd-.*\.js$/.test(file)) fs.unlinkSync(path.join(root, file));
+}
 await build({
     entryPoints: [path.join(root, 'script.js')],
-    outfile: path.join(root, 'bundle.js'),
+    outdir: root,
+    entryNames: 'bundle',
+    chunkNames: 'stmd-[name]-[hash]',
     bundle: true,
+    splitting: true,
     format: 'esm',
     target: ['es2020'],
     minify: true,
@@ -67,26 +111,22 @@ await build({
     // 版本号与扩展根目录在打包时定死：运行时不再为面板上的版本号多发一次 manifest.json 请求。
     banner: {
         js: [
-            `globalThis.__STMD_VERSION__ = ${JSON.stringify(manifest.version)};`,
-            `globalThis.__STMD_EXT_ROOT__ = new URL('.', import.meta.url).href;`,
+            `globalThis.__STMD_VERSION__ ??= ${JSON.stringify(manifest.version)};`,
+            // chunk 也在 chunks/ 下，banner 里的 import.meta.url 会指向 chunks/；
+            // 入口 bundle 的根目录在下面 post-process 里无条件覆盖一次，chunk 用 ??= 不覆盖正确值。
+            `globalThis.__STMD_EXT_ROOT__ ??= new URL('.', import.meta.url).href;`,
+            `globalThis.__STMD_LOCALES__ ??= ${JSON.stringify(localeCodes)};`,
         ].join('\n'),
     },
 });
 
-const bytes = fs.statSync(path.join(root, 'bundle.js')).size;
+const bundlePath = path.join(root, 'bundle.js');
+// ESM 静态 import 先求值：共享 chunk 可能先把 __STMD_EXT_ROOT__ 设成 chunks/；
+// 入口 body 第一句无条件重置成扩展根目录。动态 chunk 的 ??= 之后就不会再改它。
+fs.writeFileSync(bundlePath, `globalThis.__STMD_EXT_ROOT__ = new URL('.', import.meta.url).href;\n` + fs.readFileSync(bundlePath, 'utf8'));
+const bytes = fs.statSync(bundlePath).size;
 console.log(`bundle.js 已生成：${(bytes / 1024).toFixed(1)} KB（v${manifest.version}）`);
-
-// 开发工具（黑框 + 实时后端）单独成一个 chunk：只有勾选「启用开发工具」时才动态 import。
-await build({
-    entryPoints: [path.join(root, 'modules', 'beta', 'Devtools.js')],
-    outfile: path.join(root, 'devtools.js'),
-    bundle: true,
-    format: 'esm',
-    target: ['es2020'],
-    minify: true,
-    legalComments: 'none',
-    sourcemap: false,
-    charset: 'utf8',
-});
-const devBytes = fs.statSync(path.join(root, 'devtools.js')).size;
-console.log(`devtools.js 已生成：${(devBytes / 1024).toFixed(1)} KB（懒加载）`);
+for (const file of fs.readdirSync(root).filter((name) => /^stmd-.*\.js$/.test(name)).sort()) {
+    const size = fs.statSync(path.join(root, file)).size;
+    console.log(`${file} 已生成：${(size / 1024).toFixed(1)} KB（按需加载）`);
+}

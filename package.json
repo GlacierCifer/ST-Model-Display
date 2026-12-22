@@ -6,6 +6,9 @@
   "description": "SillyTavern 扩展：小美化集。这个 package.json 只用于本地自测，酒馆不读它。",
   "scripts": {
     "build": "node build.mjs",
+    "i18n:sync": "node scripts/i18n-sync.mjs",
+    "i18n:watch": "node scripts/i18n-sync.mjs --watch",
+    "i18n:check": "node scripts/i18n-sync.mjs --check",
     "typecheck": "tsc --noEmit",
     "test": "node --import ./test/register-loader.mjs test/run.mjs",
     "test:dom": "node test/stream-harness.mjs && node test/home-harness.mjs && node test/model-harness.mjs && node test/scrollbar-harness.mjs && node test/placeholder-harness.mjs && node test/day-night-harness.mjs",

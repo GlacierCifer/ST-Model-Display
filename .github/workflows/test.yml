@@ -22,12 +22,15 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: 单元测试
         run: npm test
+      - name: 文案同步检查
+        run: npm run i18n:check
       - name: 类型检查（checkJs + JSDoc，不允许有错误）
         run: npm run typecheck
-      - name: 检查 bundle.js 与源码同步
+      - name: 检查 bundle / stmd chunks / locales 与源码同步
         run: |
           npm run build
-          git diff --exit-code -- bundle.js
+          git diff --exit-code -- bundle.js locales stmd-*.js
+          test -z "$(git status --porcelain -- locales stmd-*.js)"
 
   ui:
     # 面板的布局/交互回归：不连酒馆、不连后端，离线渲染真实模块再点一遍。

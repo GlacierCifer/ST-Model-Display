@@ -1,0 +1,17 @@
+{
+  "resumeGen.appended": "后台生成已完成，已追加一条（{count} 字）",
+  "resumeGen.appended.one": "后台生成已完成，已追加一条（{count} 字）",
+  "resumeGen.appendedSaveFailed": "后台生成已完成，已追加一条（{count} 字），保存失败，稍后自动重试",
+  "resumeGen.appendedSaveFailed.one": "后台生成已完成，已追加一条（{count} 字），保存失败，稍后自动重试",
+  "resumeGen.completedManual": "后台生成完成（{count} 字），回来补上：",
+  "resumeGen.completedManual.one": "后台生成完成（{count} 字），回来补上：",
+  "resumeGen.copy": "复制",
+  "resumeGen.filled": "后台生成已完成，已补全（{count} 字）",
+  "resumeGen.filled.one": "后台生成已完成，已补全（{count} 字）",
+  "resumeGen.filledSaveFailed": "后台生成已完成，已补全（{count} 字），保存失败，稍后自动重试",
+  "resumeGen.filledSaveFailed.one": "后台生成已完成，已补全（{count} 字），保存失败，稍后自动重试",
+  "resumeGen.putIntoInput": "放入输入框",
+  "resumeGen.syncedFromChat": "后台生成已完成，已从聊天记录同步",
+  "resumeGen.turnedOff": "后台生成恢复已关闭：切后台会丢失生成内容",
+  "resumeGen.turnOn": "开启"
+}

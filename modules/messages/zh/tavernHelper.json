@@ -1,0 +1,4 @@
+{
+  "tavernHelper.conflictMessage": "酒馆助手还处于启用状态，它自带同类能力。\n\n现在再开「{title}」会和酒馆助手冲突：可能重复保存、重复触发，或两套代码互相覆盖。\n\n建议先在扩展里停用酒馆助手。\n\n仍要现在开启「{title}」吗？",
+  "tavernHelper.defaultTitle": "这个功能"
+}

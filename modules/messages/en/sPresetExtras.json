@@ -1,0 +1,8 @@
+{
+  "sPresetExtras.error.invalidRegex": "Invalid regex tag",
+  "sPresetExtras.error.maxMacroSteps": "resolveMacrosSync: exceeded MAX_STEPS (possibly unclosed braces or abnormal growth)",
+  "sPresetExtras.error.postScriptMustBeFunction": "Post-processing script must evaluate to a function",
+  "sPresetExtras.error.postScriptReturnArray": "With merging off, the post-processing script must return a message array or undefined",
+  "sPresetExtras.featureTitle.chatSquash": "Preset: chat history squash and post-processing",
+  "sPresetExtras.featureTitle.macroNest": "Preset: nested macro parsing"
+}

@@ -1,8 +1,9 @@
 # 模块地图（代码导读）
 
-> 快照：1.17.223。给「想找某个功能在哪个文件」的人（包括 AI 下个会话）用。
-> 运行时酒馆只加载 **`bundle.js` + `style.css`**；`modules/` 下的文件都是 esbuild 的源码输入，
-> 放哪个子目录不影响运行（改好 import 就行）。
+> 快照：1.19.72（模块地图部分可能早于最新重构；路径以当前目录为准）。给「想找某个功能在哪个文件」的人（包括 AI 下个会话）用。
+> 运行时酒馆加载 `bundle.js` + `style.css` + 当前语言 `locales/<locale>.json`；「测试中」相关 chunk
+> 在打开设置/开发工具时才从根目录的 `stmd-*.js` 加载。`modules/` 下的文件是 esbuild 源码输入，
+> 放哪个子目录不影响运行（改好 import 就行）；文案源在 `modules/messages/<locale>/<namespace>.json`。
 
 ## 加载约束（真正不能随便挪的）
 
@@ -12,8 +13,9 @@
 | 路径 | 为什么 |
 |---|---|
 | `manifest.json`（根） | 扩展加载器只读根下它；`Updater.js` / `ModelDisplay.js` 还会 `fetch(new URL('manifest.json', extensionRoot()))` 读版本 |
-| `bundle.js`、`style.css`（根） | `manifest.json` 的 `js` / `css` 字段指向（`bundle.js?v=<version>`）。可挪到子目录，但要同时改 manifest 与 `build.mjs` 的 outfile |
-| `devtools.js`（根） | `modules/Beta.js` 用 `__STMD_EXT_ROOT__ + 'devtools.js?v=…'` 动态 import，路径写死 |
+| `bundle.js`、`style.css`（根） | `manifest.json` 的 `js` / `css` 字段指向（`bundle.js?v=<version>`）。可挪到子目录，但要同时改 manifest 与 `build.mjs` 的输出 |
+| `stmd-*.js`（根） | esbuild splitting 的按需 chunk（Beta / Devtools / 共享块），必须放扩展根目录：酒馆外部模块的相对路径按根目录深度生成（如 `../../../../script.js`），放子目录会 404 |
+| `locales/<locale>.json`（根） | 运行时按当前语言 fetch；由 `modules/messages/<locale>/*.json` 在 build 时合并生成，文件名必须与语言目录一致 |
 | `modules/model_icons/*.svg` | `modules/ModelDisplay.js` 里 `new URL('modules/model_icons/' + filename, extensionRoot())`，运行时按相对路径加载 |
 | `script.js`（根） | 只是 `build.mjs` 的 entry（ST 不直接加载它）；挪了要改 build 入口 |
 
@@ -24,11 +26,11 @@
 | 路径 | 做什么 |
 |---|---|
 | `script.js` | 源码入口：设置面板 HTML（6 个页签、卡片流）、装配各模块 `init`、面板事件绑定（含更新按钮） |
-| `modules/` | 61 个模块文件（42 个平铺在顶层 + `scrollbar/` `beta/` `shared/` `model_icons/`） |
+| `modules/` | 源码模块（`scrollbar/` `beta/` `shared/` `model_icons/` 等）与 `messages/<locale>/*.json` 文案源 |
 | `style.css` | 扩展的全部样式（面板、卡片、滚动条、渲染器、打码等） |
-| `build.mjs` | esbuild 打包：`script.js` → `bundle.js`；`modules/beta/Devtools.js` → `devtools.js`（懒加载块）；把版本 & 扩展根写进 banner |
+| `build.mjs` | esbuild 打包：`script.js` → `bundle.js` + `stmd-*.js`（splitting）；合并 `locales/*.json`；写入版本/语言列表/扩展根 |
 | `manifest.json` | 版本号（唯一的版本来源）、`js` / `css` 带 `?v=`、更新说明 |
-| `test/` | `run.mjs` 纯逻辑单测（142 项）；`*-harness.mjs` 需要真酒馆的 DOM 夹具；`ui/` 离线面板夹具 |
+| `test/` | `run.mjs` 纯逻辑单测（当前 181 项）；`*-harness.mjs` 需要真酒馆的 DOM 夹具；`ui/` 离线面板夹具 |
 | `types/` | 酒馆本体模块的 shim 声明（CI 拿不到它们）+ 全局补丁 |
 | `docs/` | 本文件 + README 截图 |
 
@@ -109,7 +111,7 @@
 
 | 命令 | 说明 |
 |---|---|
-| `npm test` | `test/run.mjs` 纯逻辑单测（当前 142 项，不需要浏览器） |
+| `npm test` | `test/run.mjs` 纯逻辑单测（当前 181 项，不需要浏览器） |
 | `npm run typecheck` | `tsc --noEmit`（checkJs + JSDoc） |
 | `npm run test:ui` | 离线面板夹具（不依赖酒馆） |
 | `node test/*-harness.mjs` | 需要本机酒馆在跑的 DOM 夹具（流式/主页/模型/滚动条/昼夜/占位） |

@@ -1,0 +1,17 @@
+{
+  "worldInfoToolbar.applySorting": "把当前排序写回 Order",
+  "worldInfoToolbar.backfill": "用关键词回填标题",
+  "worldInfoToolbar.bookActions": "书的操作",
+  "worldInfoToolbar.deleteBook": "删除本书",
+  "worldInfoToolbar.duplicateBook": "复制本书",
+  "worldInfoToolbar.entryActions": "条目操作",
+  "worldInfoToolbar.entryTools": "条目的工具",
+  "worldInfoToolbar.export": "导出",
+  "worldInfoToolbar.foldDisplay": "折叠显示…",
+  "worldInfoToolbar.foldTitle": "选择要在条目里折叠的字段",
+  "worldInfoToolbar.importBook": "导入世界书",
+  "worldInfoToolbar.moreBook": "更多书的操作",
+  "worldInfoToolbar.refreshList": "刷新列表",
+  "worldInfoToolbar.rename": "重命名",
+  "worldInfoToolbar.tools": "工具"
+}

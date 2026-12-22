@@ -1,0 +1,17 @@
+{
+  "resumeGen.appended": "Background generation complete; appended a new message ({count} chars)",
+  "resumeGen.appended.one": "Background generation complete; appended a new message ({count} char)",
+  "resumeGen.appendedSaveFailed": "Background generation complete; appended a new message ({count} chars) — save failed, will retry automatically",
+  "resumeGen.appendedSaveFailed.one": "Background generation complete; appended a new message ({count} char) — save failed, will retry automatically",
+  "resumeGen.completedManual": "Background generation finished ({count} chars). Recover it:",
+  "resumeGen.completedManual.one": "Background generation finished ({count} char). Recover it:",
+  "resumeGen.copy": "Copy",
+  "resumeGen.filled": "Background generation complete; filled in ({count} chars)",
+  "resumeGen.filled.one": "Background generation complete; filled in ({count} char)",
+  "resumeGen.filledSaveFailed": "Background generation complete; filled in ({count} chars) — save failed, will retry automatically",
+  "resumeGen.filledSaveFailed.one": "Background generation complete; filled in ({count} char) — save failed, will retry automatically",
+  "resumeGen.putIntoInput": "Insert into input",
+  "resumeGen.syncedFromChat": "Background generation complete; synced from chat history",
+  "resumeGen.turnedOff": "Background generation recovery is off: switching to the background will lose generated content",
+  "resumeGen.turnOn": "Turn on"
+}

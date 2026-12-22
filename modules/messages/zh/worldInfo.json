@@ -1,0 +1,6 @@
+{
+  "worldInfo.foldBarCollapse": "已折叠 {count} 项 · 收起",
+  "worldInfo.foldBarCollapse.one": "已折叠 {count} 项 · 收起",
+  "worldInfo.foldBarShow": "已折叠 {count} 项 · 显示",
+  "worldInfo.foldBarShow.one": "已折叠 {count} 项 · 显示"
+}

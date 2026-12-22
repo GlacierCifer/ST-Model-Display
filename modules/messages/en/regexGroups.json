@@ -1,0 +1,15 @@
+{
+  "regexGroups.deleteConfirm": "Delete group \"{name}\"? Its scripts return to ungrouped; scripts are not deleted.",
+  "regexGroups.deleteGroup": "Delete group",
+  "regexGroups.disableGroup": "Disable group (excluded when running; individual switches unchanged)",
+  "regexGroups.enabledCount": "Enabled {enabled} / {total}",
+  "regexGroups.enableGroup": "Enable group (included when running)",
+  "regexGroups.groupNamePrompt": "Group name",
+  "regexGroups.newGroup": "+ New group",
+  "regexGroups.newGroupTitle": "Pick start and end items in this column to create a folder",
+  "regexGroups.noSelectable": "No selectable items in this column",
+  "regexGroups.pickEnd": "Click another item as the end",
+  "regexGroups.pickStart": "Click a regex script as the start",
+  "regexGroups.rename": "Rename",
+  "regexGroups.renamePrompt": "Group name"
+}

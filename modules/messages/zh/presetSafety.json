@@ -1,0 +1,8 @@
+{
+  "presetSafety.featureLock": "预设：防误触锁定",
+  "presetSafety.featureRegex": "预设：内置正则随预设生效",
+  "presetSafety.featureSaveWithEntry": "预设：保存条目时同步保存预设",
+  "presetSafety.frontendOnly": "前端功能（不依赖后端）",
+  "presetSafety.lockButtonOff": "预设防误触：未锁定（点击锁定）",
+  "presetSafety.lockButtonOn": "预设防误触：已锁定（点击解锁）"
+}

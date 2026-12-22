@@ -2,7 +2,8 @@ import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { loadWorldInfo, saveWorldInfo, createWorldInfoEntry } from '../../../../../scripts/world-info.js';
 import { debug } from './util.js';
-import { t, MESSAGES } from './shared/messages.js';
+import { t } from './shared/messages.js';
+import { PLACEHOLDER_WORLDBOOK_LEGACY_LABELS } from './shared/legacy-ui-ids.js';
 
 // ── 主题把占位文案画成背景 SVG 时的工具 ─────────────────────────────────────
 // 这类主题的写法：`#send_textarea::placeholder { color: transparent; font-size: 0 }`
@@ -752,9 +753,8 @@ export const PlaceholderModule = {
         const data = await loadWorldInfo(name);
         if (!data?.entries) return null;
         const label = t('placeholder.worldbookEntryName');
-        const legacyLabel = MESSAGES['placeholder.worldbookEntryName']?.zh;
         return Object.values(data.entries)
-            .find(entry => entry?.comment === label || (legacyLabel && entry?.comment === legacyLabel)) || null;
+            .find(entry => entry?.comment === label || PLACEHOLDER_WORLDBOOK_LEGACY_LABELS.includes(entry?.comment)) || null;
     },
 
     async tryExtractSloganFromLatestMessage() {
@@ -868,9 +868,8 @@ export const PlaceholderModule = {
             const data = await loadWorldInfo(name);
             if (!data?.entries) return;
             const entryLabel = t('placeholder.worldbookEntryName');
-            const legacyLabel = MESSAGES['placeholder.worldbookEntryName']?.zh;
             let entry = Object.values(data.entries)
-                .find(item => item?.comment === entryLabel || (legacyLabel && item?.comment === legacyLabel));
+                .find(item => item?.comment === entryLabel || PLACEHOLDER_WORLDBOOK_LEGACY_LABELS.includes(item?.comment));
             if (!entry) {
                 if (!text.trim()) return;
                 entry = createWorldInfoEntry(name, data);

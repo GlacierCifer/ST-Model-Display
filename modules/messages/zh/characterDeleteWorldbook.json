@@ -1,0 +1,13 @@
+{
+  "characterDeleteWorldbook.deletedLead": "角色「{name}」已删除。",
+  "characterDeleteWorldbook.deletedToast": "已删除世界书「{name}」",
+  "characterDeleteWorldbook.deleteFailedToast": "删除世界书「{name}」失败",
+  "characterDeleteWorldbook.deleteTogether": "一起删除",
+  "characterDeleteWorldbook.head": "要一起删除关联的世界书「{name}」吗？",
+  "characterDeleteWorldbook.keepWorldbook": "保留世界书",
+  "characterDeleteWorldbook.listSeparator": "、",
+  "characterDeleteWorldbook.note": "另有 {count} 张卡也关联这本世界书：{names}。删除后它们会失去这个关联。",
+  "characterDeleteWorldbook.note.one": "另有 {count} 张卡也关联这本世界书：{names}。删除后它们会失去这个关联。",
+  "characterDeleteWorldbook.noteLabel": "注意：",
+  "characterDeleteWorldbook.unnamedCharacter": "未命名角色"
+}

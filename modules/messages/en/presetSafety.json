@@ -1,0 +1,8 @@
+{
+  "presetSafety.featureLock": "Preset: lock against accidental edits",
+  "presetSafety.featureRegex": "Preset: built-in regex follows the preset",
+  "presetSafety.featureSaveWithEntry": "Preset: save the preset when saving an entry",
+  "presetSafety.frontendOnly": "Front-end feature (no backend)",
+  "presetSafety.lockButtonOff": "Preset lock: unlocked (click to lock)",
+  "presetSafety.lockButtonOn": "Preset lock: locked (click to unlock)"
+}

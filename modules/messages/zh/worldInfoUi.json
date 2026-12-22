@@ -1,0 +1,11 @@
+{
+  "worldInfoUi.activateMore": "激活更多世界书",
+  "worldInfoUi.activeCount": "已激活 {count} 本 · 生成时全部参与",
+  "worldInfoUi.activeCount.one": "已激活 {count} 本 · 生成时全部参与",
+  "worldInfoUi.deactivate": "取消激活",
+  "worldInfoUi.done": "完成",
+  "worldInfoUi.editBook": "编辑这本书",
+  "worldInfoUi.noMatch": "没有匹配的世界书",
+  "worldInfoUi.noneActive": "未激活世界书",
+  "worldInfoUi.searchPlaceholder": "搜索世界书…"
+}

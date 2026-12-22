@@ -1,0 +1,13 @@
+{
+  "characterDeleteWorldbook.deletedLead": "Character \"{name}\" has been deleted.",
+  "characterDeleteWorldbook.deletedToast": "Deleted World Info \"{name}\"",
+  "characterDeleteWorldbook.deleteFailedToast": "Failed to delete World Info \"{name}\"",
+  "characterDeleteWorldbook.deleteTogether": "Delete together",
+  "characterDeleteWorldbook.head": "Delete the linked World Info \"{name}\" too?",
+  "characterDeleteWorldbook.keepWorldbook": "Keep World Info",
+  "characterDeleteWorldbook.listSeparator": ", ",
+  "characterDeleteWorldbook.note": "{count} more cards also link this World Info: {names}. They will lose that link after deletion.",
+  "characterDeleteWorldbook.note.one": "{count} more card also links this World Info: {names}. It will lose that link after deletion.",
+  "characterDeleteWorldbook.noteLabel": "Note: ",
+  "characterDeleteWorldbook.unnamedCharacter": "Unnamed character"
+}

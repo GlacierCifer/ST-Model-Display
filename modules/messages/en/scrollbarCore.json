@@ -1,0 +1,9 @@
+{
+  "scrollbarCore.appliedToast": "Scrollbar applied ({mode})",
+  "scrollbarCore.clearedToast": "Cleared; restored the native scrollbar",
+  "scrollbarCore.defaultThumbText": "Stay calm",
+  "scrollbarCore.wl.characters": "Character / chat list",
+  "scrollbarCore.wl.chat": "Chat / welcome screen",
+  "scrollbarCore.wl.drawer": "Side drawer",
+  "scrollbarCore.wl.extensions": "Extension settings panel"
+}

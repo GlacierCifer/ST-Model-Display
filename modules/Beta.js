@@ -561,18 +561,15 @@ ${rows}
     },
 
     /**
-     * 开发工具懒加载：勾选「启用开发工具」后才动态 import devtools.js。
-     * 不勾选时这里不会发任何网络请求，也不会加载该 chunk（终端 / 实时后端都不在首屏 bundle 里）。
+     * 开发工具懒加载：勾选「启用开发工具」后才动态 import；它和 Beta 同属按需 chunk，
+     * 共用主包的 messages 实例（不再单独打包 devtools.js，避免两份文案状态）。
      */
     async loadDevtools() {
         if (this._devtoolsModule) return this._devtoolsModule;
         if (this._devtoolsLoading) return this._devtoolsLoading;
         this._devtoolsLoading = (async () => {
             try {
-                const w = /** @type {any} */ (window);
-                const base = w.__STMD_EXT_ROOT__ || new URL('./', import.meta.url).href;
-                const version = encodeURIComponent(String(w.__STMD_VERSION__ || ''));
-                const mod = await import(`${base}devtools.js?v=${version}`);
+                const mod = await import('./beta/Devtools.js');
                 if (typeof mod?.Devtools?.mount !== 'function') throw new Error('devtools chunk missing');
                 this._devtoolsModule = mod.Devtools;
                 this._devtoolsModule.mount({

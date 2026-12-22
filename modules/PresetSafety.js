@@ -22,7 +22,6 @@ import {
     isPresetScriptsAllowed,
     SCRIPT_TYPES,
 } from '../../../../../scripts/extensions/regex/engine.js';
-import { BetaModule, BETA_FEATURES } from './Beta.js';
 import { debug } from './util.js';
 import { confirmTavernHelperConflict } from './shared/tavern-helper.js';
 import { t } from './shared/messages.js';
@@ -104,13 +103,19 @@ export const PresetSafety = {
         if (key === 'presetRegex') this.applyRegex();
     },
 
-    refreshFeatureBadge(id) {
-        const feature = BETA_FEATURES.find((item) => item.id === id);
-        if (!feature) return;
-        const current = BetaModule.stateOf(id);
-        BetaModule.setState(feature, current.state === 'ready'
-            ? current
-            : { state: 'ready', detail: t('presetSafety.frontendOnly') });
+    async refreshFeatureBadge(id) {
+        // 「测试中」是一个懒加载 chunk；点预设锁按钮时可能还没加载过。加载后更新对应状态即可。
+        try {
+            const { BetaModule, BETA_FEATURES } = await import('./Beta.js');
+            const feature = BETA_FEATURES.find((item) => item.id === id);
+            if (!feature) return;
+            const current = BetaModule.stateOf(id);
+            BetaModule.setState(feature, current.state === 'ready'
+                ? current
+                : { state: 'ready', detail: t('presetSafety.frontendOnly') });
+        } catch (error) {
+            debug('[显示优化] 更新测试中状态失败', error);
+        }
     },
 
     // ── 1. 保存提示词条目时，把整个预设也写回磁盘 ─────────────────────────

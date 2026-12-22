@@ -1,0 +1,17 @@
+{
+  "worldInfoToolbar.applySorting": "Write the current sorting back to Order",
+  "worldInfoToolbar.backfill": "Backfill titles from keywords",
+  "worldInfoToolbar.bookActions": "Book actions",
+  "worldInfoToolbar.deleteBook": "Delete this book",
+  "worldInfoToolbar.duplicateBook": "Duplicate this book",
+  "worldInfoToolbar.entryActions": "Entry actions",
+  "worldInfoToolbar.entryTools": "Entry tools",
+  "worldInfoToolbar.export": "Export",
+  "worldInfoToolbar.foldDisplay": "Fold display…",
+  "worldInfoToolbar.foldTitle": "Choose which fields to fold in entries",
+  "worldInfoToolbar.importBook": "Import world book",
+  "worldInfoToolbar.moreBook": "More book actions",
+  "worldInfoToolbar.refreshList": "Refresh list",
+  "worldInfoToolbar.rename": "Rename",
+  "worldInfoToolbar.tools": "Tools"
+}

@@ -1,0 +1,8 @@
+{
+  "worldInfoDrag.bookChanged": "The World Info book just changed; drag again",
+  "worldInfoDrag.dragToSort": "Drag to sort",
+  "worldInfoDrag.fallbackTitle": "Entry",
+  "worldInfoDrag.needCustomSort": "Select \"Custom\" in the sort order above before dragging",
+  "worldInfoDrag.notReady": "This page is not ready for dragging; switch the World Info book and try again",
+  "worldInfoDrag.orderUpdated": "Order updated (current page only)"
+}

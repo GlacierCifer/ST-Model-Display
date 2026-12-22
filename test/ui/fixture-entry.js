@@ -7,6 +7,13 @@
  * 入口只做「把面板挂到 #slot」，断言全在 run.mjs 里。
  */
 import { renderExtPanel, bindExtPanel, renderPatchesPanel } from '../../modules/beta/panels.js';
+import { installLocaleMessages } from '../../modules/shared/messages.js';
+import zhMessages from '../../locales/zh.json';
+import enMessages from '../../locales/en.json';
+
+// 离线夹具不走运行时 fetch 语言包，直接装进已经生成的 locale 包。
+installLocaleMessages('zh', zhMessages);
+installLocaleMessages('en', enMessages);
 
 const names = [
     ['JS-Slash-Runner', '用户', true], ['ST-Prompt-Template', '用户', true],

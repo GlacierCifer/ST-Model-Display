@@ -1,0 +1,8 @@
+{
+  "updater.changelogMore": "\n… (more in the repository CHANGELOG.md)",
+  "updater.csrfError": "SillyTavern's security check (CSRF) failed. Refresh the page and try again; if it still fails, update manually from the Extensions page.",
+  "updater.deleteFailed": "Failed to delete the extension folder: {message}",
+  "updater.errorPage": "SillyTavern returned an error page (HTTP {status}). Refresh the page and try again.",
+  "updater.httpError": "HTTP {status} ({path})",
+  "updater.reinstallFailed": "The extension folder was deleted, but cloning it again failed: {message}\nInstall it manually from the Extensions page: {url}"
+}

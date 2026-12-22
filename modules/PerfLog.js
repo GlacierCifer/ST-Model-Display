@@ -10,6 +10,7 @@ import { eventSource, event_types } from '../../../../../script.js';
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
 import { t, MESSAGES } from './shared/messages.js';
+import { PERF_LOG_LEGACY_IDS } from './shared/legacy-ui-ids.js';
 
 const ENABLED_KEY = 'stmd.perflog.enabled';
 
@@ -122,11 +123,11 @@ async function getJson(url) {
 
 /** 上报 / 本地队列里的 feature、detail 仍用原来那套中文标识（和后端历史数据口径一致）；展示时再按当前语言翻译。 */
 const LEGACY_TEXT_KEYS = new Map(
-    Object.entries(MESSAGES).filter(([key]) => key.startsWith('perfLog.')).map(([key, entry]) => [entry.zh, key]),
+    Object.entries(PERF_LOG_LEGACY_IDS).map(([key, zh]) => [zh, key]),
 );
 
 function storedText(value) {
-    return Object.prototype.hasOwnProperty.call(MESSAGES, value) ? MESSAGES[value].zh : value;
+    return Object.prototype.hasOwnProperty.call(PERF_LOG_LEGACY_IDS, value) ? PERF_LOG_LEGACY_IDS[value] : value;
 }
 
 function featureText(raw) {

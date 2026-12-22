@@ -1,0 +1,6 @@
+{
+  "worldInfo.foldBarCollapse": "Collapsed {count} items · Collapse",
+  "worldInfo.foldBarCollapse.one": "Collapsed {count} item · Collapse",
+  "worldInfo.foldBarShow": "Collapsed {count} items · Show",
+  "worldInfo.foldBarShow.one": "Collapsed {count} item · Show"
+}

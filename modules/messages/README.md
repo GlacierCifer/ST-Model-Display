@@ -1,61 +1,77 @@
-# 按模块拆的文案表
+# 按语言 + 按模块拆的文案
 
-每个 `*.js` 文件只放一个模块的界面文案（key → `{ zh, en }`），文件名 = key 的前缀（namespace）。
-改哪个模块的文案，就改对应文件；新增模块时在这里加一个文件，再到 `modules/shared/messages.js` 里 import 并展开进 `MESSAGES`。
-`test/run.mjs` 会检查：没有重复 key、没有漏 import、key 前缀和文件名一致、每条中英文非空且占位符一致。
+```
+modules/messages/zh/<namespace>.json   # 唯一手写源；平时只改这里
+modules/messages/en/<namespace>.json   # 英文；新增 key 由同步脚本自动填中文占位
+```
 
-**复数**：调用 `t('x', { count: n })` 时，`t()` 会用 `Intl.PluralRules` 按当前英文 locale 找 `x.one` / `x.few` / `x.many` 等变体（没有就退回 `x` 本身）。所以英文单数不一样时，在同文件加一条 `<key>.one`（`zh` 仍写原中文，`en` 写单数句子），例如 `betaRender.groupCount` + `betaRender.groupCount.one`。中文只有 `other` 类别，直接用原句。
+文件名 = key 的前缀（namespace），每个文件只放一个模块的界面文案（key → 字符串）。
+新增模块：在 `zh/` 和 `en/` 各加一个同名 json；`build.mjs` 会合并成 `locales/<locale>.json`。
+运行时只 fetch 当前 locale 的那一份，不加载其它语言包。
+
+**平时怎么加/改文案：**
+
+1. 只改 `modules/messages/zh/<namespace>.json`（新 key 写中文）。
+2. 跑 `npm run i18n:watch`（或手动 `npm run i18n:sync`）：脚本把新增 key 同步到 `en/` 的对应位置，值先复制中文；已有英文译文不会被覆盖。
+3. 功能告一段落后 `npm run i18n:check`：会列出缺 key、占位符不一致、英文文件里仍是中文的条目；也可以直接搜 `modules/messages/en/` 里的中文。
+4. 新建第三种语言：`node scripts/i18n-sync.mjs --init ja`（全部先复制中文），然后翻译 `ja/`；`build.mjs` 会自动把 `ja` 打进 `locales/ja.json` 并加入可识别 locale。
+
+同步脚本在 `scripts/i18n-sync.mjs`，只是开发工具，不参与酒馆运行。注意：现有的英文译文若在中文修改后需要复核，脚本不会自动改它（避免覆盖人工翻译）；`i18n:check` 只查“仍为中文”的占位，不判断英文是否过期。
+
+`test/run.mjs` 会检查：zh/en 模块文件同名、key 集合一致、无重复 key、key 前缀 = 文件名、每条非空、占位符一致、英文无 CJK。
+
+**复数**：调用 `t('x', { count: n })` 时，`t()` 会用 `Intl.PluralRules` 按当前 locale 找 `x.one` / `x.few` / `x.many` 等变体（没有就退回 `x` 本身）。英文单数不一样时，在 `zh/<ns>.json` 和 `en/<ns>.json` 都加 `<key>.one`（zh 同原中文，en 写单数句子）；例如 `betaRender.groupCount` + `betaRender.groupCount.one`。中文只有 `other` 类别，直接用原句。
 
 | 文案文件 | 来源模块 |
 |---|---|
-| `beta.js` | `modules/Beta.js` |
-| `betaConstants.js` | `modules/beta/constants.js` |
-| `betaDevtools.js` | `modules/beta/Devtools.js` |
-| `betaFeatures.js` | `modules/beta/features.js` |
-| `betaPanels.js` | `modules/beta/panels.js` |
-| `betaPatches.js` | 补丁文案的唯一来源：按补丁 id 存 `title` / `why` / `fix` 中英文（覆盖 ios / perf / logo 三组，后端 meta 只留技术字段） |
-| `betaRender.js` | `modules/beta/render.js` |
-| `boot.js` | `modules/Boot.js` |
-| `characterDeleteWorldbook.js` | `modules/CharacterDeleteWorldbook.js` |
-| `chatRecords.js` | `modules/ChatRecords.js` |
-| `common.js` | `旧 common.*（各模块共用）` |
-| `dayNight.js` | `modules/DayNight.js` |
-| `detailsFold.js` | `modules/DetailsFold.js` |
-| `globalChatSearch.js` | `modules/GlobalChatSearch.js` |
-| `globalFont.js` | `modules/GlobalFont.js` |
-| `modelDisplay.js` | `modules/ModelDisplay.js` |
-| `perfLog.js` | `modules/PerfLog.js` |
-| `personaBranch.js` | `modules/PersonaBranch.js` |
-| `phoneContacts.js` | `modules/PhoneContacts.js` |
-| `placeholder.js` | `modules/Placeholder.js` |
-| `platform.js` | `modules/Platform.js` |
-| `presetCollapse.js` | `modules/PresetCollapse.js` |
-| `presetDrag.js` | `modules/PresetDrag.js` |
-| `presetGroups.js` | `modules/PresetGroups.js` |
-| `presetSafety.js` | `modules/PresetSafety.js` |
-| `privacyMask.js` | `modules/PrivacyMask.js` |
-| `promptViewer.js` | `modules/PromptViewer.js` |
-| `recentFolders.js` | `modules/RecentFolders.js` |
-| `regexGroups.js` | `modules/RegexGroups.js` |
-| `renderer.js` | `modules/Renderer.js` |
-| `rendererTakeover.js` | `modules/RendererTakeover.js` |
-| `resumeGen.js` | `modules/ResumeGen.js` |
-| `sPresetExtras.js` | `modules/SPresetExtras.js` |
-| `script.js` | `script.js` |
-| `scrollbarCore.js` | `modules/scrollbar/core.js` |
-| `scrollbarDebug.js` | `modules/scrollbar/debug.js` |
-| `scrollbarSettings.js` | `modules/scrollbar/settings.js` |
-| `settingsCache.js` | `modules/SettingsCache.js` |
-| `sharedPersonaBranch.js` | `modules/shared/persona-branch.js` |
-| `tavernAudio.js` | `modules/TavernAudio.js` |
-| `tavernHelper.js` | `modules/shared/tavern-helper.js` |
-| `tavernOptimize.js` | `modules/TavernOptimize.js` |
-| `themeColor.js` | `modules/ThemeColor.js` |
-| `updater.js` | `modules/Updater.js` |
-| `worldInfo.js` | `modules/WorldInfoFold.js` |
-| `worldInfoDrag.js` | `modules/WorldInfoDrag.js` |
-| `worldInfoFold.js` | `modules/WorldInfoFold.js` |
-| `worldInfoFolders.js` | `modules/WorldInfoFolders.js` |
-| `worldInfoGroups.js` | `modules/WorldInfoGroups.js` |
-| `worldInfoToolbar.js` | `modules/WorldInfoToolbar.js` |
-| `worldInfoUi.js` | `modules/WorldInfoUI.js` |
+| `beta.json` | `modules/Beta.js` |
+| `betaConstants.json` | `modules/beta/constants.js` |
+| `betaDevtools.json` | `modules/beta/Devtools.js` |
+| `betaFeatures.json` | `modules/beta/features.js` |
+| `betaPanels.json` | `modules/beta/panels.js` |
+| `betaPatches.json` | 补丁文案的唯一来源：按补丁 id 存 `title` / `why` / `fix` 中英文（覆盖 ios / perf / logo 三组，后端 meta 只留技术字段） |
+| `betaRender.json` | `modules/beta/render.js` |
+| `boot.json` | `modules/Boot.js` |
+| `characterDeleteWorldbook.json` | `modules/CharacterDeleteWorldbook.js` |
+| `chatRecords.json` | `modules/ChatRecords.js` |
+| `common.json` | `旧 common.*（各模块共用）` |
+| `dayNight.json` | `modules/DayNight.js` |
+| `detailsFold.json` | `modules/DetailsFold.js` |
+| `globalChatSearch.json` | `modules/GlobalChatSearch.js` |
+| `globalFont.json` | `modules/GlobalFont.js` |
+| `modelDisplay.json` | `modules/ModelDisplay.js` |
+| `perfLog.json` | `modules/PerfLog.js` |
+| `personaBranch.json` | `modules/PersonaBranch.js` |
+| `phoneContacts.json` | `modules/PhoneContacts.js` |
+| `placeholder.json` | `modules/Placeholder.js` |
+| `platform.json` | `modules/Platform.js` |
+| `presetCollapse.json` | `modules/PresetCollapse.js` |
+| `presetDrag.json` | `modules/PresetDrag.js` |
+| `presetGroups.json` | `modules/PresetGroups.js` |
+| `presetSafety.json` | `modules/PresetSafety.js` |
+| `privacyMask.json` | `modules/PrivacyMask.js` |
+| `promptViewer.json` | `modules/PromptViewer.js` |
+| `recentFolders.json` | `modules/RecentFolders.js` |
+| `regexGroups.json` | `modules/RegexGroups.js` |
+| `renderer.json` | `modules/Renderer.js` |
+| `rendererTakeover.json` | `modules/RendererTakeover.js` |
+| `resumeGen.json` | `modules/ResumeGen.js` |
+| `sPresetExtras.json` | `modules/SPresetExtras.js` |
+| `script.json` | `script.js` |
+| `scrollbarCore.json` | `modules/scrollbar/core.js` |
+| `scrollbarDebug.json` | `modules/scrollbar/debug.js` |
+| `scrollbarSettings.json` | `modules/scrollbar/settings.js` |
+| `settingsCache.json` | `modules/SettingsCache.js` |
+| `sharedPersonaBranch.json` | `modules/shared/persona-branch.js` |
+| `tavernAudio.json` | `modules/TavernAudio.js` |
+| `tavernHelper.json` | `modules/shared/tavern-helper.js` |
+| `tavernOptimize.json` | `modules/TavernOptimize.js` |
+| `themeColor.json` | `modules/ThemeColor.js` |
+| `updater.json` | `modules/Updater.js` |
+| `worldInfo.json` | `modules/WorldInfoFold.js` |
+| `worldInfoDrag.json` | `modules/WorldInfoDrag.js` |
+| `worldInfoFold.json` | `modules/WorldInfoFold.js` |
+| `worldInfoFolders.json` | `modules/WorldInfoFolders.js` |
+| `worldInfoGroups.json` | `modules/WorldInfoGroups.js` |
+| `worldInfoToolbar.json` | `modules/WorldInfoToolbar.js` |
+| `worldInfoUi.json` | `modules/WorldInfoUI.js` |

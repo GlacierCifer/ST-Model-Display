@@ -12,7 +12,7 @@
 
 import { extension_settings } from '../../../../extensions.js';
 import { saveSettingsDebounced } from '../../../../../script.js';
-import { t as tr, MESSAGES } from './shared/messages.js';
+import { t as tr } from './shared/messages.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -34,7 +34,6 @@ const setPath = (obj, path, value) => {
 export const RENDERER_TARGETS = [
     {
         id: 'jsr',
-        nameKey: 'rendererTakeover.target.jsr',
         get name() { return tr('rendererTakeover.target.jsr'); },
         settingsPath: ['tavern_helper', 'render', 'enabled'],
         toggleSelector: '#TH-render-enabled',
@@ -42,7 +41,6 @@ export const RENDERER_TARGETS = [
     },
     {
         id: 'lwb',
-        nameKey: 'rendererTakeover.target.lwb',
         get name() { return tr('rendererTakeover.target.lwb'); },
         settingsPath: ['LittleWhiteBox', 'renderEnabled'],
         // 小白X 的「代码块渲染」开关：点它自己的 change 会清掉已渲染的网页（直接改设置不会马上清）。
@@ -58,11 +56,6 @@ export const RENDERER_TARGETS = [
         },
     },
 ];
-
-/** 记录里存的 name 沿用旧数据口径（中文固定串），只用于兼容旧设置；显示时按 id 取当前语言。 */
-function storedTargetName(target) {
-    return target.nameKey && MESSAGES[target.nameKey] ? MESSAGES[target.nameKey].zh : target.name;
-}
 
 export function rendererTargetName(record) {
     if (!record) return '';
@@ -143,7 +136,7 @@ export async function takeoverRenderers(targets) {
     for (const t of targets) {
         const res = await setTargetEnabled(t, false);
         if (res.ok) {
-            records.push({ id: t.id, name: storedTargetName(t), prev: t.prev === true, via: res.via });
+            records.push({ id: t.id, prev: t.prev === true, via: res.via });
             if (res.needsReload) needsReload = true;
         }
     }
