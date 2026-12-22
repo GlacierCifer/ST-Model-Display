@@ -6,6 +6,7 @@
 - 按启动基线继续试了「消除 shared chunk」的方向：试过把 Beta 收回主包 + Devtools 单独打包（迁移到 1.19.72 的 messages 全局共享字典使 Devtools 可用）。结果：shared chunk 删除后 `extensionLoadedAt` 只早约 150ms，绝对 `welcome/settled` 反而回到噪声范围、且丢了 Beta 懒加载，因此**回退该实验**，保留 1.19.72 的拆分结构；这也说明之前把 310ms 全归因于 shared chunk RTT 不准确，启动时间主要受酒馆页面本身调度/波动影响（详见 `docs/perf-baseline-20261222.md` 的后续实验）。
 - `npm run smoke:cloud` 改为走真实用户路径：检查打开设置前不加载 Beta chunk，再点 Extensions 触发构建；中英文仍全部通过。真实浏览器基线（1.19.72 初始版 vs 1.19.73 延后版）记录在 `docs/perf-baseline-20261222.md` / `.json`。
 - 1.19.73 启动载荷：5 个请求 / 239 KB（1.19.72 初始版 6 / 266 KB，1.19.71 2 / 302 KB）；绝对 welcome/settled 在更晚窗口复测为 9831/10642 ms（漂移约 1s），不能据此认为变快或变慢；字节与请求数才是这轮可确定的收益。
+- 发布/验收工具链：新增 `npm run verify`（i18n:check + 单测 + typecheck + UI + build 产物 hash 同步，约 10s）、`npm run deploy:cloud`（默认先 verify → sha256 增量上传 + 自动建目录/删远端多余文件 → 云上冒烟；部署前备份到 `/root/stmd-deploy-backups/`，冒烟失败自动回滚；实测成功部署与强制失败回滚）和增强后的 `npm run release:check`（verify + 后端 test-routes/audit-originals/test-materialize + 版本/CHANGELOG/git 对齐）；`ssh2` 加入 devDependencies。
 
 ## 1.19.72 — 2026-12-22
 
