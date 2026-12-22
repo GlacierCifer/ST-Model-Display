@@ -1885,14 +1885,14 @@ test('后端功能分类：显示优化里 Logo 替换和 iOS 修复需要后端
     }
 });
 
-test('显示优化按面板分组：Logo 1、世界书 8、预设 11、正则 2、渲染 3、修复 1（修复放最后）；移动端防溢出收进修复', () => {
+test('显示优化按面板分组：Logo 1、世界书 8、预设 11、正则 3、渲染 3、其它 2、修复 1（修复放最后）；移动端防溢出收进修复', () => {
     const html = BetaModule.pageHtml('display');
     const groups = [...html.matchAll(/<details class="stmd-display-group" data-display-group="([^"]+)">/g)].map((m) => m[1]);
-    assert.deepEqual(groups, ['Logo', '世界书', '预设', '正则', '渲染', '修复']);
+    assert.deepEqual(groups, ['Logo', '世界书', '预设', '正则', '渲染', '其它', '修复']);
     const counts = [...html.matchAll(/<summary class="stmd-display-group-head">.*?<small>(\d+) 项<\/small>/g)].map((m) => Number(m[1]));
-    assert.deepEqual(counts, [1, 8, 11, 2, 3, 1]);
+    assert.deepEqual(counts, [1, 8, 11, 3, 3, 2, 1]);
     assert.doesNotMatch(html, /<details class="stmd-display-group"[^>]*\bopen\b/);
-    assert.equal((html.match(/data-beta=/g) || []).length, 26);
+    assert.equal((html.match(/data-beta=/g) || []).length, 29);
     assert.match(html, /data-display-group="修复"[\s\S]*?data-beta="iosPatches"/, 'iOS 修复应挂在「修复」分组里');
     const logoFeature = BETA_FEATURES.find((item) => item.id === 'logoPatches');
     assert.equal(logoFeature.title, '酒馆 Logo 替换', 'Logo 组改名但内部 title 不变');

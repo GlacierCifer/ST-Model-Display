@@ -1,0 +1,4 @@
+{
+  "regexBatch.applied": "Applied {count} regex switch changes.",
+  "regexBatch.applied.one": "Applied 1 regex switch change."
+}

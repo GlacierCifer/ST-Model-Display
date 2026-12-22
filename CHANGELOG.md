@@ -1,3 +1,11 @@
+## 1.19.84 — 2026-12-22
+
+### 新增（显示优化：正则开关 / 人设编辑批量生效 + 可关的成功提示）
+
+- **正则开关批量生效**（新模块 `modules/RegexBatch.js`）：酒馆原来每拨一次 `.disable_regex` 就 `saveRegexScript()` → `loadRegexScripts()` + `reloadCurrentChat()`，连拨 5 个 = 整楼重格式化 5 遍。现在在捕获阶段拦下开关的 `input` / 开关图标点击，先记 pending、页面勾选照常变；**关闭正则面板（或整个扩展设置抽屉）后**统一写回全局/预设/角色正则、按类型保存，并只 `reloadCurrentChat()` 一次。不碰酒馆源码/正则数据格式；与正则分组（getter 包装）、正则拖拽兼容（写 disabled 走 setter）。批量按钮、增删改、移动仍走原行为。
+- **人设编辑批量保存**（新模块 `modules/EditBatch.js`）：角色表单停手 1s 会自动 `#create_button` 提交整张角色卡（`saveCharacterDebounced`）——改为拦下这个 jQuery trigger（用户自己点 Save 不拦），离开角色表单/切走页面时才保存一次；用户人设描述 `#persona_description` 每次 input 会更新模型 + 1s 后保存整份设置——现在输入先暂存（列表预览/token 数也暂等），失焦时补发一次 input 让酒馆自更新模型、token 数与 PERSONA_UPDATED。**角色编辑和用户人设都不是只改显示，确实会在停顿后保存；这两处也一并批量化。**
+- 新增三个「显示优化」开关（默认开）：「正则：开关批量生效」「人设编辑：批量保存」「批量生效后提醒」（受同一个 batchNotify 控制，可安静生效）。
+
 ## 1.19.83 — 2026-12-22
 
 ### 修复（人设头像优化：换头像后要清缓存才生效）

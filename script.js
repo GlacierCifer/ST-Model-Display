@@ -44,6 +44,8 @@ import { PresetCollapse } from './modules/PresetCollapse.js';
 import { PresetDrag } from './modules/PresetDrag.js';
 import { RegexDrag } from './modules/RegexDrag.js';
 import { RegexGroups } from './modules/RegexGroups.js';
+import { RegexBatch } from './modules/RegexBatch.js';
+import { EditBatch } from './modules/EditBatch.js';
 import { t, loadLocaleMessages } from './modules/shared/messages.js';
 import { debug } from './modules/util.js';
 
@@ -229,6 +231,8 @@ function runIncidentInits() {
     runModule('预设拖拽', () => PresetDrag.init());
     runModule('正则拖拽', () => RegexDrag.init());
     runModule('正则分组', () => RegexGroups.init());
+    runModule('正则开关批量生效', () => RegexBatch.init());
+    runModule('人设编辑批量保存', () => EditBatch.init());
     runModule('长聊天离屏渲染', () => LongChat.init());
     runModule('聊天图片离屏卸载', () => ChatImages.init());
     runModule('翻设备·玩家设备内容', () => PhoneContactsModule.init());

@@ -58,6 +58,8 @@ modules/messages/en/<namespace>.json   # 英文；新增 key 由同步脚本自�
 | `promptViewer.json` | `modules/PromptViewer.js` |
 | `recentFolders.json` | `modules/RecentFolders.js` |
 | `regexGroups.json` | `modules/RegexGroups.js` |
+| `regexBatch.json` | `modules/RegexBatch.js` |
+| `editBatch.json` | `modules/EditBatch.js` |
 | `renderer.json` | `modules/Renderer.js` |
 | `rendererTakeover.json` | `modules/RendererTakeover.js` |
 | `resumeGen.json` | `modules/ResumeGen.js` |

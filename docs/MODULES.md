@@ -53,6 +53,8 @@
 | `CharacterDeleteWorldbook.js` | 删除角色后提示是否一起删除它关联的主世界书；还有别的卡也关联时列出名字提醒 |
 | `Renderer.js` | Apple 专研渲染器（前端卡、流式卡渲染、iframe 挂载/回收） |
 | `RendererTakeover.js` | 与其它渲染器（酒馆助手等）的接管/恢复 |
+| `RegexBatch.js` | 正则开关批量生效：拨动先记下，关闭正则面板后统一保存并 reload 一次（不碰酒馆源码） |
+| `EditBatch.js` | 人设编辑批量保存：角色表单/用户人设描述失焦时才保存一次，成功提示由 batchNotify 控 |
 | `Platform.js` | 平台检测（苹果渲染器用） |
 | `PointerSort.js` | 共享指针拖拽内核（预设/正则/世界书列表排序用） |
 | `FolderBackdrop.js` | 自建文件夹（预设 / 世界书 / 正则）共用的底色层 |
