@@ -1981,6 +1981,61 @@ test('messages：locale 回退链 en-US→en、zh-TW→zh、未知→zh，新语
     }
 });
 
+test('i18n-sync：新增同步中文占位；中文改动不覆盖旧英文、标记过期；改英文后解除；--accept-stale 可人工确认', async () => {
+    const { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { spawnSync } = await import('node:child_process');
+    const tmp = mkdtempSync(path.join(tmpdir(), 'stmd-i18n-'));
+    try {
+        const script = fileURLToPath(new URL('../scripts/i18n-sync.mjs', import.meta.url));
+        mkdirSync(path.join(tmp, 'scripts'));
+        mkdirSync(path.join(tmp, 'modules', 'messages', 'zh'), { recursive: true });
+        mkdirSync(path.join(tmp, 'modules', 'messages', 'en'), { recursive: true });
+        copyFileSync(script, path.join(tmp, 'scripts', 'i18n-sync.mjs'));
+        const zhFile = path.join(tmp, 'modules', 'messages', 'zh', 'a.json');
+        const enFile = path.join(tmp, 'modules', 'messages', 'en', 'a.json');
+        const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+        const writeZh = (o) => writeFileSync(zhFile, JSON.stringify(o, null, 2) + '\n');
+        const writeEn = (o) => writeFileSync(enFile, JSON.stringify(o, null, 2) + '\n');
+        const run = (...args) => spawnSync(process.execPath, [path.join(tmp, 'scripts', 'i18n-sync.mjs'), ...args], { encoding: 'utf8' });
+        writeZh({ 'a.one': '甲', 'a.two': '乙' });
+        writeEn({ 'a.one': 'A one', 'a.two': 'B two' });
+        assert.equal(run().status, 0, '首次 sync 建立基线');
+        assert.equal(run('--check').status, 0, '基线 check 通过');
+
+        writeZh({ 'a.one': '甲', 'a.two': '乙改' });
+        const staleSync = run();
+        assert.equal(staleSync.status, 0);
+        assert.match(staleSync.stderr, /待复核/);
+        assert.equal(readJson(enFile)['a.two'], 'B two', '中文改动不能覆盖已有英文译文');
+        const staleCheck = run('--check');
+        assert.equal(staleCheck.status, 1);
+        assert.match(staleCheck.stderr, /旧译文/);
+
+        writeEn({ 'a.one': 'A one', 'a.two': 'B two updated' });
+        assert.equal(run().status, 0);
+        assert.equal(run('--check').status, 0, '更新英文后过期状态自动解除');
+
+        writeZh({ 'a.one': '甲', 'a.two': '乙再改' });
+        assert.equal(run().status, 0);
+        assert.equal(run('--check').status, 1);
+        const accepted = run('--accept-stale');
+        assert.equal(accepted.status, 0);
+        assert.match(accepted.stdout, /人工复核并接受/);
+        assert.equal(run('--check').status, 0, '人工确认后基线刷新');
+        assert.equal(readJson(enFile)['a.two'], 'B two updated', '--accept-stale 不改动英文');
+
+        writeZh({ 'a.one': '甲', 'a.two': '乙再改', 'a.three': '新增' });
+        assert.equal(run().status, 0);
+        assert.equal(readJson(enFile)['a.three'], '新增', '新增 key 先同步中文占位到英文对应位置');
+        const untranslated = run('--check');
+        assert.equal(untranslated.status, 1);
+        assert.match(untranslated.stderr, /待翻译/);
+    } finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
 test('messages：防遗漏——除日志/内部数据白名单外，源码里没有散落的中文界面文案', () => {
     const root = fileURLToPath(new URL('../', import.meta.url));
     const files = [path.join(root, 'script.js')];

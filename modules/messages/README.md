@@ -16,7 +16,12 @@ modules/messages/en/<namespace>.json   # 英文；新增 key 由同步脚本自�
 3. 功能告一段落后 `npm run i18n:check`：会列出缺 key、占位符不一致、英文文件里仍是中文的条目；也可以直接搜 `modules/messages/en/` 里的中文。
 4. 新建第三种语言：`node scripts/i18n-sync.mjs --init ja`（全部先复制中文），然后翻译 `ja/`；`build.mjs` 会自动把 `ja` 打进 `locales/ja.json` 并加入可识别 locale。
 
-同步脚本在 `scripts/i18n-sync.mjs`，只是开发工具，不参与酒馆运行。注意：现有的英文译文若在中文修改后需要复核，脚本不会自动改它（避免覆盖人工翻译）；`i18n:check` 只查“仍为中文”的占位，不判断英文是否过期。
+同步脚本在 `scripts/i18n-sync.mjs`，只是开发工具，不参与酒馆运行。它会记录每个 key 上次确认时的中文/目标文案 hash 到 `modules/messages/.i18n-state.json`（要提交）：
+
+- 中文改了但英文没改：`i18n:sync` 会提示「待复核」、`i18n:check` 会报错；**不会自动覆盖旧英文**。
+- 你把英文改好后，下一次 `i18n:sync` 会自动刷新基线、解除过期标记。
+- 如果中文只是措辞微调、旧英文仍然适用：人工确认后跑 `npm run i18n:accept`（等价于 `--accept-stale`），只刷新基线、不改英文。
+- `.i18n-state.json` 是脚本生成的状态文件，不要手改；`i18n:watch` 同时监听 zh 和目标语言目录，保存英文后会自动更新状态。
 
 `test/run.mjs` 会检查：zh/en 模块文件同名、key 集合一致、无重复 key、key 前缀 = 文件名、每条非空、占位符一致、英文无 CJK。
 

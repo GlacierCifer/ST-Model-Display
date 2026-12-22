@@ -9,6 +9,7 @@
     "i18n:sync": "node scripts/i18n-sync.mjs",
     "i18n:watch": "node scripts/i18n-sync.mjs --watch",
     "i18n:check": "node scripts/i18n-sync.mjs --check",
+    "i18n:accept": "node scripts/i18n-sync.mjs --accept-stale",
     "typecheck": "tsc --noEmit",
     "test": "node --import ./test/register-loader.mjs test/run.mjs",
     "test:dom": "node test/stream-harness.mjs && node test/home-harness.mjs && node test/model-harness.mjs && node test/scrollbar-harness.mjs && node test/placeholder-harness.mjs && node test/day-night-harness.mjs",

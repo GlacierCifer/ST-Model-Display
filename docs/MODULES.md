@@ -30,7 +30,7 @@
 | `style.css` | 扩展的全部样式（面板、卡片、滚动条、渲染器、打码等） |
 | `build.mjs` | esbuild 打包：`script.js` → `bundle.js` + `stmd-*.js`（splitting）；合并 `locales/*.json`；写入版本/语言列表/扩展根 |
 | `manifest.json` | 版本号（唯一的版本来源）、`js` / `css` 带 `?v=`、更新说明 |
-| `test/` | `run.mjs` 纯逻辑单测（当前 181 项）；`*-harness.mjs` 需要真酒馆的 DOM 夹具；`ui/` 离线面板夹具 |
+| `test/` | `run.mjs` 纯逻辑单测（当前 182 项）；`*-harness.mjs` 需要真酒馆的 DOM 夹具；`ui/` 离线面板夹具 |
 | `types/` | 酒馆本体模块的 shim 声明（CI 拿不到它们）+ 全局补丁 |
 | `docs/` | 本文件 + README 截图 |
 
@@ -111,7 +111,7 @@
 
 | 命令 | 说明 |
 |---|---|
-| `npm test` | `test/run.mjs` 纯逻辑单测（当前 181 项，不需要浏览器） |
+| `npm test` | `test/run.mjs` 纯逻辑单测（当前 182 项，不需要浏览器） |
 | `npm run typecheck` | `tsc --noEmit`（checkJs + JSDoc） |
 | `npm run test:ui` | 离线面板夹具（不依赖酒馆） |
 | `node test/*-harness.mjs` | 需要本机酒馆在跑的 DOM 夹具（流式/主页/模型/滚动条/昼夜/占位） |

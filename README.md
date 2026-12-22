@@ -234,12 +234,14 @@ npm run build      # 生成 bundle.js / stmd-*.js / locales/；版本号取自 m
 
 平时只需要改 `modules/messages/zh/<模块>.json`；保存时开着 `npm run i18n:watch` 会自动把新增 key
 同步到 `en/` 对应位置（先填中文占位，人工英文译文不会被覆盖）。收尾时 `npm run i18n:check`
-列出仍为中文的英文条目；详细约定见 [modules/messages/README.md](modules/messages/README.md)。
+列出仍为中文的英文条目，以及「中文改了、英文还是旧译文」的待复核条目（状态在
+`modules/messages/.i18n-state.json`；确认旧译文仍可用跑 `npm run i18n:accept`）；详细约定见
+[modules/messages/README.md](modules/messages/README.md)。
 
 ## 自测
 
 ```bash
-node test/run.mjs              # 181 项纯逻辑断言（切段、签名、正则、黑框、替换、文案），不需要浏览器
+node test/run.mjs              # 182 项纯逻辑断言（切段、签名、正则、黑框、替换、文案），不需要浏览器
 npm run typecheck              # tsc --checkJs + JSDoc：源码零类型错误（不产出文件）
 npm run test:ui                # 面板 UI 夹具断言（离线渲染真实模块：布局/展开/排序/多选/清理组包）
 node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）
