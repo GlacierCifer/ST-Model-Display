@@ -34,6 +34,7 @@ import { attachInlineToolHint } from '../modules/shared/tool-hint.js';
 import { findMatchingMessageIndex, GlobalChatSearch } from '../modules/GlobalChatSearch.js';
 import { worldBookOf, otherCardsLinkedToWorld } from '../modules/shared/worldbook-links.js';
 import { translateText, resetI18nForTests } from '../modules/shared/i18n.js';
+import { MESSAGES, t as messageT } from '../modules/shared/messages.js';
 
 let passed = 0;
 const queue = [];
@@ -1928,11 +1929,7 @@ test('i18n：酒馆本体升级 / 重启等待 / 超时 / 对账这些动态提�
         '更新没有完成：后端没有给出原因',
         '当前 1.20.1（tag 1.20.1 · abcdef1）· 官方最新 1.20.1 · 有新版本 · 上次升级 tag 1.20.1',
         '已是最新（0.8.101）',
-        '▴ 点击收起 ▴',
-        '收起此折叠框',
         '开 · 消息底部收起',
-        '已折叠 3 项 · 收起',
-        '已折叠 3 项 · 显示',
     ];
     try {
         globalThis.SillyTavern = {
@@ -1945,6 +1942,32 @@ test('i18n：酒馆本体升级 / 重启等待 / 超时 / 对账这些动态提�
     } finally {
         globalThis.SillyTavern = old;
         resetI18nForTests();
+    }
+});
+
+test('messages：集中表每条中英文齐全、占位符对齐，t() 按 locale 取文', () => {
+    const old = globalThis.SillyTavern;
+    const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+    try {
+        for (const [key, entry] of Object.entries(MESSAGES)) {
+            assert.ok(entry.zh && entry.en, `${key} 缺中文或英文`);
+            assert.equal(placeholders(entry.zh), placeholders(entry.en), `${key} 的占位符不一致`);
+        }
+        globalThis.SillyTavern = { getContext: () => ({ getCurrentLocale: () => 'en-us' }) };
+        assert.equal(messageT('detailsFold.collapse'), '▴ Click to collapse ▴');
+        assert.equal(messageT('detailsFold.collapseAria'), 'Collapse this block');
+        assert.equal(
+            messageT('worldInfo.foldBar', { count: 3, action: messageT('common.collapse') }),
+            'Collapsed 3 items · Collapse',
+        );
+        globalThis.SillyTavern = { getContext: () => ({ getCurrentLocale: () => 'zh-cn' }) };
+        assert.equal(
+            messageT('worldInfo.foldBar', { count: 3, action: messageT('common.show') }),
+            '已折叠 3 项 · 显示',
+        );
+        assert.equal(messageT('no.such.key'), 'no.such.key');
+    } finally {
+        globalThis.SillyTavern = old;
     }
 });
 

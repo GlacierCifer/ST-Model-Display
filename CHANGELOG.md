@@ -1,3 +1,11 @@
+## 1.19.61 — 2026-12-22
+
+### 文案集中化试点：messages.js + t()
+
+- 新增 modules/shared/messages.js：key → { zh, en } 放在同一张表里，原位置直接用 t('detailsFold.collapse')；带变量的句子用 {count}/{action} 占位，不再写正则。
+- 首批迁移 DetailsFold 底部按钮（文字 + aria-label）和 WorldInfoFold 折叠条（两个更新点）；从 en.json 移除对应旧词条，并删除“已折叠 N 项”的正则；旧 i18n.js 继续服务未迁模块。
+- 新增测试：MESSAGES 每条中英文齐全且占位符一致；t() 按 en/zh locale 取文、变量替换正确。
+
 ## 1.19.60 — 2026-12-22
 
 ### 折叠框底部收起按钮 i18n 补漏

@@ -179,7 +179,6 @@ const PATTERN_RULES = [
     [/^检测到本机后端 v(.+?)。点下面的按钮启用；不启用就保持纯前端，一个请求都不发。$/, 'Detected local backend v$1. Click the button below to enable; otherwise stay front-end-only and no requests are sent.'],
     [/^检测到后端 v(.+?)，启用$/, 'Backend v$1 detected — enable'],
     [/^运行环境：检测到后端 v(.+?)（未启用）$/, 'Runtime: backend v$1 detected (not enabled)'],
-    [/^已折叠 (\d+) 项 · (收起|显示)$/, (...m) => `Collapsed ${m[1]} items · ${m[2] === '收起' ? 'Collapse' : 'Show'}`],
 ];
 
 /** 把词典里已经有的词条直接查出来（用于「未启用：名称列表」这种拼接）。 */

@@ -14,6 +14,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { wiFold: true };
 const HIDDEN_CLASS = 'stmd-wi-folded';
@@ -321,7 +322,11 @@ export const WorldInfoFold = {
             content.append(bar);
         }
         bar.dataset.count = String(blocks.length);
-        bar.innerHTML = `<span class="stmd-wi-fold-reveal-icon">${revealed ? '▾' : '▸'}</span><span>已折叠 ${blocks.length} 项 · ${revealed ? '收起' : '显示'}</span>`;
+        const foldLabel = (next) => t('worldInfo.foldBar', {
+            count: blocks.length,
+            action: t(next ? 'common.collapse' : 'common.show'),
+        });
+        bar.innerHTML = `<span class="stmd-wi-fold-reveal-icon">${revealed ? '▾' : '▸'}</span><span>${foldLabel(revealed)}</span>`;
         if (!bar.dataset.bound) {
             bar.dataset.bound = '1';
             bar.addEventListener('click', (event) => {
@@ -332,7 +337,7 @@ export const WorldInfoFold = {
                 const state = this._state;
                 if (state) state.suppressUntil = Date.now() + 160;
                 for (const block of blocks) block.classList.toggle(HIDDEN_CLASS, !next);
-                bar.innerHTML = `<span class="stmd-wi-fold-reveal-icon">${next ? '▾' : '▸'}</span><span>已折叠 ${blocks.length} 项 · ${next ? '收起' : '显示'}</span>`;
+                bar.innerHTML = `<span class="stmd-wi-fold-reveal-icon">${next ? '▾' : '▸'}</span><span>${foldLabel(next)}</span>`;
             });
         }
     },
@@ -452,7 +457,6 @@ export const WorldInfoFold = {
         }
     },
 };
-
 
 
 

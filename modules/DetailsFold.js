@@ -1,5 +1,6 @@
 import * as script from '../../../../../script.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 export const DetailsFoldModule = {
     name: 'details_fold',
@@ -477,8 +478,8 @@ export const DetailsFoldModule = {
         button.type = 'button';
         button.className = this.buttonClass;
         button.setAttribute(this.generatedAttr, 'true');
-        button.setAttribute('aria-label', '收起此折叠框');
-        button.textContent = '▴ 点击收起 ▴';
+        button.setAttribute('aria-label', t('detailsFold.collapseAria'));
+        button.textContent = t('detailsFold.collapse');
 
         return button;
     },
