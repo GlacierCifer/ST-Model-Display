@@ -103,6 +103,21 @@ function displayGroupKeyOf(feature) {
     return 'betaRender.groupOther';
 }
 
+/** 显示优化的二级分组顺序：修复（iOS）用到的少，放在最后；其余保持原来的分组顺序。 */
+const DISPLAY_GROUP_ORDER = [
+    'betaRender.groupLogo',
+    'betaRender.groupWorldInfo',
+    'betaRender.groupPreset',
+    'betaRender.groupRegex',
+    'betaRender.groupRendering',
+    'betaRender.groupOther',
+    'betaRender.groupFix',
+];
+function displayGroupOrderOf(key) {
+    const index = DISPLAY_GROUP_ORDER.indexOf(key);
+    return index === -1 ? DISPLAY_GROUP_ORDER.length : index;
+}
+
 /** 酒馆本体升级的步骤名由后端给中文；按稳定的 step id 取当前语言的文案。 */
 function upgradeStepLabel(step) {
     switch (step?.step) {
@@ -292,7 +307,9 @@ ${perfRows}
                 if (!displayGroups.has(groupKey)) displayGroups.set(groupKey, []);
                 displayGroups.get(groupKey).push(feature);
             }
-            const displayGroupsHtml = [...displayGroups].map(([groupKey, features]) => {
+            const displayGroupsHtml = [...displayGroups]
+                .sort(([a], [b]) => displayGroupOrderOf(a) - displayGroupOrderOf(b))
+                .map(([groupKey, features]) => {
                 const panel = t(groupKey);
                 return `
                             <details class="stmd-display-group" data-display-group="${escapeHtml(panel)}">
@@ -301,7 +318,7 @@ ${perfRows}
 ${features.map((feature) => featureRowHtml(feature)).join('')}
                                 </div>
                             </details>`;
-            }).join('');
+                }).join('');
             return `
                             <div class="stmd-tab-panel" data-page="display" hidden>
                                 <div class="stmd-beta-line stmd-display-intro">${t('beta.displayIntro')}</div>
