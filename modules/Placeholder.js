@@ -78,6 +78,7 @@ export const PlaceholderModule = {
         placeholderSource: 'custom',
         get sloganPrompt() { return t('placeholder.defaultSloganPrompt'); },
         sloganPosition: 'append_last_user', // 新增：默认位置设为追加到最后一条用户消息
+        stripSloganPrefix: true, // 旧版 prompt 会在 slogan 开头输出 ✦❋；新版不再要求输出，开关只负责兼容旧聊天记录
     }),
     currentSlogan: null,
     isSwitchingCharacter: false,
@@ -219,6 +220,13 @@ export const PlaceholderModule = {
             if (settings[key] === undefined) settings[key] = this.defaultSettings[key];
         }
         return settings;
+    },
+
+    cleanSloganText(text) {
+        const slogan = (text || '').trim();
+        if (!slogan) return '';
+        if (this.getSettings().stripSloganPrefix === false) return slogan;
+        return slogan.replace(/^\s*✦❋\s*/, '').trim();
     },
 
     setAutoSlogan(text) {
@@ -761,9 +769,10 @@ export const PlaceholderModule = {
         try {
             const messages = document.querySelectorAll('#chat .mes:not([is_user="true"])');
             for (let i = messages.length - 1; i >= 0; i--) {
-                const sloganEl = messages[i].querySelector('.mes_text div[hidden]');
+                // 优先用 class 标识；旧的 div[hidden] 只做兼容兜底。去掉 ✦❋ 只是兼容旧消息。
+                const sloganEl = messages[i].querySelector('.mes_text .slogan-container') || messages[i].querySelector('.mes_text div[hidden]');
                 if (sloganEl) {
-                    const slogan = sloganEl.textContent.trim().replace(/^✦❋/, '').trim();
+                    const slogan = this.cleanSloganText(sloganEl.textContent);
                     if (slogan) { this.setAutoSlogan(slogan); return; }
                 }
             }
@@ -789,6 +798,10 @@ export const PlaceholderModule = {
                     </select>
                     <p class="sub-label">${t('placeholder.promptLabel')}</p>
                     <textarea id="slogan_prompt_input" class="text_pole" rows="4">${escapeHtml(s.sloganPrompt)}</textarea>
+                    <label class="checkbox_label" title="${t('placeholder.stripSloganPrefixTitle')}">
+                        <input type="checkbox" id="slogan_strip_prefix" ${s.stripSloganPrefix !== false ? 'checked' : ''}>
+                        <span>${t('placeholder.stripSloganPrefix')}</span>
+                    </label>
                 </div>
                 <div id="placeholder_panel_worldbook" class="placeholder-panel" style="${s.placeholderSource === 'worldbook' ? '' : 'display: none;'}"><p class="sub-label">${t('placeholder.worldbookEntryLabel')}</p><textarea id="worldbook_placeholder_input" class="text_pole" rows="3" placeholder="${t('placeholder.worldbookLoading')}"></textarea></div>
             <hr></div>`;
@@ -825,6 +838,11 @@ export const PlaceholderModule = {
         $(document).on('change', '#slogan_position_select', e => {
             this.getSettings().sloganPosition = $(e.currentTarget).val();
             script.saveSettingsDebounced();
+        });
+        $(document).on('change', '#slogan_strip_prefix', e => {
+            this.getSettings().stripSloganPrefix = e.currentTarget.checked;
+            script.saveSettingsDebounced();
+            if (this.getSettings().placeholderSource === 'auto') this.tryExtractSloganFromLatestMessage();
         });
         $(document).on('input', '#worldbook_placeholder_input', e => {
             const content = $(e.currentTarget).val();
@@ -973,9 +991,9 @@ export const SloganInjectionModule = {
         try {
             const messages = document.querySelectorAll('#chat .mes:not([is_user="true"])');
             for (let i = messages.length - 1; i >= 0; i--) {
-                const sloganEl = messages[i].querySelector('.mes_text div[hidden]');
+                const sloganEl = messages[i].querySelector('.mes_text .slogan-container') || messages[i].querySelector('.mes_text div[hidden]');
                 if (sloganEl) {
-                    const slogan = sloganEl.textContent.trim().replace(/^✦❋/, '').trim();
+                    const slogan = PlaceholderModule.cleanSloganText(sloganEl.textContent);
                     if (slogan) return slogan;
                 }
             }

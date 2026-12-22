@@ -9,7 +9,7 @@
   "placeholder.positionPushEnd": "As a separate system message at the very end",
   "placeholder.positionSystemStart": "Append to the main system prompt (top)",
   "placeholder.promptLabel": "Injected prompt (remember to limit the reply length):",
-  "placeholder.sloganPromptPrefix": "At the end of every reply, also output a hidden HTML element in the format `<div hidden class=\"slogan-container\">✦❋{{content}}</div>`.",
+  "placeholder.sloganPromptPrefix": "At the end of every reply, also output a hidden HTML element in the format `<div hidden class=\"slogan-container\">{{content}}</div>`.",
   "placeholder.sourceAuto": "AI excerpt",
   "placeholder.sourceCustom": "Custom",
   "placeholder.sourceWorldbook": "World Info",
@@ -19,5 +19,7 @@
   "placeholder.worldbookEntryLabel": "The \"Input box\" entry in the current character's World Info:",
   "placeholder.worldbookEntryName": "Input box",
   "placeholder.worldbookLoading": "Loading from World Info...",
-  "placeholder.worldbookNotFound": "No \"Input box\" entry found; enter content to create one."
+  "placeholder.worldbookNotFound": "No \"Input box\" entry found; enter content to create one.",
+  "placeholder.stripSloganPrefix": "Legacy slogan compatibility: strip the leading ✦❋",
+  "placeholder.stripSloganPrefixTitle": "Older prompts asked the model to start slogan content with ✦❋; new prompts no longer do. Keep this on to strip those two marks from old chat records. New records are not affected."
 }

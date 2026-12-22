@@ -148,8 +148,8 @@ async function runLocale(browser, storageState, locale) {
             while (walker.nextNode()) {
                 const node = walker.currentNode;
                 const parent = node.parentElement;
-                // 启动画面示意里的初始化文字也是用户自定义内容，不是界面文案。
-                if (!parent || parent.closest('textarea, input, select, option, #stmd_preview_text')) continue;
+                // 启动画面示意里的 Logo / 齿轮 / 初始化文字和「当前符号」状态都是用户自定义内容，不是界面文案。
+                if (!parent || parent.closest('textarea, input, select, option, #stmd_splash_preview, #stmd_logo_preview, #stmd_gear_preview, #stmd_logo_info, #stmd_gear_info, #stmd_logo_symbol_line, #stmd_gear_symbol_line')) continue;
                 visibleText.push(node.nodeValue || '');
             }
             const joined = visibleText.join(' ');

@@ -1,3 +1,14 @@
+## 1.19.95 — 2026-12-23
+
+### 调整（slogan 内容前的 ✦❋ 去掉了）
+
+- `placeholder.sloganPromptPrefix`（中英文）的格式从 `<div hidden class="slogan-container">✦❋{{内容}}</div>` 改成 `<div hidden class="slogan-container">{{内容}}</div>`：
+  `slogan-container` 类本身就是标识符，前面的两个装饰符号没有参与识别，只是多余输出。
+- 识别从 `div[hidden]` 改为优先 `div.slogan-container`（找不到才退回 `div[hidden]`，兼容旧消息/其它隐藏 div）；
+  旧的 `✦❋` 仍会用 `^\s*✦❋\s*` 去掉，但改成 slogan 面板里的一个开关 **「兼容旧版 slogan：去掉内容开头多余的 ✦❋」**（`placeholder.stripSloganPrefix`，默认开，老记录不受影响；关掉就不去）。
+  切换开关会立刻重新读取最新一条 AI 消息里的 slogan。
+- 英文 smoke 的 CJK 检查也顺带排除了用户自定义的 Logo/齿轮符号预览和「当前符号」状态（不然用户填个中文/符号就会被误判成 UI 文案）。
+
 ## 1.19.94 — 2026-12-23
 
 ### 修正（预览初始化文字字体不要硬编码）

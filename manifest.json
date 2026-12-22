@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.94",
+    "version": "1.19.95",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.94",
-    "css": "style.css?v=1.19.94",
+    "js": "bundle.js?v=1.19.95",
+    "css": "style.css?v=1.19.95",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.94：移除总预览文字的硬编码字体，跟随主题字体变化。"
+        "message": "版本 1.19.95：slogan 不再要求输出 ✦❋；slogan 面板新增「兼容旧版去掉 ✦❋」开关（默认开）。"
     }
 }
