@@ -23,6 +23,7 @@
     "test:dom": "node test/stream-harness.mjs && node test/home-harness.mjs && node test/model-harness.mjs && node test/scrollbar-harness.mjs && node test/placeholder-harness.mjs && node test/day-night-harness.mjs",
     "test:ui": "node test/ui/run.mjs",
     "test:all": "npm run typecheck && npm run test && npm run test:ui && npm run test:dom",
+    "test:regression": "node test/regression/run.mjs",
     "release:check": "node scripts/release-check.mjs"
   },
   "devDependencies": {

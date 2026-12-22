@@ -1,5 +1,6 @@
 # 模块地图（代码导读）
 
+> 改动「输入 -> 延后保存/渲染」类功能前，先读 [`BATCH_SAVE_RULES.md`](BATCH_SAVE_RULES.md)；老版本点「更新后端与前端」失败的版本分诊见 [`OLD_VERSION_UPGRADE.md`](OLD_VERSION_UPGRADE.md)。
 > 快照：1.19.73（模块地图部分可能早于最新重构；路径以当前目录为准）。给「想找某个功能在哪个文件」的人（包括 AI 下个会话）用。
 > 运行时酒馆加载 `bundle.js` + `style.css` + 当前语言 `locales/<locale>.json`；「测试中」相关 chunk
 > 在打开设置/开发工具时才从根目录的 `stmd-*.js` 加载。`modules/` 下的文件是 esbuild 源码输入，
