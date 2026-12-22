@@ -6,6 +6,7 @@
  *   - 包含提示词管理与各扩展在 prompt 上做的最终修改（含 ChatSquash）；
  *   - dryRun=true 时 Generate 在发请求前 return，不会调用模型。
  */
+import { t } from './shared/messages.js';
 
 const OVERLAY_ID = 'stmd-prompt-viewer';
 const STYLE_ID = 'stmd-prompt-viewer-style';
@@ -168,8 +169,8 @@ function contentToText(content) {
                 parts.push(part);
             } else if (part && typeof part === 'object') {
                 if (typeof part.text === 'string') parts.push(part.text);
-                else if (part.type === 'image_url') parts.push('[图片]');
-                else if (part.type === 'video_url') parts.push('[视频]');
+                else if (part.type === 'image_url') parts.push(t('promptViewer.imagePlaceholder'));
+                else if (part.type === 'video_url') parts.push(t('promptViewer.videoPlaceholder'));
                 else parts.push(JSON.stringify(part, null, 2));
             }
         }
@@ -185,7 +186,7 @@ function contentToText(content) {
 function messageToText(message) {
     const parts = [contentToText(message?.content)];
     if (message?.tool_calls?.length) {
-        parts.push(`[工具调用]\n${JSON.stringify(message.tool_calls, null, 2)}`);
+        parts.push(`${t('promptViewer.toolCalls')}\n${JSON.stringify(message.tool_calls, null, 2)}`);
     }
     if (message?.tool_call_id) parts.push(`[tool_call_id] ${message.tool_call_id}`);
     return parts.filter(Boolean).join('\n\n');
@@ -193,7 +194,7 @@ function messageToText(message) {
 
 function previewOf(text) {
     const oneLine = String(text || '').replace(/\s+/g, ' ').trim();
-    if (!oneLine) return '（空内容）';
+    if (!oneLine) return t('promptViewer.emptyContent');
     return oneLine.length > 100 ? `${oneLine.slice(0, 100)}…` : oneLine;
 }
 
@@ -288,11 +289,11 @@ export const PromptViewer = {
         item.className = 'list-group-item flex-container flexGap5 interactable';
         item.setAttribute('role', 'button');
         item.setAttribute('tabindex', '0');
-        item.title = '查看当前发送的提示词（虚拟请求，不会发给 AI）';
+        item.title = t('promptViewer.menuTitle');
         const icon = document.createElement('div');
         icon.className = 'fa-fw fa-solid fa-file-invoice extensionsMenuExtensionButton';
         const label = document.createElement('span');
-        label.textContent = '查看提示词';
+        label.textContent = t('promptViewer.title');
         item.append(icon, label);
         wrap.append(item);
         menu.append(wrap);
@@ -309,26 +310,26 @@ export const PromptViewer = {
         overlay.id = OVERLAY_ID;
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-modal', 'true');
-        overlay.setAttribute('aria-label', '查看提示词');
+        overlay.setAttribute('aria-label', t('promptViewer.title'));
         overlay.innerHTML = `
             <div class="stmd-pv-dialog" tabindex="-1">
                 <div class="stmd-pv-head">
                     <i class="fa-solid fa-file-invoice"></i>
-                    <b>查看提示词</b>
-                    <small>虚拟请求 · 不会发给 AI</small>
-                    <button type="button" class="stmd-pv-close" title="关闭 (Esc)" aria-label="关闭">×</button>
+                    <b>${t('promptViewer.title')}</b>
+                    <small>${t('promptViewer.subtitle')}</small>
+                    <button type="button" class="stmd-pv-close" title="${t('promptViewer.closeTitle')}" aria-label="${t('common.close')}">×</button>
                 </div>
                 <div class="stmd-pv-toolbar">
-                    <div class="stmd-pv-summary">正在组装提示词…</div>
+                    <div class="stmd-pv-summary">${t('promptViewer.assembling')}</div>
                     <div class="stmd-pv-actions">
-                        <button type="button" class="menu_button" data-pv-action="refresh">刷新</button>
-                        <button type="button" class="menu_button" data-pv-action="toggle-all">展开全部</button>
-                        <button type="button" class="menu_button" data-pv-action="copy-all">复制全部</button>
+                        <button type="button" class="menu_button" data-pv-action="refresh">${t('common.refresh')}</button>
+                        <button type="button" class="menu_button" data-pv-action="toggle-all">${t('common.expandAll')}</button>
+                        <button type="button" class="menu_button" data-pv-action="copy-all">${t('common.copyAll')}</button>
                     </div>
                 </div>
                 <div class="stmd-pv-status" aria-live="polite"></div>
                 <div class="stmd-pv-list"></div>
-                <div class="stmd-pv-foot">dry-run：只组装当前提示词，不会调用模型，也不会写入聊天。</div>
+                <div class="stmd-pv-foot">${t('promptViewer.footer')}</div>
             </div>`;
         document.body.appendChild(overlay);
         this._overlay = overlay;
@@ -409,10 +410,10 @@ export const PromptViewer = {
         this._loading = busy;
         if (this._refreshBtn) {
             this._refreshBtn.disabled = busy;
-            this._refreshBtn.textContent = busy ? '正在模拟…' : '刷新';
+            this._refreshBtn.textContent = busy ? t('promptViewer.simulating') : t('common.refresh');
         }
-        if (this._summary) this._summary.textContent = text || (busy ? '正在组装提示词…' : '');
-        if (this._status) this._status.textContent = busy ? '正在发送虚拟请求，捕获提示词…（不会调用模型）' : '';
+        if (this._summary) this._summary.textContent = text || (busy ? t('promptViewer.assembling') : '');
+        if (this._status) this._status.textContent = busy ? t('promptViewer.capturing') : '';
         if (this._overlay) this._overlay.setAttribute('aria-busy', busy ? 'true' : 'false');
     },
 
@@ -422,14 +423,14 @@ export const PromptViewer = {
         this._list.replaceChildren();
         if (this._summary) {
             this._summary.textContent = totalTokens === null
-                ? `${rows.length} 条消息`
-                : `${rows.length} 条消息 · 约 ${totalTokens} tokens`;
+                ? t('promptViewer.messages', { count: rows.length })
+                : t('promptViewer.messagesTokens', { count: rows.length, tokens: totalTokens });
         }
-        if (this._toggleAllBtn) this._toggleAllBtn.textContent = '展开全部';
+        if (this._toggleAllBtn) this._toggleAllBtn.textContent = t('common.expandAll');
         if (!rows.length) {
             const empty = document.createElement('div');
             empty.className = 'stmd-pv-empty';
-            empty.textContent = '没有捕获到提示词。请先打开一个角色聊天后再试。';
+            empty.textContent = t('promptViewer.noCaptured');
             this._list.append(empty);
             return;
         }
@@ -456,7 +457,7 @@ export const PromptViewer = {
             const content = document.createElement('pre');
             content.className = 'stmd-pv-content';
             content.hidden = true;
-            content.textContent = row.content || '（空内容）';
+            content.textContent = row.content || t('promptViewer.emptyContent');
             item.append(head, content);
             this._list.append(item);
         });
@@ -466,12 +467,12 @@ export const PromptViewer = {
         if (!this._overlay || this._loading) return;
         const ctx = context();
         if (!ctx?.generate || !ctx.eventSource || !ctx.eventTypes?.GENERATE_AFTER_DATA) {
-            this._status && (this._status.textContent = '拿不到酒馆上下文，无法查看提示词。');
+            this._status && (this._status.textContent = t('promptViewer.noContext'));
             return;
         }
         if (typeof ctx.isGenerating === 'function' && ctx.isGenerating()) {
-            this._summary && (this._summary.textContent = '当前正在生成回复');
-            this._status && (this._status.textContent = '请等这次生成结束后，再点「刷新」。');
+            this._summary && (this._summary.textContent = t('promptViewer.generating'));
+            this._status && (this._status.textContent = t('promptViewer.generatingHint'));
             return;
         }
         const seq = ++this._seq;
@@ -486,7 +487,7 @@ export const PromptViewer = {
             await ctx.generate('normal', {}, true);
         } catch (error) {
             if (seq !== this._seq || !this._overlay) return;
-            this._setBusy(false, '捕获失败');
+            this._setBusy(false, t('promptViewer.captureFailed'));
             this._status && (this._status.textContent = String(error?.message || error));
             return;
         } finally {
@@ -496,8 +497,8 @@ export const PromptViewer = {
         const prompt = captured?.prompt;
         const source = Array.isArray(prompt) ? prompt : (typeof prompt === 'string' ? [{ role: 'prompt', content: prompt }] : []);
         if (!source.length) {
-            this._setBusy(false, '没有可查看的提示词');
-            this._status && (this._status.textContent = '请先打开一个角色聊天；dry-run 需要当前角色与提示词上下文。');
+            this._setBusy(false, t('promptViewer.noPrompt'));
+            this._status && (this._status.textContent = t('promptViewer.needChat'));
             this._renderRows([], null);
             return;
         }
@@ -519,7 +520,7 @@ export const PromptViewer = {
         if (seq !== this._seq || !this._overlay) return;
         this._setBusy(false, '');
         this._renderRows(rows, total);
-        if (this._status) this._status.textContent = '已捕获当前提示词（没有调用模型）。';
+        if (this._status) this._status.textContent = t('promptViewer.captured');
     },
 
     toggleRow(row, open) {
@@ -536,16 +537,16 @@ export const PromptViewer = {
         const rows = [...this._list.querySelectorAll('.stmd-pv-row')];
         const expand = rows.some((row) => !row.classList.contains('open'));
         rows.forEach((row) => this.toggleRow(row, expand));
-        if (this._toggleAllBtn) this._toggleAllBtn.textContent = expand ? '收起全部' : '展开全部';
+        if (this._toggleAllBtn) this._toggleAllBtn.textContent = expand ? t('common.collapseAll') : t('common.expandAll');
     },
 
     async copyAll() {
         if (!this._rows.length) {
-            toast('目前没有可复制的提示词', 'warning');
+            toast(t('promptViewer.noRowsToCopy'), 'warning');
             return;
         }
         const text = this._rows.map((row, index) => `===== ${index + 1}. ${row.role} =====\n${row.content}`).join('\n\n');
         const ok = await copyText(text);
-        toast(ok ? '已复制全部提示词' : '复制失败，请手动选中内容复制', ok ? 'success' : 'error');
+        toast(ok ? t('promptViewer.copiedAll') : t('promptViewer.copyFailed'), ok ? 'success' : 'error');
     },
 };

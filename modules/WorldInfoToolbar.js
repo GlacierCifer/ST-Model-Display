@@ -12,6 +12,7 @@
 import * as script from '../../../../../script.js';
 import { extension_settings } from '../../../../extensions.js';
 import { debug } from './util.js';
+import { t } from './shared/messages.js';
 
 const DEFAULTS = { wiToolbar: true };
 const ROOT_CLASS = 'stmd-wi-toolbar';
@@ -20,19 +21,19 @@ const MORE_CLASS = 'stmd-wi-more';
 const FOLD_ROW_CLASS = 'stmd-wi-fold-row';
 
 const BOOK_ITEMS = [
-    ['world_import_button', '导入世界书'],
-    ['world_popup_export', '导出'],
-    ['world_popup_name_button', '重命名'],
-    ['world_duplicate', '复制本书'],
-    ['world_popup_delete', '删除本书'],
+    ['world_import_button', 'worldInfoToolbar.importBook'],
+    ['world_popup_export', 'worldInfoToolbar.export'],
+    ['world_popup_name_button', 'worldInfoToolbar.rename'],
+    ['world_duplicate', 'worldInfoToolbar.duplicateBook'],
+    ['world_popup_delete', 'worldInfoToolbar.deleteBook'],
 ];
 
 const ENTRY_ITEMS = [
-    ['OpenAllWIEntries', '展开全部'],
-    ['CloseAllWIEntries', '收起全部'],
-    ['world_backfill_memos', '用关键词回填标题'],
-    ['world_apply_current_sorting', '把当前排序写回 Order'],
-    ['world_refresh', '刷新列表'],
+    ['OpenAllWIEntries', 'common.expandAll'],
+    ['CloseAllWIEntries', 'common.collapseAll'],
+    ['world_backfill_memos', 'worldInfoToolbar.backfill'],
+    ['world_apply_current_sorting', 'worldInfoToolbar.applySorting'],
+    ['world_refresh', 'worldInfoToolbar.refreshList'],
 ];
 
 function getSettings() {
@@ -111,8 +112,8 @@ export const WorldInfoToolbar = {
         };
         this._state = state;
 
-        this.buildGroup(state, 'book', '#world_create_button', BOOK_ITEMS, '书的操作');
-        this.buildGroup(state, 'entry', '#world_popup_new', ENTRY_ITEMS, '条目操作');
+        this.buildGroup(state, 'book', '#world_create_button', BOOK_ITEMS, 'worldInfoToolbar.bookActions');
+        this.buildGroup(state, 'entry', '#world_popup_new', ENTRY_ITEMS, 'worldInfoToolbar.entryActions');
 
         state.onPointerDown = (event) => {
             if (!state.menus.some((menu) => !menu.hidden)) return;
@@ -143,7 +144,7 @@ export const WorldInfoToolbar = {
         menu.classList.toggle('stmd-wi-light', isLightTheme());
         menu.dataset.stmdMenu = id;
         menu.hidden = true;
-        menu.innerHTML = `<div class="stmd-wi-menu-title">${title}</div>`;
+        menu.innerHTML = `<div class="stmd-wi-menu-title">${t(title)}</div>`;
 
         for (const [nodeId, label] of items) {
             const node = document.getElementById(nodeId);
@@ -152,7 +153,7 @@ export const WorldInfoToolbar = {
             const rowEl = document.createElement('div');
             rowEl.className = 'stmd-wi-menu-row';
             rowEl.dataset.for = nodeId;
-            rowEl.innerHTML = `<span class="stmd-wi-menu-label">${label}</span><span class="stmd-wi-menu-slot"></span>`;
+            rowEl.innerHTML = `<span class="stmd-wi-menu-label">${t(label)}</span><span class="stmd-wi-menu-slot"></span>`;
             const slot = rowEl.querySelector('.stmd-wi-menu-slot');
 
             const placeholder = document.createComment(`stmd-wi-toolbar-${nodeId}`);
@@ -171,8 +172,8 @@ export const WorldInfoToolbar = {
         if (id === 'entry') {
             const foldRow = document.createElement('div');
             foldRow.className = `stmd-wi-menu-row ${FOLD_ROW_CLASS}`;
-            foldRow.innerHTML = `<span class="stmd-wi-menu-label">折叠显示…</span><span class="stmd-wi-fold-count"></span>`;
-            foldRow.title = '选择要在条目里折叠的字段';
+            foldRow.innerHTML = `<span class="stmd-wi-menu-label">${t('worldInfoToolbar.foldDisplay')}</span><span class="stmd-wi-fold-count"></span>`;
+            foldRow.title = t('worldInfoToolbar.foldTitle');
             foldRow.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -191,10 +192,10 @@ export const WorldInfoToolbar = {
         const button = document.createElement('div');
         button.className = `menu_button ${MORE_CLASS}`;
         button.dataset.stmdMore = id;
-        button.title = id === 'book' ? '更多书的操作' : '条目的工具';
+        button.title = t(id === 'book' ? 'worldInfoToolbar.moreBook' : 'worldInfoToolbar.entryTools');
         button.setAttribute('role', 'button');
         button.tabIndex = 0;
-        button.textContent = '工具';
+        button.textContent = t('worldInfoToolbar.tools');
         button.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();

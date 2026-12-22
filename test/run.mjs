@@ -1960,11 +1960,21 @@ test('messages：集中表每条中英文齐全、占位符对齐，t() 按 loca
             messageT('worldInfo.foldBar', { count: 3, action: messageT('common.collapse') }),
             'Collapsed 3 items · Collapse',
         );
+        assert.equal(messageT('promptViewer.title'), 'View prompt');
+        assert.equal(messageT('promptViewer.messages', { count: 2 }), '2 messages');
+        assert.equal(
+            messageT('promptViewer.messagesTokens', { count: 2, tokens: 120 }),
+            '2 messages · about 120 tokens',
+        );
+        assert.equal(messageT('promptViewer.captured'), 'Captured the current prompt (the model was not called).');
+        assert.equal(messageT('worldInfoToolbar.duplicateBook'), 'Duplicate this book');
+        assert.equal(messageT('worldInfoToolbar.tools'), 'Tools');
         globalThis.SillyTavern = { getContext: () => ({ getCurrentLocale: () => 'zh-cn' }) };
         assert.equal(
             messageT('worldInfo.foldBar', { count: 3, action: messageT('common.show') }),
             '已折叠 3 项 · 显示',
         );
+        assert.equal(messageT('promptViewer.messages', { count: 2 }), '2 条消息');
         assert.equal(messageT('no.such.key'), 'no.such.key');
     } finally {
         globalThis.SillyTavern = old;

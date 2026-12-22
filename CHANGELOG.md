@@ -1,3 +1,12 @@
+## 1.19.62 — 2026-12-22
+
+### 文案集中化：迁移 PromptViewer、WorldInfoToolbar
+
+- PromptViewer 的菜单项、标题、按钮、状态、错误提示与动态消息统计全部改用 messages.js 的 t()；动态计数用 {count}/{tokens} 占位，不再依赖 DOM 观察器或旧词典。
+- messages.js 增加若干通用按钮词条（刷新/关闭/展开全部/收起全部/复制全部）和 promptViewer.* 词条；原先散落的 20 多条中文提示也有了英文。
+- WorldInfoToolbar 的书级/条目级菜单标签、组标题、「工具」按钮、折叠显示入口全部改用 t()；数组只存 key，渲染时按当前语言取文。
+- 测试补 promptViewer / worldInfoToolbar 的英文、中文和变量替换断言。
+
 ## 1.19.61 — 2026-12-22
 
 ### 文案集中化试点：messages.js + t()
