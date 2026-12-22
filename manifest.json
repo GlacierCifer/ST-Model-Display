@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.86",
+    "version": "1.19.87",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.86",
-    "css": "style.css?v=1.19.86",
+    "js": "bundle.js?v=1.19.87",
+    "css": "style.css?v=1.19.87",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.86：修复批量开关后拖动/编辑正则条目会把已关闭条目重新显示为开启的问题。"
+        "message": "版本 1.19.87：配合小优化集 0.8.107，新增「关闭的正则条目编辑/拖动不重渲染整楼」文案。"
     }
 }
