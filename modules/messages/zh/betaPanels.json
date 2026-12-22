@@ -135,7 +135,7 @@
   "betaPanels.layout.note": "相对于原本居中位置的正/负偏移：正 X 向右，正 Y 向下。缩放以元素中心为原点；X/Y 范围 -500~500，缩放 10~400%。只影响打开酒馆时的启动画面。",
   "betaPanels.layout.preview": "启动画面示意",
   "betaPanels.layout.previewDefaultText": "初始化中…",
-  "betaPanels.layout.previewNote": "示意会跟着输入变化；实际大小取决于屏幕，保存后刷新页面生效。",
+  "betaPanels.layout.previewNote": "示意按当前浏览器视口的宽高等比缩小绘制；横竖屏或窗口大小变了会自动跟着更新。实际大小取决于屏幕，保存后刷新页面生效。",
   "betaPanels.layout.reset": "重置位置/大小",
   "betaPanels.layout.resetDone": "已重置为默认位置和大小。",
   "betaPanels.layout.save": "保存位置/大小",

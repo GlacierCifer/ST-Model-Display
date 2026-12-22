@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.89",
+    "version": "1.19.90",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.89",
-    "css": "style.css?v=1.19.89",
+    "js": "bundle.js?v=1.19.90",
+    "css": "style.css?v=1.19.90",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.89：启动画面的 Logo / 齿轮可用符号或文字；三项都能调位置与缩放。"
+        "message": "版本 1.19.90：启动画面示意改用当前浏览器视口的真实比例，随窗口/横竖屏变化自动更新。"
     }
 }

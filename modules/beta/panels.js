@@ -292,13 +292,13 @@ function renderSplashCustomPanel(body) {
         ? `<img id="stmd_gear_preview" class="${gearSpin ? 'fa-spin' : ''}" src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="${t('betaPanels.gear.alt')}" style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">`
         : `<div id="stmd_gear_preview" aria-hidden="true" style="${previewBox}"><i class="fa-solid fa-gear fa-spin" style="font-size:2.5rem;opacity:.8;"></i></div>`;
     const logoPreviewInner = logoSymbol
-        ? `<span style="font-size:40px;line-height:1;font-weight:700;">${escapeHtml(logoSymbol)}</span>`
-        : `<img src="/img/stmd-logo.png?t=${Number(body?.customLogo?.updatedAt) || 0}" alt="" style="width:70px;max-height:54px;object-fit:contain;">`;
+        ? `<span style="font-size:72px;line-height:1;font-weight:700;white-space:pre;">${escapeHtml(logoSymbol)}</span>`
+        : `<img src="/img/stmd-logo.png?t=${Number(body?.customLogo?.updatedAt) || 0}" alt="" style="width:min(150px, 50vw);height:auto;object-fit:contain;filter:drop-shadow(0 4px 8px rgba(0,0,0,.3));">`;
     const gearPreviewInner = gearSymbol
-        ? `<span style="font-size:28px;line-height:1;">${escapeHtml(gearSymbol)}</span>`
+        ? `<span style="line-height:1;">${escapeHtml(gearSymbol)}</span>`
         : (gear.custom
-            ? `<img src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="" style="width:32px;height:32px;object-fit:contain;">`
-            : `<i class="fa-solid fa-gear ${gearSpin ? 'fa-spin' : ''}" style="font-size:28px;opacity:.85;"></i>`);
+            ? `<img src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="" style="display:block;width:100%;height:100%;object-fit:contain;">`
+            : `<i class="fa-solid fa-gear" style="opacity:.85;"></i>`);
     const layoutRow = (key) => {
         const l = layoutOf(key);
         return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;">
@@ -357,10 +357,14 @@ function renderSplashCustomPanel(body) {
 
                             <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.layout.section')}</b></div>
                             <div class="stmd-beta-note">${t('betaPanels.layout.preview')}</div>
-                            <div id="stmd_splash_preview" style="height:220px;overflow:hidden;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:linear-gradient(180deg, rgba(32,32,40,.92), rgba(32,32,40,.75));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;">
-                                <div id="stmd_preview_logo" style="display:flex;align-items:center;justify-content:center;line-height:1;">${logoPreviewInner}</div>
-                                <div id="stmd_preview_gear" style="display:flex;align-items:center;justify-content:center;line-height:1;">${gearPreviewInner}</div>
-                                <div id="stmd_preview_text" style="text-align:center;white-space:pre-line;font-size:14px;">${escapeHtml(text || t('betaPanels.layout.previewDefaultText'))}</div>
+                            <div id="stmd_splash_preview_wrap" style="width:100%;display:flex;justify-content:center;">
+                                <div id="stmd_splash_preview" style="position:relative;overflow:hidden;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(32,32,40,.85);">
+                                    <div id="stmd_splash_stage" style="position:absolute;left:0;top:0;transform-origin:top left;width:100vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4rem;background:linear-gradient(180deg, rgba(32,32,40,.92), rgba(32,32,40,.75));color:#fff;">
+                                        <div id="stmd_preview_logo" style="display:flex;align-items:center;justify-content:center;line-height:1;">${logoPreviewInner}</div>
+                                        <div id="stmd_preview_gear" class="${gearSpin ? 'fa-spin' : ''}" style="display:flex;align-items:center;justify-content:center;line-height:1;font-size:3em;width:2em;height:2em;">${gearPreviewInner}</div>
+                                        <div id="stmd_preview_text" style="margin:0;text-align:center;white-space:pre-line;font-size:1.25rem;font-weight:500;opacity:.9;letter-spacing:0.02em;">${escapeHtml(text || t('betaPanels.layout.previewDefaultText'))}</div>
+                                    </div>
+                                </div>
                             </div>
                             <div class="stmd-beta-note">${t('betaPanels.layout.previewNote')}</div>
                             ${layoutRow('logo')}
@@ -614,6 +618,42 @@ function bindSplashCustomPanel(feature, module, panel) {
             el.style.scale = String(item.scale / 100);
         }
     };
+    // 示意用当前浏览器视口的真实宽高来画，再整体等比缩到面板能放下的尺寸——不是固定 220px 的假比例。
+    const previewWrap = panel.querySelector('#stmd_splash_preview_wrap');
+    const previewViewport = panel.querySelector('#stmd_splash_preview');
+    const previewStage = panel.querySelector('#stmd_splash_stage');
+    const fitSplashPreview = () => {
+        const width = previewWrap?.clientWidth || 0;
+        if (!width || !previewViewport || !previewStage) return;
+        const vw = Math.max(1, window.innerWidth);
+        const vh = Math.max(1, window.innerHeight);
+        const maxHeight = Math.min(480, Math.max(180, Math.round(vh * 0.55)));
+        const scale = Math.min(width / vw, maxHeight / vh);
+        previewViewport.style.width = `${Math.round(vw * scale)}px`;
+        previewViewport.style.height = `${Math.round(vh * scale)}px`;
+        previewStage.style.width = `${vw}px`;
+        previewStage.style.height = `${vh}px`;
+        previewStage.style.transform = `scale(${scale})`;
+    };
+    fitSplashPreview();
+    if (typeof ResizeObserver !== 'undefined' && previewWrap) {
+        const previewObserver = new ResizeObserver(() => {
+            if (!previewWrap.isConnected) {
+                previewObserver.disconnect();
+                return;
+            }
+            fitSplashPreview();
+        });
+        previewObserver.observe(previewWrap);
+    }
+    const onPreviewResize = () => {
+        if (!previewWrap?.isConnected) {
+            window.removeEventListener('resize', onPreviewResize);
+            return;
+        }
+        fitSplashPreview();
+    };
+    window.addEventListener('resize', onPreviewResize);
     for (const key of ['logo', 'gear', 'text']) {
         for (const axis of ['x', 'y', 'scale']) {
             layoutInputs[key][axis]?.addEventListener('input', applySplashPreview);

@@ -135,7 +135,7 @@
   "betaPanels.layout.note": "Offset relative to the original centered position: positive X moves right, positive Y moves down. Scaling is centered on the element; X/Y range -500~500, scale 10~400%. Affects only the startup splash screen.",
   "betaPanels.layout.preview": "Splash screen preview",
   "betaPanels.layout.previewDefaultText": "Initializing…",
-  "betaPanels.layout.previewNote": "The preview follows your input; actual size depends on the screen. Refresh the page to apply saved values.",
+  "betaPanels.layout.previewNote": "The preview is drawn proportionally from the current browser viewport width and height; it follows window and orientation changes. Actual size depends on the screen; refresh the page to apply saved values.",
   "betaPanels.layout.reset": "Reset position / size",
   "betaPanels.layout.resetDone": "Position and size reset to defaults.",
   "betaPanels.layout.save": "Save position / size",
