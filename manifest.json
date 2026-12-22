@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.85",
+    "version": "1.19.86",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.85",
-    "css": "style.css?v=1.19.85",
+    "js": "bundle.js?v=1.19.86",
+    "css": "style.css?v=1.19.86",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.85：世界书编辑也改为批量保存；离开条目区、切换世界书或收起面板时才保存一次。"
+        "message": "版本 1.19.86：修复批量开关后拖动/编辑正则条目会把已关闭条目重新显示为开启的问题。"
     }
 }

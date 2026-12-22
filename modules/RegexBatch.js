@@ -5,9 +5,10 @@
  * 重建整份正则列表、重新格式化整楼。连续拨 5 个开关 = 整楼重渲染 5 遍，长聊天很卡。
  *
  * 这里在捕获阶段拦下 .disable_regex 的 input（以及旁边的开关图标点击）：
- *   - 先把这次改动记进 pending（页面上的勾选状态照常更新），不交给酒馆的即时保存；
- *   - 等正则面板 / 扩展设置面板关掉后，统一写回脚本对象、按类型保存，并只 reloadCurrentChat() 一次。
- * 开关是 [misc_beautify.display] regexBatch（默认开）；成功后是否 toast 由 regexBatchNotify 控。
+ *   - 先把 script.disabled 立刻写进内存（不落盘、不 reload），这样拖动/编辑等任何会
+ *     loadRegexScripts() 重画列表的操作都读到新状态，不会把刚才关掉的条目画回开启；
+ *   - 等正则面板 / 扩展设置面板关掉后，统一按类型 saveScriptsByType，并只 reloadCurrentChat() 一次。
+ * 开关是 [misc_beautify.display] regexBatch（默认开）；成功后是否 toast 由 batchNotify 控。
  * 不碰酒馆源码，不碰正则数据格式。
  */
 import * as script from '../../../../../script.js';
@@ -85,6 +86,11 @@ function inputTarget(target) {
 }
 
 function record(input, type, id, disabled) {
+    // 立刻写进内存里的脚本对象：拖动/编辑/新增/删除等任何会 loadRegexScripts() 的操作，
+    // 都会按 script.disabled 重画开关。若等关面板才写回，这些重画会把刚关掉的条目画回开启。
+    // 落盘（saveScriptsByType）和 reloadCurrentChat 仍然推迟到关面板时统一做。
+    const object = findScript(type, id);
+    if (object) object.disabled = Boolean(disabled);
     pending.set(`${type}:${id}`, { type, id, disabled: Boolean(disabled) });
     scheduleCheck();
 }
