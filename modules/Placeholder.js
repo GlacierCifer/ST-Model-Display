@@ -14,7 +14,7 @@ import { PLACEHOLDER_WORLDBOOK_LEGACY_LABELS } from './shared/legacy-ui-ids.js';
 const PLACEHOLDER_SHOWN_RE = /:not\(\s*:placeholder-shown\s*\)|:placeholder-shown/gi;
 
 /** 我们自己插的两个 <style>，扫样式表时要跳过，避免命中自身 */
-const OWN_STYLE_IDS = ['worldbook-slogan-native-style', 'worldbook-slogan-svg-style'];
+const OWN_STYLE_IDS = ['worldbook-slogan-native-style', 'worldbook-slogan-svg-style', 'worldbook-slogan-font-style'];
 
 const SVG_DATA_URL_RE = /^data:image\/svg\+xml/i;
 
@@ -79,6 +79,7 @@ export const PlaceholderModule = {
         get sloganPrompt() { return t('placeholder.defaultSloganPrompt'); },
         sloganPosition: 'append_last_user', // 新增：默认位置设为追加到最后一条用户消息
         stripSloganPrefix: true, // 旧版 prompt 会在 slogan 开头输出 ✦❋；新版不再要求输出，开关只负责兼容旧聊天记录
+        sloganFontSize: 0, // 0 = 跟随主题；>0 = 只改 slogan 占位文字的字号（px）
     }),
     currentSlogan: null,
     isSwitchingCharacter: false,
@@ -197,6 +198,10 @@ export const PlaceholderModule = {
             clearTimeout(this._customApplyTimer);
             this._customApplyTimer = null;
         }
+        if (this._sloganFontSizeTimer) {
+            clearTimeout(this._sloganFontSizeTimer);
+            this._sloganFontSizeTimer = null;
+        }
         if (this._headObserver) {
             this._headObserver.disconnect();
             this._headObserver = null;
@@ -227,6 +232,35 @@ export const PlaceholderModule = {
         if (!slogan) return '';
         if (this.getSettings().stripSloganPrefix === false) return slogan;
         return slogan.replace(/^\s*✦❋\s*/, '').trim();
+    },
+
+    /** 只对自动 slogan 生效；0 表示跟随主题。 */
+    sloganFontSize() {
+        if (this.getSettings().placeholderSource !== 'auto') return 0;
+        const n = Number(this.getSettings().sloganFontSize);
+        return Number.isFinite(n) && n > 0 ? Math.min(96, Math.max(6, Math.round(n))) : 0;
+    },
+
+    /** 单独给 slogan 占位文字加字号，不碰输入框里用户打的字和其它内容。 */
+    applySloganFontSize(beforeRule) {
+        const px = this.sloganFontSize();
+        if (!px) return;
+        let styleTag = document.getElementById('worldbook-slogan-font-style');
+        if (!styleTag) {
+            styleTag = document.createElement('style');
+            styleTag.id = 'worldbook-slogan-font-style';
+            document.head.appendChild(styleTag);
+        }
+        const selectors = [
+            'textarea#send_textarea::placeholder',
+            'textarea#send_textarea:focus::placeholder',
+            'textarea#send_textarea::-webkit-input-placeholder',
+            'textarea#send_textarea:focus::-webkit-input-placeholder',
+        ];
+        let css = `${selectors.join(',\n')} { font-size: ${px}px !important; }\n`;
+        // 主题用 ::before/::after 承载 slogan 时，字号要跟着它自己的伪元素选择器走。
+        if (beforeRule?.selectorText) css += `${beforeRule.selectorText} { font-size: ${px}px !important; }\n`;
+        styleTag.textContent = css;
     },
 
     setAutoSlogan(text) {
@@ -292,6 +326,7 @@ export const PlaceholderModule = {
         // 折行压成空格：JSON.stringify 的 \n 在 CSS 字符串里会被当成字符 n
         const contentLiteral = JSON.stringify(String(placeholderText).replace(/\r?\n/g, ' '));
         const beforeRule = this.findPlaceholderBeforeRule();
+        this.applySloganFontSize(beforeRule);
 
         // 优先判定是否有纯粹的伪元素渲染
         if (beforeRule) {
@@ -343,7 +378,10 @@ export const PlaceholderModule = {
             if (maskInfo?.overrideOpacity) cssFixes += 'opacity: revert !important;\n';
             if (maskInfo?.overrideColor) cssFixes += 'color: revert !important;\n';
             if (maskInfo?.overrideFill) cssFixes += '-webkit-text-fill-color: revert !important;\n';
-            if (maskInfo?.overrideFontSize) cssFixes += 'font-size: revert !important;\n';
+            const sloganFontSize = this.sloganFontSize();
+            if (maskInfo?.overrideFontSize) cssFixes += sloganFontSize
+                ? `font-size: ${sloganFontSize}px !important;\n`
+                : 'font-size: revert !important;\n';
 
             // :focus 那一条也要写：主题常把 ::placeholder 和 :focus::placeholder 一起设成透明，
             // 只压前一条的话，点进输入框文案又不见了。
@@ -802,6 +840,11 @@ export const PlaceholderModule = {
                         <input type="checkbox" id="slogan_strip_prefix" ${s.stripSloganPrefix !== false ? 'checked' : ''}>
                         <span>${t('placeholder.stripSloganPrefix')}</span>
                     </label>
+                    <p class="sub-label" title="${t('placeholder.sloganFontSizeTitle')}">${t('placeholder.sloganFontSizeLabel')}
+                        <input type="number" id="slogan_font_size_input" class="text_pole" min="6" max="96" step="1"
+                            value="${Number(s.sloganFontSize) > 0 ? Number(s.sloganFontSize) : ''}"
+                            placeholder="${t('placeholder.sloganFontSizePlaceholder')}" style="width:7.5em;">
+                    </p>
                 </div>
                 <div id="placeholder_panel_worldbook" class="placeholder-panel" style="${s.placeholderSource === 'worldbook' ? '' : 'display: none;'}"><p class="sub-label">${t('placeholder.worldbookEntryLabel')}</p><textarea id="worldbook_placeholder_input" class="text_pole" rows="3" placeholder="${t('placeholder.worldbookLoading')}"></textarea></div>
             <hr></div>`;
@@ -843,6 +886,19 @@ export const PlaceholderModule = {
             this.getSettings().stripSloganPrefix = e.currentTarget.checked;
             script.saveSettingsDebounced();
             if (this.getSettings().placeholderSource === 'auto') this.tryExtractSloganFromLatestMessage();
+        });
+        $(document).on('input', '#slogan_font_size_input', e => {
+            const raw = e.currentTarget.value.trim();
+            const n = Number(raw);
+            this.getSettings().sloganFontSize = raw !== '' && Number.isFinite(n) && n > 0
+                ? Math.min(96, Math.max(6, Math.round(n)))
+                : 0;
+            script.saveSettingsDebounced();
+            clearTimeout(this._sloganFontSizeTimer);
+            this._sloganFontSizeTimer = setTimeout(() => {
+                this._sloganFontSizeTimer = null;
+                if (this.getSettings().enabled && this.getSettings().placeholderSource === 'auto') this.applyLogic();
+            }, 200);
         });
         $(document).on('input', '#worldbook_placeholder_input', e => {
             const content = $(e.currentTarget).val();

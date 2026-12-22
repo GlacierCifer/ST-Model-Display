@@ -21,5 +21,8 @@
   "placeholder.worldbookLoading": "Loading from World Info...",
   "placeholder.worldbookNotFound": "No \"Input box\" entry found; enter content to create one.",
   "placeholder.stripSloganPrefix": "Legacy slogan compatibility: strip the leading ✦❋",
-  "placeholder.stripSloganPrefixTitle": "Older prompts asked the model to start slogan content with ✦❋; new prompts no longer do. Keep this on to strip those two marks from old chat records. New records are not affected."
+  "placeholder.stripSloganPrefixTitle": "Older prompts asked the model to start slogan content with ✦❋; new prompts no longer do. Keep this on to strip those two marks from old chat records. New records are not affected.",
+  "placeholder.sloganFontSizeLabel": "Slogan font size:",
+  "placeholder.sloganFontSizePlaceholder": "Theme default",
+  "placeholder.sloganFontSizeTitle": "Adjusts only the auto-extracted slogan placeholder text. Your typed text and all other fonts are unaffected. Range 6–96; leave empty or 0 to follow the theme."
 }

@@ -1,3 +1,14 @@
+## 1.19.96 — 2026-12-23
+
+### 新增（slogan 单独调字号）
+
+- slogan 面板（自动提取那一块）新增「slogan 字号」数值输入：6–96px，留空/0 = 跟随主题（默认）。
+  只作用于 `placeholderSource === 'auto'` 的 slogan 占位文字；`custom` / 世界书来源不受影响，输入框里用户打的字也不受影响。
+- 原生 `::placeholder` 通过 `worldbook-slogan-font-style` 里的 `font-size: Npx !important` 覆盖；
+  主题用 `::before` / `::after` 承载 slogan 时也会把它的伪元素选择器一起写进去。
+  主题用 `font-size: 0` 隐藏原生占位文字时，原来的 `font-size: revert` 也改成按设置值覆盖。
+- 设置保存后 200ms 防抖重新应用；切换来源/关闭插件时旧 style 标签会被 `resetInjected` 清掉。
+
 ## 1.19.95 — 2026-12-23
 
 ### 调整（slogan 内容前的 ✦❋ 去掉了）

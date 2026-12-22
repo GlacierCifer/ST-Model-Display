@@ -21,5 +21,8 @@
   "placeholder.worldbookLoading": "正在从世界书加载...",
   "placeholder.worldbookNotFound": "未找到“输入框”条目，输入内容可创建。",
   "placeholder.stripSloganPrefix": "兼容旧版 slogan：去掉内容开头多余的 ✦❋",
-  "placeholder.stripSloganPrefixTitle": "旧版提示词会让模型在内容前输出 ✦❋，新版已不再要求。勾着会用正则把它们去掉，兼容旧聊天记录；新版记录没有这两个符号，不受影响。"
+  "placeholder.stripSloganPrefixTitle": "旧版提示词会让模型在内容前输出 ✦❋，新版已不再要求。勾着会用正则把它们去掉，兼容旧聊天记录；新版记录没有这两个符号，不受影响。",
+  "placeholder.sloganFontSizeLabel": "slogan 字号：",
+  "placeholder.sloganFontSizePlaceholder": "跟随主题",
+  "placeholder.sloganFontSizeTitle": "只调整自动提取的 slogan 占位文字字号，不影响你输入的文字，也不影响其它地方的字体。范围 6–96；留空或 0 = 跟随主题。"
 }
