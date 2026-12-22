@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.93",
+    "version": "1.19.94",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.93",
-    "css": "style.css?v=1.19.93",
+    "js": "bundle.js?v=1.19.94",
+    "css": "style.css?v=1.19.94",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.93：总预览的初始化文字改用启动时的真实字体 Noto Sans，并补上真实行高。"
+        "message": "版本 1.19.94：移除总预览文字的硬编码字体，跟随主题字体变化。"
     }
 }
