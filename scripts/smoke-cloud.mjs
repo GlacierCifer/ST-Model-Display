@@ -148,7 +148,8 @@ async function runLocale(browser, storageState, locale) {
             while (walker.nextNode()) {
                 const node = walker.currentNode;
                 const parent = node.parentElement;
-                if (!parent || parent.closest('textarea, input, select, option')) continue;
+                // 启动画面示意里的初始化文字也是用户自定义内容，不是界面文案。
+                if (!parent || parent.closest('textarea, input, select, option, #stmd_preview_text')) continue;
                 visibleText.push(node.nodeValue || '');
             }
             const joined = visibleText.join(' ');

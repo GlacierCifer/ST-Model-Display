@@ -236,13 +236,17 @@ export function renderLogoPanel(feature, module) {
     const info = body.customLogo || {};
     const stamp = Number(info.updatedAt) || 0;
     const sizeKB = Math.max(1, Math.round((Number(info.size) || 0) / 1024));
+    const logoSymbol = String(body?.splash?.logoSymbol || '');
+    const logoPreview = logoSymbol
+        ? `<div id="stmd_logo_preview" style="width:96px;height:96px;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);"><span style="font-size:56px;line-height:1;font-weight:700;text-align:center;white-space:pre;">${escapeHtml(logoSymbol)}</span></div>`
+        : `<img id="stmd_logo_preview" src="/img/stmd-logo.png?t=${stamp}" alt="${t('betaPanels.logo.alt')}"
+                                    style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">`;
     return `${renderPatchesPanel(feature, module)}
                             <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.logo.section')}</b></div>
                             <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-                                <img id="stmd_logo_preview" src="/img/stmd-logo.png?t=${stamp}" alt="${t('betaPanels.logo.alt')}"
-                                    style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">
+                                ${logoPreview}
                                 <div>
-                                    <div class="stmd-beta-note" id="stmd_logo_info">${info.custom ? t('betaPanels.logo.currentCustom', { size: sizeKB }) : t('betaPanels.logo.currentDefault')}</div>
+                                    <div class="stmd-beta-note" id="stmd_logo_info">${logoSymbol ? t('betaPanels.logo.currentSymbol', { symbol: escapeHtml(logoSymbol) }) : (info.custom ? t('betaPanels.logo.currentCustom', { size: sizeKB }) : t('betaPanels.logo.currentDefault'))}</div>
                                     <div class="stmd-beta-actions">
                                         <button type="button" id="stmd_logo_upload">${t('betaPanels.image.upload')}</button>
                                         <button type="button" id="stmd_logo_reset">${t('betaPanels.logo.reset')}</button>
@@ -251,7 +255,16 @@ export function renderLogoPanel(feature, module) {
                                 </div>
                             </div>
                             <div class="stmd-beta-line" id="stmd_logo_line"></div>
-                            <div class="stmd-beta-note">${t('betaPanels.logo.note')}</div>${renderSplashCustomPanel(body)}`;
+                            <div class="stmd-beta-note">${t('betaPanels.logo.note')}</div>
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.logo.symbolSection')}</b></div>
+                            <div class="stmd-beta-actions" style="align-items:center;flex-wrap:wrap;gap:6px;">
+                                <input id="stmd_logo_symbol_input" class="text_pole" maxlength="24" value="${escapeHtml(logoSymbol)}"
+                                    placeholder="${t('betaPanels.logo.symbolPlaceholder')}" style="width:12em;min-width:0;">
+                                <button type="button" id="stmd_logo_symbol_save">${t('betaPanels.logo.symbolSave')}</button>
+                                <button type="button" id="stmd_logo_symbol_clear">${t('betaPanels.logo.symbolClear')}</button>
+                            </div>
+                            <div class="stmd-beta-line" id="stmd_logo_symbol_line"></div>
+                            <div class="stmd-beta-note">${t('betaPanels.logo.symbolNote')}</div>${renderSplashCustomPanel(body)}`;
 }
 
 /** 启动画面「旋转齿轮 / 初始化文字」两个自定义点的面板（后端 0.8.101+）。 */
@@ -262,16 +275,45 @@ function renderSplashCustomPanel(body) {
     const gearKB = Math.max(1, Math.round((Number(gear.size) || 0) / 1024));
     const text = String(splash.text || '');
     const gearSpin = splash.gearSpin !== false;
+    const gearSymbol = String(splash.gearSymbol || '');
+    const logoSymbol = String(splash.logoSymbol || '');
+    const layoutOf = (key) => {
+        const item = splash.layout?.[key] || {};
+        return {
+            x: Number(item.x) || 0,
+            y: Number(item.y) || 0,
+            scale: Number.isFinite(Number(item.scale)) ? Number(item.scale) : 100,
+        };
+    };
     const previewBox = 'width:96px;height:96px;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);';
-    const gearPreview = gear.custom
+    const gearPreview = gearSymbol
+        ? `<div id="stmd_gear_preview" aria-hidden="true" style="${previewBox}"><span class="${gearSpin ? 'fa-spin' : ''}" style="display:inline-block;font-size:2.5rem;line-height:1;opacity:.8;">${escapeHtml(gearSymbol)}</span></div>`
+        : gear.custom
         ? `<img id="stmd_gear_preview" class="${gearSpin ? 'fa-spin' : ''}" src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="${t('betaPanels.gear.alt')}" style="width:96px;height:96px;object-fit:contain;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">`
         : `<div id="stmd_gear_preview" aria-hidden="true" style="${previewBox}"><i class="fa-solid fa-gear fa-spin" style="font-size:2.5rem;opacity:.8;"></i></div>`;
+    const logoPreviewInner = logoSymbol
+        ? `<span style="font-size:40px;line-height:1;font-weight:700;">${escapeHtml(logoSymbol)}</span>`
+        : `<img src="/img/stmd-logo.png?t=${Number(body?.customLogo?.updatedAt) || 0}" alt="" style="width:70px;max-height:54px;object-fit:contain;">`;
+    const gearPreviewInner = gearSymbol
+        ? `<span style="font-size:28px;line-height:1;">${escapeHtml(gearSymbol)}</span>`
+        : (gear.custom
+            ? `<img src="${escapeHtml(gear.url || '/img/stmd-gear.png')}" alt="" style="width:32px;height:32px;object-fit:contain;">`
+            : `<i class="fa-solid fa-gear ${gearSpin ? 'fa-spin' : ''}" style="font-size:28px;opacity:.85;"></i>`);
+    const layoutRow = (key) => {
+        const l = layoutOf(key);
+        return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;">
+            <span style="min-width:5em;font-weight:600;">${t(`betaPanels.layout.${key}`)}</span>
+            <label>${t('betaPanels.layout.x')} <input type="number" id="stmd_layout_${key}_x" class="text_pole" min="-500" max="500" step="1" value="${l.x}" style="width:5.5em;"></label>
+            <label>${t('betaPanels.layout.y')} <input type="number" id="stmd_layout_${key}_y" class="text_pole" min="-500" max="500" step="1" value="${l.y}" style="width:5.5em;"></label>
+            <label>${t('betaPanels.layout.scale')} <input type="number" id="stmd_layout_${key}_scale" class="text_pole" min="10" max="400" step="5" value="${l.scale}" style="width:5.5em;"></label>
+        </div>`;
+    };
     return `
                             <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.gear.section')}</b></div>
                             <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
                                 ${gearPreview}
                                 <div>
-                                    <div class="stmd-beta-note" id="stmd_gear_info">${gear.custom ? t('betaPanels.gear.currentCustom', { size: gearKB }) : t('betaPanels.gear.currentDefault')}</div>
+                                    <div class="stmd-beta-note" id="stmd_gear_info">${gearSymbol ? t('betaPanels.gear.currentSymbol', { symbol: escapeHtml(gearSymbol) }) : (gear.custom ? t('betaPanels.gear.currentCustom', { size: gearKB }) : t('betaPanels.gear.currentDefault'))}</div>
                                     <div class="stmd-beta-actions">
                                         <button type="button" id="stmd_gear_upload">${t('betaPanels.image.upload')}</button>
                                         <button type="button" id="stmd_gear_reset">${t('betaPanels.gear.reset')}</button>
@@ -285,6 +327,15 @@ function renderSplashCustomPanel(body) {
                             </div>
                             <div class="stmd-beta-line" id="stmd_gear_line"></div>
                             <div class="stmd-beta-note">${t('betaPanels.gear.note')}</div>
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.gear.symbolSection')}</b></div>
+                            <div class="stmd-beta-actions" style="align-items:center;flex-wrap:wrap;gap:6px;">
+                                <input id="stmd_gear_symbol_input" class="text_pole" maxlength="24" value="${escapeHtml(gearSymbol)}"
+                                    placeholder="${t('betaPanels.gear.symbolPlaceholder')}" style="width:12em;min-width:0;">
+                                <button type="button" id="stmd_gear_symbol_save">${t('betaPanels.gear.symbolSave')}</button>
+                                <button type="button" id="stmd_gear_symbol_clear">${t('betaPanels.gear.symbolClear')}</button>
+                            </div>
+                            <div class="stmd-beta-line" id="stmd_gear_symbol_line"></div>
+                            <div class="stmd-beta-note">${t('betaPanels.gear.symbolNote')}</div>
 
                             <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.splash.textSection')}</b></div>
                             <div style="display:flex;flex-direction:column;gap:6px;align-items:stretch;">
@@ -302,7 +353,25 @@ function renderSplashCustomPanel(body) {
                                 <button type="button" id="stmd_copy_fullwidth_space" title="${t('betaPanels.splash.fullwidth.title')}" aria-label="${t('betaPanels.splash.fullwidth.aria')}"
                                     style="font-family:monospace;line-height:1.25;padding:1px 8px;border-radius:4px;border:1px dashed currentColor;background:transparent;color:inherit;cursor:pointer;">&#12288;</button>
                                 <span id="stmd_copy_fullwidth_space_line" aria-live="polite"></span>
-                            </div>`;
+                            </div>
+
+                            <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.layout.section')}</b></div>
+                            <div class="stmd-beta-note">${t('betaPanels.layout.preview')}</div>
+                            <div id="stmd_splash_preview" style="height:220px;overflow:hidden;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:linear-gradient(180deg, rgba(32,32,40,.92), rgba(32,32,40,.75));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;">
+                                <div id="stmd_preview_logo" style="display:flex;align-items:center;justify-content:center;line-height:1;">${logoPreviewInner}</div>
+                                <div id="stmd_preview_gear" style="display:flex;align-items:center;justify-content:center;line-height:1;">${gearPreviewInner}</div>
+                                <div id="stmd_preview_text" style="text-align:center;white-space:pre-line;font-size:14px;">${escapeHtml(text || t('betaPanels.layout.previewDefaultText'))}</div>
+                            </div>
+                            <div class="stmd-beta-note">${t('betaPanels.layout.previewNote')}</div>
+                            ${layoutRow('logo')}
+                            ${layoutRow('gear')}
+                            ${layoutRow('text')}
+                            <div class="stmd-beta-actions">
+                                <button type="button" id="stmd_layout_save">${t('betaPanels.layout.save')}</button>
+                                <button type="button" id="stmd_layout_reset">${t('betaPanels.layout.reset')}</button>
+                            </div>
+                            <div class="stmd-beta-line" id="stmd_layout_line"></div>
+                            <div class="stmd-beta-note">${t('betaPanels.layout.note')}</div>`;
 }
 
 /** 读用户选的图片文件成 data URL。 */
@@ -479,6 +548,104 @@ function bindSplashCustomPanel(feature, module, panel) {
             setLine(t('betaPanels.image.saveFailed', { message: error?.message || error }));
         }
     };
+
+    // Logo / 齿轮的符号模式：留空保存 = 回退到图片，没有图片就是默认字形。
+    const bindSplashSymbol = (kind, inputId, saveId, clearId, lineId) => {
+        const input = panel.querySelector('#' + inputId);
+        if (!input) return;
+        const status = panel.querySelector('#' + lineId);
+        const setLine = (text) => { if (status) status.textContent = text; };
+        const readChars = () => Array.from(String(input.value || '').replace(/[\r\n]+/g, ' ').trim());
+        const save = async () => {
+            if (readChars().length > 12) {
+                setLine(t(`betaPanels.${kind}.symbolTooLong`));
+                return;
+            }
+            const symbol = readChars().join('');
+            input.value = symbol;
+            setLine(t(`betaPanels.${kind}.symbolSaving`));
+            await saveSplashSettings({ [`${kind}Symbol`]: symbol }, setLine,
+                symbol ? t(`betaPanels.${kind}.symbolSaved`) : t(`betaPanels.${kind}.symbolCleared`));
+        };
+        panel.querySelector('#' + saveId)?.addEventListener('click', save);
+        panel.querySelector('#' + clearId)?.addEventListener('click', async () => {
+            input.value = '';
+            setLine(t(`betaPanels.${kind}.symbolSaving`));
+            await saveSplashSettings({ [`${kind}Symbol`]: '' }, setLine, t(`betaPanels.${kind}.symbolCleared`));
+        });
+    };
+    bindSplashSymbol('logo', 'stmd_logo_symbol_input', 'stmd_logo_symbol_save', 'stmd_logo_symbol_clear', 'stmd_logo_symbol_line');
+    bindSplashSymbol('gear', 'stmd_gear_symbol_input', 'stmd_gear_symbol_save', 'stmd_gear_symbol_clear', 'stmd_gear_symbol_line');
+
+    // 启动画面三项的 X/Y 偏移（px）与缩放（%）：数字输入 + 顶部示意预览，保存前不发请求。
+    const layoutInputs = {};
+    const clampLayout = (el, min, max, fallback) => {
+        const raw = String(el?.value ?? '').trim();
+        if (raw === '') return fallback;
+        const value = Number(raw);
+        return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+    };
+    for (const key of ['logo', 'gear', 'text']) {
+        layoutInputs[key] = {
+            x: panel.querySelector(`#stmd_layout_${key}_x`),
+            y: panel.querySelector(`#stmd_layout_${key}_y`),
+            scale: panel.querySelector(`#stmd_layout_${key}_scale`),
+        };
+    }
+    const readLayout = () => {
+        const out = {};
+        for (const key of ['logo', 'gear', 'text']) {
+            const inputs = layoutInputs[key];
+            out[key] = {
+                x: Math.round(clampLayout(inputs.x, -500, 500, 0)),
+                y: Math.round(clampLayout(inputs.y, -500, 500, 0)),
+                scale: Math.round(clampLayout(inputs.scale, 10, 400, 100)),
+            };
+        }
+        return out;
+    };
+    const applySplashPreview = () => {
+        const layout = readLayout();
+        for (const key of ['logo', 'gear', 'text']) {
+            const el = panel.querySelector('#stmd_preview_' + key);
+            if (!el) continue;
+            const item = layout[key];
+            el.style.translate = `${item.x}px ${item.y}px`;
+            el.style.scale = String(item.scale / 100);
+        }
+    };
+    for (const key of ['logo', 'gear', 'text']) {
+        for (const axis of ['x', 'y', 'scale']) {
+            layoutInputs[key][axis]?.addEventListener('input', applySplashPreview);
+        }
+    }
+    applySplashPreview();
+    const setLayoutLine = (text) => {
+        const el = panel.querySelector('#stmd_layout_line');
+        if (el) el.textContent = text;
+    };
+    panel.querySelector('#stmd_layout_save')?.addEventListener('click', async () => {
+        const layout = readLayout();
+        for (const key of ['logo', 'gear', 'text']) {
+            for (const axis of ['x', 'y', 'scale']) {
+                const input = layoutInputs[key][axis];
+                if (input) input.value = String(layout[key][axis]);
+            }
+        }
+        applySplashPreview();
+        setLayoutLine(t('betaPanels.layout.saving'));
+        await saveSplashSettings({ layout }, setLayoutLine, t('betaPanels.layout.saved'));
+    });
+    panel.querySelector('#stmd_layout_reset')?.addEventListener('click', async () => {
+        for (const key of ['logo', 'gear', 'text']) {
+            if (layoutInputs[key].x) layoutInputs[key].x.value = '0';
+            if (layoutInputs[key].y) layoutInputs[key].y.value = '0';
+            if (layoutInputs[key].scale) layoutInputs[key].scale.value = '100';
+        }
+        applySplashPreview();
+        setLayoutLine(t('betaPanels.layout.saving'));
+        await saveSplashSettings({ layout: readLayout() }, setLayoutLine, t('betaPanels.layout.resetDone'));
+    });
 
     gearSpin?.addEventListener('change', async () => {
         setGearLine(gearSpin.checked ? t('betaPanels.gear.enabling') : t('betaPanels.gear.disabling'));
