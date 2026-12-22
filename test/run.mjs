@@ -2,7 +2,7 @@
 // 只测不依赖 DOM/酒馆的那部分（切段、签名、正则、黑框、替换），
 // 因为这几处最容易在改动时悄悄坏掉，而且坏了很难在真机上发现。
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -2039,7 +2039,7 @@ test('补丁文案：每个后端补丁的 title/why/fix 都有中英文，patch
     const ids = new Set(Object.keys(MESSAGES)
         .filter((key) => key.startsWith('betaPatches.'))
         .map((key) => key.slice('betaPatches.'.length).replace(/\.(title|why|fix)$/, '')));
-    assert.ok(ids.size >= 30, 'iOS 3 条 + 性能 27 条补丁都应有文案，当前只有 ' + ids.size + ' 条');
+    assert.ok(ids.size >= 34, 'iOS 3 条 + 性能 27 条 + Logo 4 条补丁都应有文案，当前只有 ' + ids.size + ' 条');
     for (const id of ids) {
         for (const field of ['title', 'why', 'fix']) {
             const key = `betaPatches.${id}.${field}`;
@@ -2054,11 +2054,33 @@ test('补丁文案：每个后端补丁的 title/why/fix 都有中英文，patch
         globalThis.SillyTavern = { getContext: () => ({ getCurrentLocale: () => 'zh-cn' }) };
         assert.equal(patchText({ id: 'st-6250-card-replace', title: '中文', why: '中文', fix: '中文' }, 'title'),
             '角色卡「替换 / 更新」在 iOS 上没反应');
-        assert.equal(patchText({ id: 'future-patch', title: '未翻译的新补丁', why: '', fix: '' }, 'title'),
-            '未翻译的新补丁', '未知的新补丁要退回后端原文，不能变空');
+        assert.equal(patchText({ id: 'future-patch' }, 'title'),
+            'betaPatches.future-patch.title', '未知的新补丁要露出缺失 key，不能退回后端中文');
     } finally {
         globalThis.SillyTavern = old;
     }
+});
+
+test('补丁文案：本地后端仓库的每个补丁 id 都能在前端找到对应文案（后端目录存在时）', () => {
+    const backendRoot = new URL('../../../stmd-server/', import.meta.url);
+    if (!existsSync(backendRoot)) return; // 独立 clone 前端时没有后端仓库，跳过
+    const backendIds = new Set();
+    for (const group of ['ios', 'perf', 'logo']) {
+        const groupDir = new URL(`patches/${group}/`, backendRoot);
+        if (!existsSync(groupDir)) continue;
+        for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            const metaPath = new URL(`${entry.name}/meta.json`, groupDir);
+            if (!existsSync(metaPath)) continue;
+            const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+            backendIds.add(String(meta.id || entry.name));
+        }
+    }
+    assert.ok(backendIds.size > 0, '找到后端仓库却没有补丁目录？路径可能不对');
+    const frontIds = new Set(Object.keys(MESSAGES)
+        .filter((key) => key.startsWith('betaPatches.') && key.endsWith('.title'))
+        .map((key) => key.slice('betaPatches.'.length, -'.title'.length)));
+    assert.deepEqual([...backendIds].sort(), [...frontIds].sort(), '后端补丁 id 和前端 betaPatches 文案 id 不一致：新增/删除补丁时要同步前端文案');
 });
 
 test('删除角色提示：只认主世界书，列出其它也关联同一本的卡并排除已删的', () => {

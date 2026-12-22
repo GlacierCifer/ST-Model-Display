@@ -1,13 +1,11 @@
-import { MESSAGES, t } from '../shared/messages.js';
+import { t } from '../shared/messages.js';
 
 /**
- * 后端补丁目录（patches/<group>/<id>/meta.json）只给中文；前端按稳定 id 取当前语言的 title / why / fix。
- * 没有翻译时退回后端原文，未知的新补丁不会变成空行。
+ * 补丁文案只在前端维护：按后端补丁的稳定 id 取当前语言的 title / why / fix。
+ * 缺译文时 t() 会原样返回 key 并在控制台警告一次（界面缺字看得见，不会回退成后端中文）。
  */
 export function patchText(item, field) {
     if (!item) return '';
     const key = `betaPatches.${item.id}.${field}`;
-    if (Object.prototype.hasOwnProperty.call(MESSAGES, key)) return t(key);
-    const value = item[field];
-    return value == null ? '' : String(value);
+    return t(key);
 }
