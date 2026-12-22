@@ -79,12 +79,15 @@ async function syncGitRepo(conn, label, remoteRepo, expectedHead, { requireWorkt
         throw new Error(`${label}云端 fetch 后 origin/main=${remoteMain.slice(0, 7)}，本地 HEAD=${expectedHead.slice(0, 7)} 不一致（push 没成功或云端网络/远端分支不同？）`);
     }
     if (requireWorktreeMatches) {
-        const check = await exec(conn, `cd ${shq(remoteRepo)} && diffcode=0; git diff --quiet origin/main -- . || diffcode=$?; echo "$diffcode"; git ls-files --others --exclude-standard`);
-        const lines = check.stdout.split('\n');
-        const diffcode = Number(lines.shift());
-        const untracked = lines.join('\n').trim();
-        if (diffcode !== 0 || untracked) {
-            throw new Error(`${label}云端工作区和 origin/main 不一致（diffcode=${diffcode}${untracked ? '，未跟踪: ' + untracked.split('\n').slice(0, 5).join(', ') : ''}）。先跑 npm run deploy:cloud 把本地工作区镜像到云端，再重试 release:sync。`);
+        // 不能直接 git diff origin/main：云端 HEAD/index 还是旧提交，新文件在 index 里是 untracked，
+        // git diff 会把 origin/main 里新增的文件误报成“被删除”。先 git add -A 把当前工作区完整
+        // 镜进 index（不改 HEAD、不提交），再和 origin/main 的树比较；成功后会马上 reset --hard。
+        await exec(conn, `git -C ${shq(remoteRepo)} add -A`);
+        const diff = await exec(conn, `git -C ${shq(remoteRepo)} diff --cached --quiet origin/main -- .`, { allowFail: true });
+        if (diff.code !== 0) {
+            const names = (await exec(conn, `git -C ${shq(remoteRepo)} diff --cached --name-only origin/main -- . | head -15`, { allowFail: true })).stdout.trim();
+            await exec(conn, `git -C ${shq(remoteRepo)} reset --quiet`).catch(() => {});
+            throw new Error(`${label}云端工作区和 origin/main 不一致（${names.split('\n').filter(Boolean).slice(0, 8).join(', ')}）。先跑 npm run deploy:cloud 把本地工作区镜像到云端，再重试 release:sync。`);
         }
         console.log(`${label} 云端工作区与 origin/main 完全一致 ✓`);
     } else {
