@@ -358,8 +358,8 @@ function renderSplashCustomPanel(body) {
                             <div class="stmd-beta-line" style="margin-top:10px;"><b>${t('betaPanels.layout.section')}</b></div>
                             <div class="stmd-beta-note">${t('betaPanels.layout.preview')}</div>
                             <div id="stmd_splash_preview_wrap" style="width:100%;display:flex;justify-content:center;">
-                                <div id="stmd_splash_preview" style="position:relative;overflow:hidden;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(32,32,40,.85);">
-                                    <div id="stmd_splash_stage" style="position:absolute;left:0;top:0;transform-origin:top left;width:100vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4rem;background:linear-gradient(180deg, rgba(32,32,40,.92), rgba(32,32,40,.75));color:#fff;">
+                                <div id="stmd_splash_preview" style="position:relative;overflow:hidden;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.08);">
+                                    <div id="stmd_splash_stage" style="position:absolute;left:0;top:0;transform-origin:top left;width:100vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4rem;">
                                         <div id="stmd_preview_logo" style="display:flex;align-items:center;justify-content:center;line-height:1;">${logoPreviewInner}</div>
                                         <div id="stmd_preview_gear" class="${gearSpin ? 'fa-spin' : ''}" style="display:flex;align-items:center;justify-content:center;line-height:1;font-size:3em;width:2em;height:2em;">${gearPreviewInner}</div>
                                         <div id="stmd_preview_text" style="margin:0;text-align:center;white-space:pre-line;font-size:1.25rem;font-weight:500;opacity:.9;letter-spacing:0.02em;">${escapeHtml(text || t('betaPanels.layout.previewDefaultText'))}</div>
@@ -627,6 +627,16 @@ function bindSplashCustomPanel(feature, module, panel) {
         if (!width || !previewViewport || !previewStage) return;
         const vw = Math.max(1, window.innerWidth);
         const vh = Math.max(1, window.innerHeight);
+        // 实测启动遮罩时 body 字号是 15px（fa-3x = 3em → 45px，方框 90px）；加载完成后
+        // 酒馆会按字体缩放把 body 调小（这台是 11.25px），预览时已读不到启动瞬时值。
+        // 所以这里固定用启动瞬时基准 15px，别用加载后的 body 字号 / 面板里的 em。
+        const gearPreview = panel.querySelector('#stmd_preview_gear');
+        if (gearPreview) {
+            const baseFont = 15;
+            gearPreview.style.fontSize = `${baseFont * 3}px`;
+            gearPreview.style.width = `${baseFont * 6}px`;
+            gearPreview.style.height = `${baseFont * 6}px`;
+        }
         const maxHeight = Math.min(480, Math.max(180, Math.round(vh * 0.55)));
         const scale = Math.min(width / vw, maxHeight / vh);
         previewViewport.style.width = `${Math.round(vw * scale)}px`;

@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.90",
+    "version": "1.19.91",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.90",
-    "css": "style.css?v=1.19.90",
+    "js": "bundle.js?v=1.19.91",
+    "css": "style.css?v=1.19.91",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.90：启动画面示意改用当前浏览器视口的真实比例，随窗口/横竖屏变化自动更新。"
+        "message": "版本 1.19.91：启动画面示意去掉深色底；齿轮示意改用酒馆真实字号，比例不再偏小。"
     }
 }
