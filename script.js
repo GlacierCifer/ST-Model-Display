@@ -46,6 +46,7 @@ import { RegexDrag } from './modules/RegexDrag.js';
 import { RegexGroups } from './modules/RegexGroups.js';
 import { RegexBatch } from './modules/RegexBatch.js';
 import { EditBatch } from './modules/EditBatch.js';
+import { WorldInfoBatch } from './modules/WorldInfoBatch.js';
 import { t, loadLocaleMessages } from './modules/shared/messages.js';
 import { debug } from './modules/util.js';
 
@@ -233,6 +234,7 @@ function runIncidentInits() {
     runModule('正则分组', () => RegexGroups.init());
     runModule('正则开关批量生效', () => RegexBatch.init());
     runModule('人设编辑批量保存', () => EditBatch.init());
+    runModule('世界书编辑批量保存', () => WorldInfoBatch.init());
     runModule('长聊天离屏渲染', () => LongChat.init());
     runModule('聊天图片离屏卸载', () => ChatImages.init());
     runModule('翻设备·玩家设备内容', () => PhoneContactsModule.init());

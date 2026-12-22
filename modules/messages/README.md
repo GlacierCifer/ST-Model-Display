@@ -60,6 +60,7 @@ modules/messages/en/<namespace>.json   # 英文；新增 key 由同步脚本自�
 | `regexGroups.json` | `modules/RegexGroups.js` |
 | `regexBatch.json` | `modules/RegexBatch.js` |
 | `editBatch.json` | `modules/EditBatch.js` |
+| `worldInfoBatch.json` | `modules/WorldInfoBatch.js` |
 | `renderer.json` | `modules/Renderer.js` |
 | `rendererTakeover.json` | `modules/RendererTakeover.js` |
 | `resumeGen.json` | `modules/ResumeGen.js` |

@@ -55,6 +55,7 @@
 | `RendererTakeover.js` | 与其它渲染器（酒馆助手等）的接管/恢复 |
 | `RegexBatch.js` | 正则开关批量生效：拨动先记下，关闭正则面板后统一保存并 reload 一次（不碰酒馆源码） |
 | `EditBatch.js` | 人设编辑批量保存：角色表单/用户人设描述失焦时才保存一次，成功提示由 batchNotify 控 |
+| `WorldInfoBatch.js` | 世界书编辑批量保存：挂起防抖后的 `/api/worldinfo/edit`，离开条目区/切换书/收面板时统一发一次 |
 | `Platform.js` | 平台检测（苹果渲染器用） |
 | `PointerSort.js` | 共享指针拖拽内核（预设/正则/世界书列表排序用） |
 | `FolderBackdrop.js` | 自建文件夹（预设 / 世界书 / 正则）共用的底色层 |

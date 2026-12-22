@@ -781,6 +781,17 @@ export const BETA_FEATURES = [
         onToggle: (enabled) => globalThis.__stmdWorldInfoMobileFit?.setEnabled(enabled),
     },
     {
+        id: 'wiBatchSave',
+        backend: false,
+        directToggle: true,
+        page: 'display',
+        get title() { return t('betaFeatures.wiBatchSave.title'); },
+        get benefit() { return t('betaFeatures.wiBatchSave.benefit'); },
+        get note() { return t('betaFeatures.wiBatchSave.note'); },
+        isEnabled: () => Boolean(globalThis.__stmdWorldInfoBatch?.isEnabled()),
+        onToggle: (enabled) => globalThis.__stmdWorldInfoBatch?.setEnabled(enabled),
+    },
+    {
         id: 'presetGroups',
         backend: false,
         directToggle: true,
