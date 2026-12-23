@@ -39,6 +39,7 @@ import { MESSAGES, installLocaleMessages, resolveLocale, t as messageT } from '.
 import { patchText } from '../modules/beta/patch-text.js';
 import { findChineseLiterals } from './i18n-scan.mjs';
 import { ALLOWED_NON_UI_LITERALS } from './i18n-allowlist.mjs';
+import { searchTokens, matchesSearchTokens, buildSearchExcerpt } from '../modules/shared/settings-search.js';
 
 // 单测没有浏览器 fetch：直接从源 locale 目录装中英两份（生产运行时只装当前 locale 的 locales/<locale>.json）。
 const messagesSourceDir = new URL('../modules/messages/', import.meta.url);
@@ -3326,6 +3327,25 @@ test('翻聊天记录：取最近聊天的最新 count 条，剔除系统消息�
         else globalThis.SillyTavern = origST;
         ChatRecordsModule.getSettings = origGetSettings;
     }
+});
+
+test('设置搜索：多词同时命中（顺序无关）', () => {
+    assert.deepEqual(searchTokens('  正则   刷新 '), ['正则', '刷新']);
+    assert.equal(matchesSearchTokens('正则 关闭后免刷新', ['正则', '刷新']), true);
+    assert.equal(matchesSearchTokens('正则关闭', ['正则', '刷新']), false);
+});
+
+test('设置搜索：摘要只高亮命中词并转义 HTML', () => {
+    const html = buildSearchExcerpt('这个 <b>正则</b> 关闭后免刷新，正则相关设置在这里', ['正则', '刷新']);
+    assert.match(html, /<mark>正则<\/mark>/);
+    assert.match(html, /<mark>刷新<\/mark>/);
+    assert.ok(!html.includes('<b>'));
+    assert.ok(html.includes('&lt;b&gt;'));
+});
+
+test('设置搜索：没命中返回空摘要 / 空查询不匹配', () => {
+    assert.equal(buildSearchExcerpt('毫无关系', ['正则']), '');
+    assert.equal(matchesSearchTokens('正则', []), false);
 });
 
 for (const item of queue) {

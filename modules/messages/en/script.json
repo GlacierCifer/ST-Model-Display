@@ -30,7 +30,7 @@
   "script.panel.onlyEnabled": "Enabled only",
   "script.panel.onlyEnabledTitle": "Show enabled features only",
   "script.panel.reloadTitle": "Reload page (F5)",
-  "script.panel.searchPlaceholder": "Search all features",
+  "script.panel.searchPlaceholder": "Search settings (features / options / keywords)",
   "script.panel.title": "ST-Beautify",
   "script.quickRefresh.confirm": "Reload the whole page?\n\nAny unsaved text or settings may be lost.",
   "script.renderer.groupTitle": "Apple-specialized renderer",
@@ -76,5 +76,6 @@
   "script.update.reloadHtml": "<h3>Update complete</h3><p>Reload the page for the new version to take effect.</p>",
   "script.update.reloadNow": "Reload now",
   "script.update.remoteHasUpdate": "update available on the remote",
-  "script.update.unknown": "Unknown"
+  "script.update.unknown": "Unknown",
+  "script.search.found": "Found {count} matches"
 }

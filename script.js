@@ -48,7 +48,8 @@ import { RegexBatch } from './modules/RegexBatch.js';
 import { EditBatch } from './modules/EditBatch.js';
 import { WorldInfoBatch } from './modules/WorldInfoBatch.js';
 import { t, loadLocaleMessages } from './modules/shared/messages.js';
-import { debug } from './modules/util.js';
+import { searchTokens, matchesSearchTokens, buildSearchExcerpt } from './modules/shared/settings-search.js';
+import { debug, escapeHtml } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
 const DEFAULT_DETAILS_FOLD_ENABLED = true;
@@ -315,6 +316,8 @@ async function renderPanelContent() {
                             </label>
                         </div>
                     </div>
+
+                    <div id="stmd_search_hits" class="stmd-search-hits" hidden></div>
 
                     <!-- 渲染器保留原来的分组头：它是主打功能，运行状态有专门的视觉 -->
                     <div class="stmd-group" data-group="render" data-stmd-tabs="common advanced" data-stmd-search="渲染器 apple ios webkit 前端卡 html renderer">
@@ -975,17 +978,155 @@ function bindMainSettingsEvents() {
         });
     };
 
+    const searchHitsEl = document.getElementById('stmd_search_hits');
+    let searchHitList = [];
+    const searchTabLabel = (id) => document.querySelector(`#misc_beautify_settings .stmd-panel-tab[data-stmd-tab="${id}"]`)?.textContent?.trim() || id;
+    const searchCrumbForTabs = (tabs) => String(tabs || '').split(/\s+/).filter(Boolean).map(searchTabLabel).join(' / ');
+
+    // 搜索结果要落到「具体功能」：顶层卡片、测试中的每个功能行各自是一条结果。
+    const collectSearchHits = (query) => {
+        const tokens = searchTokens(query);
+        const out = [];
+        const add = (hit) => {
+            if (matchesSearchTokens(hit.text, tokens)) out.push(hit);
+        };
+
+        document.querySelectorAll('#misc_beautify_settings .inline-drawer-content > .stmd-card[data-stmd-card]').forEach((card) => {
+            const title = card.querySelector(':scope > .stmd-card-head .stmd-card-title')?.textContent?.trim() || '';
+            const tabs = String(card.dataset.stmdTabs || '').split(/\s+/).filter(Boolean);
+            add({
+                root: card, kind: 'card', title,
+                crumb: searchCrumbForTabs(tabs.join(' ')),
+                snippet: buildSearchExcerpt(card.textContent || '', tokens),
+                tab: tabs[0] || 'common',
+                enabled: !!card.querySelector(':scope > .stmd-card-head .stmd-switch input')?.checked,
+                text: `${card.dataset.stmdSearch || ''} ${card.textContent || ''}`,
+            });
+        });
+
+        const renderGroup = document.querySelector('#misc_beautify_settings .inline-drawer-content > .stmd-group[data-group="render"]');
+        if (renderGroup) {
+            const tabs = String(renderGroup.dataset.stmdTabs || '').split(/\s+/).filter(Boolean);
+            add({
+                root: renderGroup, kind: 'renderGroup',
+                title: renderGroup.querySelector(':scope > .stmd-group-head > span')?.textContent?.trim() || '',
+                crumb: searchCrumbForTabs(tabs.join(' ')),
+                snippet: buildSearchExcerpt(renderGroup.textContent || '', tokens),
+                tab: tabs[0] || 'common',
+                enabled: !!RendererModule.getSettings().enabled,
+                text: `${renderGroup.dataset.stmdSearch || ''} ${renderGroup.textContent || ''}`,
+            });
+        }
+
+        const betaWrap = document.querySelector('#misc_beautify_settings .stmd-beta-wrap');
+        if (betaWrap) {
+            const betaGroup = betaWrap.querySelector('.stmd-group[data-group="beta"]') || betaWrap;
+            const betaTab = String(betaWrap.dataset.stmdTabs || '').split(/\s+/).filter(Boolean)[0] || 'advanced';
+            const pageLabels = {};
+            for (const tab of betaWrap.querySelectorAll('.stmd-tabs .stmd-tab[data-tab]')) {
+                pageLabels[tab.dataset.tab] = tab.textContent.trim();
+            }
+            const betaName = betaWrap.querySelector('.stmd-beta-title > span')?.textContent?.trim() || t('beta.name');
+            let featureHits = 0;
+            betaWrap.querySelectorAll('.stmd-beta-row[data-beta], .stmd-patch[data-beta]').forEach((row) => {
+                const title = row.classList.contains('stmd-patch')
+                    ? row.querySelector('.stmd-patch-title')?.textContent?.trim() || ''
+                    : row.querySelector('.stmd-beta-head .checkbox_label span')?.textContent?.trim() || '';
+                if (!title) return;
+                const page = row.closest('.stmd-tab-panel')?.dataset.page || '';
+                const groupTitle = row.closest('.stmd-display-group')?.querySelector(':scope > summary > span')?.textContent?.trim() || '';
+                const text = `${title} ${row.textContent || ''}`;
+                if (!matchesSearchTokens(text, tokens)) return;
+                featureHits += 1;
+                out.push({
+                    root: row, kind: 'beta', title,
+                    crumb: [betaName, pageLabels[page] || '', groupTitle].filter(Boolean).join(' › '),
+                    snippet: buildSearchExcerpt(row.textContent || '', tokens),
+                    tab: betaTab, page: page || undefined,
+                    enabled: !!row.querySelector('input[type="checkbox"]')?.checked,
+                    text,
+                });
+            });
+
+            // 启动测速、日志等不属于任何 data-beta 行的「测试中」通用内容：
+            // 有具体功能行命中时就不再重复显示整个组，避免把结果淹掉。
+            if (!featureHits) {
+                let matchedPage = '';
+                for (const panel of betaWrap.querySelectorAll('.stmd-tab-panel')) {
+                    if (matchesSearchTokens(panel.textContent || '', tokens)) { matchedPage = panel.dataset.page || ''; break; }
+                }
+                if (matchedPage || matchesSearchTokens(betaWrap.textContent || '', tokens)) {
+                    out.push({
+                        root: betaGroup, kind: 'betaGeneral',
+                        title: matchedPage ? `${betaName} · ${pageLabels[matchedPage] || matchedPage}` : betaName,
+                        crumb: matchedPage ? `${betaName} › ${pageLabels[matchedPage] || matchedPage}` : searchCrumbForTabs(betaWrap.dataset.stmdTabs || ''),
+                        snippet: buildSearchExcerpt(
+                            matchedPage ? betaWrap.querySelector(`.stmd-tab-panel[data-page="${matchedPage}"]`)?.textContent || '' : betaWrap.textContent || '',
+                            tokens,
+                        ),
+                        tab: betaTab, page: matchedPage || undefined, enabled: true,
+                        text: betaWrap.textContent || '',
+                    });
+                }
+            }
+        }
+
+        const advanced = document.querySelector('#misc_beautify_settings .inline-drawer-content > .stmd-advanced');
+        if (advanced) {
+            add({
+                root: advanced, kind: 'advanced', title: t('script.tab.advanced'), crumb: t('script.tab.advanced'),
+                snippet: buildSearchExcerpt(advanced.textContent || '', tokens),
+                tab: 'advanced', enabled: !!document.getElementById('misc_debug_log')?.checked,
+                text: `${advanced.dataset.stmdSearch || ''} ${advanced.textContent || ''}`,
+            });
+        }
+        return out;
+    };
+
+    const renderSearchHits = (hits) => {
+        searchHitList = hits;
+        if (!searchHitsEl) return;
+        if (!hits.length) {
+            searchHitsEl.hidden = true;
+            searchHitsEl.innerHTML = '';
+            return;
+        }
+        searchHitsEl.innerHTML = `<div class="stmd-search-hit-count">${escapeHtml(t('script.search.found', { count: hits.length }))}</div>`
+            + hits.map((hit, index) => `<button type="button" class="stmd-search-hit" data-stmd-hit="${index}">
+                    <span class="stmd-search-hit-crumb">${escapeHtml(hit.crumb)}</span>
+                    <span class="stmd-search-hit-title">${escapeHtml(hit.title)}</span>
+                    ${hit.snippet ? `<span class="stmd-search-hit-snippet">${hit.snippet}</span>` : ''}
+                </button>`).join('');
+        searchHitsEl.hidden = false;
+    };
+
     const applyVisibility = () => {
-        const query = String(document.getElementById('stmd_settings_search')?.value || '').trim().toLowerCase();
+        const rawQuery = String(document.getElementById('stmd_settings_search')?.value || '').trim();
+        const query = rawQuery.toLowerCase();
         const onlyOn = !!document.getElementById('stmd_only_enabled')?.checked;
         const searching = Boolean(query);
         const inTab = (el) => String(el.dataset.stmdTabs || '').split(/\s+/).includes(activeTab);
         let visible = 0;
 
+        if (searching) {
+            const allHits = collectSearchHits(query);
+            renderSearchHits(onlyOn ? allHits.filter((hit) => hit.enabled) : allHits);
+            document.querySelectorAll('#misc_beautify_settings .inline-drawer-content > .stmd-card[data-stmd-card], #misc_beautify_settings .inline-drawer-content > .stmd-group, #misc_beautify_settings .inline-drawer-content > .stmd-beta-wrap, #misc_beautify_settings .inline-drawer-content > .stmd-advanced').forEach((el) => { el.hidden = true; });
+            document.querySelector('.stmd-panel-tabs')?.classList.toggle('stmd-searching', true);
+            const empty = document.getElementById('stmd_search_empty');
+            if (empty) empty.style.display = searchHitList.length ? 'none' : '';
+            return;
+        }
+
+        if (searchHitsEl) {
+            searchHitsEl.hidden = true;
+            searchHitsEl.innerHTML = '';
+            searchHitList = [];
+        }
         document.querySelectorAll('#misc_beautify_settings .stmd-card[data-stmd-card]').forEach((card) => {
             const on = !!card.querySelector('.stmd-switch input')?.checked;
             const haystack = `${card.dataset.stmdSearch || ''} ${card.textContent || ''}`.toLowerCase();
-            const show = (searching || inTab(card)) && (!query || haystack.includes(query)) && (!onlyOn || on);
+            const show = inTab(card) && (!onlyOn || on);
             card.hidden = !show;
             if (show) visible += 1;
         });
@@ -993,32 +1134,26 @@ function bindMainSettingsEvents() {
         const renderGroup = document.querySelector('#misc_beautify_settings .stmd-group[data-group="render"]');
         if (renderGroup) {
             const on = !!RendererModule.getSettings().enabled;
-            const haystack = `${renderGroup.dataset.stmdSearch || ''} ${renderGroup.textContent || ''}`.toLowerCase();
-            const show = (searching || inTab(renderGroup)) && (!query || haystack.includes(query)) && (!onlyOn || on);
+            const show = inTab(renderGroup) && (!onlyOn || on);
             renderGroup.hidden = !show;
             if (show) visible += 1;
         }
 
         const betaWrap = document.querySelector('#misc_beautify_settings .stmd-beta-wrap');
         if (betaWrap) {
-            const haystack = `${betaWrap.dataset.stmdSearch || ''} ${betaWrap.textContent || ''}`.toLowerCase();
-            // 「只看已开」时整组排除；组里没有单一总开关，不再额外判断组内状态。
-            const show = (searching || inTab(betaWrap))
-                && !onlyOn
-                && (!query || haystack.includes(query));
+            const show = inTab(betaWrap) && !onlyOn;
             betaWrap.hidden = !show;
             if (show) visible += 1;
         }
 
         const advanced = document.querySelector('#misc_beautify_settings .stmd-advanced');
         if (advanced) {
-            const haystack = `${advanced.dataset.stmdSearch || ''} ${advanced.textContent || ''}`.toLowerCase();
-            const show = (searching || inTab(advanced)) && !onlyOn && (!query || haystack.includes(query));
+            const show = inTab(advanced) && !onlyOn;
             advanced.hidden = !show;
             if (show) visible += 1;
         }
 
-        document.querySelector('.stmd-panel-tabs')?.classList.toggle('stmd-searching', searching);
+        document.querySelector('.stmd-panel-tabs')?.classList.toggle('stmd-searching', false);
         const empty = document.getElementById('stmd_search_empty');
         if (empty) empty.style.display = visible ? 'none' : '';
     };
@@ -1089,6 +1224,48 @@ function bindMainSettingsEvents() {
 
     $(document).on('input.miscBeautify', '#stmd_settings_search', applyVisibility);
     $(document).on('change.miscBeautify', '#stmd_only_enabled', applyVisibility);
+
+    $(document).on('click.miscBeautify', '[data-stmd-hit]', function () {
+        const hit = searchHitList[Number(this.dataset.stmdHit)];
+        if (!hit?.root?.isConnected) return;
+        const search = document.getElementById('stmd_settings_search');
+        if (search) search.value = '';
+        if (hit.tab && TABS.includes(hit.tab)) {
+            activeTab = hit.tab;
+            closeCards(null);
+            setTabUi(activeTab);
+            try { localStorage.setItem(TAB_KEY, activeTab); } catch { /* ignore */ }
+        }
+        applyVisibility();
+
+        const root = hit.root;
+        if (hit.kind === 'card') {
+            if (!root.classList.contains('stmd-card-open')) root.querySelector(':scope > .stmd-card-head')?.click();
+        } else if (hit.kind === 'renderGroup') {
+            if (!root.classList.contains('open')) root.querySelector(':scope > .stmd-group-head')?.click();
+        } else if (hit.kind === 'beta' || hit.kind === 'betaGeneral') {
+            const betaGroup = root.closest('.stmd-group[data-group="beta"]');
+            if (betaGroup) {
+                if (!betaGroup.classList.contains('open')) betaGroup.querySelector(':scope > .stmd-group-head')?.click();
+                if (hit.page) betaGroup.querySelector(`.stmd-tabs .stmd-tab[data-tab="${hit.page}"]`)?.click();
+                for (let details = root.closest('details'); details; details = details.parentElement?.closest('details')) {
+                    details.open = true;
+                }
+            }
+        }
+
+        setTimeout(() => {
+            root.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            root.classList.add('stmd-search-flash');
+            setTimeout(() => root.classList.remove('stmd-search-flash'), 1600);
+        }, 240);
+    });
+
+    $(document).on('keydown.miscBeautify', '#stmd_settings_search', (event) => {
+        if (event.key !== 'Enter' || !searchHitList.length) return;
+        event.preventDefault();
+        searchHitsEl?.querySelector('[data-stmd-hit="0"]')?.click();
+    });
 
     // 任意设置变化后重算卡片摘要（延时到模块自己的 change 处理之后）
     $(document).on('change.miscBeautify', '#misc_beautify_settings input, #misc_beautify_settings select', () => {

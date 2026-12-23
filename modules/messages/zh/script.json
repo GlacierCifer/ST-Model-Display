@@ -30,7 +30,7 @@
   "script.panel.onlyEnabled": "只看已开",
   "script.panel.onlyEnabledTitle": "只显示已开启的功能",
   "script.panel.reloadTitle": "刷新页面 (F5)",
-  "script.panel.searchPlaceholder": "搜索全部功能",
+  "script.panel.searchPlaceholder": "搜索设置（功能 / 选项 / 关键词）",
   "script.panel.title": "小美化集",
   "script.quickRefresh.confirm": "确定要重新载入(刷新)整个页面吗？\n\n注意：如果有未保存的文本或设置可能会丢失。",
   "script.renderer.groupTitle": "Apple 专研渲染器",
@@ -76,5 +76,6 @@
   "script.update.reloadHtml": "<h3>更新完成</h3><p>刷新页面后新版本才会生效。</p>",
   "script.update.reloadNow": "立即刷新",
   "script.update.remoteHasUpdate": "远端有更新",
-  "script.update.unknown": "未知"
+  "script.update.unknown": "未知",
+  "script.search.found": "找到 {count} 个匹配"
 }
