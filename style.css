@@ -4921,3 +4921,12 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
     opacity: 0.66;
     text-align: left;
 }
+
+/* 背景墙：原版 .jg-menu 是固定深色半透明底 + 白字（不随主题/昼夜变）。
+   iOS玻璃 等主题的通用 div 文字色规则会把这几处压成深色，深底配深字看不清。
+   只把原版应该是白色的图标 / 壁纸名改回白色；底色保持酒馆原版不动。 */
+#Backgrounds .bg_example .jg-menu .jg-button,
+#Backgrounds .bg_example .mobile-only-menu-toggle,
+#Backgrounds .bg_example .BGSampleTitle {
+    color: #fff !important;
+}

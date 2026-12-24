@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.98",
+    "version": "1.19.99",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.98",
-    "css": "style.css?v=1.19.98",
+    "js": "bundle.js?v=1.19.99",
+    "css": "style.css?v=1.19.99",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.98：修复启动时误报「未找到山水壁纸」——等酒馆背景墙 DOM 加载好再发 /bg 命令。"
+        "message": "版本 1.19.99：修复背景墙缩略图的操作按钮被主题压成深色（深底深字看不清）——恢复原版白字。"
     }
 }

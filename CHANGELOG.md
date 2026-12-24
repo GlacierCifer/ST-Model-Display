@@ -1,3 +1,14 @@
+## 1.19.99 — 2026-12-24
+
+### 修复（背景墙缩略图操作按钮 / 壁纸名深底深字）
+
+- 酒馆原版 `css/backgrounds.css`：`.bg_example .jg-menu { background-color: rgba(0,0,0,.5); }` 是写死的半透明黑底，不随主题/昼夜变；
+  `.bg_example .jg-button { color: white }`、手机菜单按钮 `color:white` 原本也是白字；`.BGSampleTitle` 用 `var(--SmartThemeBodyColor)` 并压深色渐变。
+- 实际测量当前 `iOS玻璃` 主题的 `custom-style` 有高优先级通用规则
+  `html body :is(.drawer-content, .popup, #dialogue_popup) :is(h1,…div…) { color: rgb(48,71,73) }`，把 `.jg-button` / 手机操作菜单按钮 / 壁纸标题压成了深色 → 深底深字。
+- `style.css` 新增只作用于 `#Backgrounds .bg_example` 的恢复规则：`.jg-menu .jg-button`、`.mobile-only-menu-toggle`、`.BGSampleTitle` 强制 `color:#fff !important`。
+  底色仍用 ST 原版 `rgba(0,0,0,.5)`，未改昼夜逻辑，也不影响其它位置的文字。云上实测这三处颜色会回到白色。
+
 ## 1.19.98 — 2026-12-24
 
 ### 修复（启动时误报「未找到山水壁纸」）
