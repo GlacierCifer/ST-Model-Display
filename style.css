@@ -4927,6 +4927,7 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
    只把原版应该是白色的图标 / 壁纸名改回白色；底色保持酒馆原版不动。 */
 #Backgrounds .bg_example .jg-menu .jg-button,
 #Backgrounds .bg_example .mobile-only-menu-toggle,
+#Backgrounds .bg_example .mobile-only-menu-toggle i,
 #Backgrounds .bg_example .BGSampleTitle {
     color: #fff !important;
 }

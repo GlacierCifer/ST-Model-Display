@@ -1,3 +1,12 @@
+## 1.19.100 — 2026-12-24
+
+### 补修（壁纸缩略图收起的三个点仍随主题/昼夜变色）
+
+- 1.19.99 只把 `.mobile-only-menu-toggle` 外层设成白字，但三个点本身是里面的 `<i class="fa-solid fa-ellipsis-vertical">`；
+  iOS玻璃 的 `html body .drawer-content :is(.fa-solid, …)` 会直接给这个 `i` 上 `--qt-ui-text` 的颜色（它随主题/昼夜变），
+  外层继承的白字管不到它。
+- 把 `#Backgrounds .bg_example .mobile-only-menu-toggle i` 也加入 `color:#fff !important` 的恢复规则。
+
 ## 1.19.99 — 2026-12-24
 
 ### 修复（背景墙缩略图操作按钮 / 壁纸名深底深字）
