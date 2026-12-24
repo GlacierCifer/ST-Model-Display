@@ -1,3 +1,15 @@
+## 1.19.98 — 2026-12-24
+
+### 修复（启动时误报「未找到山水壁纸」）
+
+- 根因：酒馆的 `/bg <名字>` 命令不是查后台接口，而是在当前 DOM 的 `.bg_example[bgfile]` 里做 Fuse 搜索。
+  页面刚启动时背景墙还没渲染，DayNight 的 `apply('init')` 已经调用 /bg → 命令弹「未找到名称为 "山水.webp" 的背景」，
+  然后旧逻辑读到文件列表确实有同名文件就以 `missing` 结束，也不会重试；localStorage 记录因此一直不写，每次载入都重复弹。
+- 修复：`applyWallpaper` 先通过 `/api/backgrounds/all` 做真实文件名解析（兼容后缀不同），再用新
+  `waitForBackgroundDom(name, 6000ms)`（MutationObserver）等 `.bg_example[bgfile=实际文件名]` 出现后才发 `/bg`。
+  超时或列表里确实没有该文件时静默返回 missing，不再触发 `/bg` 的误报 toast。后缀匹配当前已是实际名时返回 matched 而不是错误。
+- 新增未做 fake 立即重试：等待的是同一个 DOM 列表，避免在空列表上连发多次 /bg 刷 toast。
+
 ## 1.19.97 — 2026-12-23
 
 ### 改进（设置搜索：从顶层筛选改为设置项级结果）

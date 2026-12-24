@@ -698,6 +698,28 @@ export const DayNightModule = {
         return ctx.powerUserSettings?.theme === name ? 'ok' : 'missing';
     },
 
+    /**
+     * 酒馆的 /bg 命令不是直接查后台接口：它用当前 DOM 里的 .bg_example 做 Fuse 搜索。
+     * 页面刚启动时背景墙可能还没渲染完，这时即使背景文件存在也会弹
+     * 「No background found with name …」并返回空。等匹配的那一项出现再发命令。
+     */
+    waitForBackgroundDom(name, timeoutMs = 6000) {
+        const has = () => [...document.querySelectorAll('.bg_example')]
+            .some((el) => el.getAttribute('bgfile') === name);
+        if (has()) return Promise.resolve(true);
+        return new Promise((resolve) => {
+            let timer;
+            const finish = (ok) => {
+                clearTimeout(timer);
+                observer.disconnect();
+                resolve(ok);
+            };
+            const observer = new MutationObserver(() => { if (has()) finish(true); });
+            observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
+            timer = setTimeout(() => finish(has()), timeoutMs);
+        });
+    },
+
     async applyWallpaper(file) {
         const ctx = this.context();
         if (!ctx?.executeSlashCommandsWithOptions) return 'missing';
@@ -715,18 +737,20 @@ export const DayNightModule = {
             }
         };
 
-        // 正常路径：名字没变，直接换，不多发任何请求。
-        const first = await attempt(file);
-        if (first !== 'missing') return first;
+        if ((await this.currentWallpaper()) === file) return 'unchanged';
 
-        // 换不上：多半是同一张图被压成了别的后缀（xxx.png → xxx.webp）。
-        // 这一步才去读背景列表，按主名找真实文件；找不到就还是「找不到」。
-        const actual = resolveWallpaperName(file, await this.listBackgrounds());
-        if (!actual || actual === file) return 'missing';
-        const second = await attempt(actual);
-        if (second !== 'ok') return second;
-        this._lastWallpaperActual = actual;
-        return 'matched';
+        // 先读实际背景列表（同一张图可能被压成别的后缀），再等它的 DOM 项出现。
+        // 否则启动瞬间的空背景墙会让 /bg 误报「未找到背景」，而且旧逻辑不会再重试。
+        const backgrounds = await this.listBackgrounds();
+        const resolved = resolveWallpaperName(file, backgrounds);
+        if (backgrounds.length && !resolved) return 'missing';
+        const actual = resolved || file;
+        if (!(await this.waitForBackgroundDom(actual))) return 'missing';
+
+        const result = await attempt(actual);
+        if (result === 'ok') return actual === file ? 'ok' : 'matched';
+        if (result === 'unchanged') return actual === file ? 'unchanged' : 'matched';
+        return result;
     },
 
     /** /bg 不带参数会返回当前壁纸名（在 pipe 里） */
