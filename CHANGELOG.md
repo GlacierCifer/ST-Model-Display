@@ -1,3 +1,12 @@
+## 1.19.101 — 2026-12-24
+
+### 改进（聊天备份清理：预览列出要删的文件）
+
+- 后端 `/backups/status` 和 `/backups/prune` 的响应新增 `wouldDeleteFiles`（只含 `name` / `key` / `messages` / `size`，不含绝对路径）。
+- 「聊天备份清理」新增 `formatResult`：点「预览删除」后，回执从只有「会删 N 份，省 X MB」变成下方逐行列出
+  `chat_<key>_<时间>.jsonl · N 条消息 · X MB`；超过 60 条时显示前 60 条 +「还有 N 份未列出」。
+- `.stmd-beta-line` 增加 `white-space: pre-line`，否则 textContent 里的换行会被压成一行。
+
 ## 1.19.100 — 2026-12-24
 
 ### 补修（壁纸缩略图收起的三个点仍随主题/昼夜变色）

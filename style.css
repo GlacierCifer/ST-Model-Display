@@ -1990,6 +1990,11 @@ body[data-theme="dark"] .stmd-beta-warn {
     margin-bottom: 6px;
 }
 
+/* 「聊天备份清理」预览会列出每个要删的备份文件；状态行原本是普通文本，保留换行才看得清。 */
+#misc_beautify_settings .stmd-beta-line {
+    white-space: pre-line;
+}
+
 .stmd-beta-actions {
     display: flex;
     gap: 6px;

@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.100",
+    "version": "1.19.101",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.100",
-    "css": "style.css?v=1.19.100",
+    "js": "bundle.js?v=1.19.101",
+    "css": "style.css?v=1.19.101",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.100：壁纸缩略图上的三个点（mobile-only-menu-toggle 里的 i）也被主题压色；连同内层图标一起恢复白色。"
+        "message": "版本 1.19.101：聊天备份预览现在会列出每个要删的备份文件名、消息数和大小。"
     }
 }

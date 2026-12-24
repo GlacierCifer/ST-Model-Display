@@ -326,6 +326,22 @@ export const BETA_FEATURES = [
             { get label() { return t('betaFeatures.action.previewDelete'); }, path: '/api/plugins/tavern-tools/backups/prune', method: 'POST', body: { dryRun: true }, refresh: true },
             { get label() { return t('betaFeatures.action.cleanNow'); }, path: '/api/plugins/tavern-tools/backups/prune', method: 'POST', body: { dryRun: false }, refresh: true },
         ],
+        formatResult: (body) => {
+            if (!body || body.dryRun !== true) return '';
+            const count = body.wouldDelete ?? 0;
+            const mb = body.savedMB ?? 0;
+            const head = t('beta.previewDelete', { count, mb });
+            const files = Array.isArray(body.wouldDeleteFiles) ? body.wouldDeleteFiles : [];
+            if (!count || !files.length) return head;
+            const max = 60;
+            const lines = files.slice(0, max).map((file) => t('betaFeatures.backupPrune.previewLine', {
+                name: file.name,
+                messages: file.messages,
+                mb: (Number(file.size) / 1024 / 1024).toFixed(2),
+            }));
+            if (files.length > max) lines.push(t('betaFeatures.backupPrune.previewMore', { count: files.length - max }));
+            return [head, ...lines].join('\n');
+        },
         needsBackend: 'tavern-tools',
     },
     {

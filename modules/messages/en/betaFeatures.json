@@ -247,5 +247,7 @@
   "betaFeatures.wiQuickPick.title": "World Info: quick active-world picker",
   "betaFeatures.wiToolbar.benefit": "keep only the most-used book-level / entry-level actions; import/export, rename, copy, delete, expand/collapse all go into \"⋯\"",
   "betaFeatures.wiToolbar.note": "Original button nodes are moved with their events intact; turning the switch off puts buttons back where they were.",
-  "betaFeatures.wiToolbar.title": "World Info: toolbar drawer"
+  "betaFeatures.wiToolbar.title": "World Info: toolbar drawer",
+  "betaFeatures.backupPrune.previewLine": "• {name} · {messages} messages · {mb} MB",
+  "betaFeatures.backupPrune.previewMore": "…and {count} more not listed"
 }
