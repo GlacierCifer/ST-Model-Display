@@ -333,12 +333,25 @@ export const BETA_FEATURES = [
             const head = t('beta.previewDelete', { count, mb });
             const files = Array.isArray(body.wouldDeleteFiles) ? body.wouldDeleteFiles : [];
             if (!count || !files.length) return head;
+            const nameByAvatar = new Map();
+            try {
+                for (const character of window.SillyTavern?.getContext?.().characters || []) {
+                    const avatar = String(character?.avatar || '').replace(/\.png$/i, '');
+                    if (avatar && character?.name) nameByAvatar.set(avatar, String(character.name));
+                }
+            } catch { /* 拿不到角色列表就退回头像名 */ }
             const max = 60;
-            const lines = files.slice(0, max).map((file) => t('betaFeatures.backupPrune.previewLine', {
-                name: file.name,
-                messages: file.messages,
-                mb: (Number(file.size) / 1024 / 1024).toFixed(2),
-            }));
+            const lines = files.slice(0, max).map((file) => {
+                const avatar = String(file.avatar || '');
+                const character = nameByAvatar.get(avatar) || avatar
+                    || t('betaFeatures.backupPrune.unknownCharacter');
+                return t('betaFeatures.backupPrune.previewLine', {
+                    character,
+                    name: file.name,
+                    messages: file.messages,
+                    mb: (Number(file.size) / 1024 / 1024).toFixed(2),
+                });
+            });
             if (files.length > max) lines.push(t('betaFeatures.backupPrune.previewMore', { count: files.length - max }));
             return [head, ...lines].join('\n');
         },

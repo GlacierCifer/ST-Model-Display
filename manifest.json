@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.101",
+    "version": "1.19.102",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.101",
-    "css": "style.css?v=1.19.101",
+    "js": "bundle.js?v=1.19.102",
+    "css": "style.css?v=1.19.102",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.101：聊天备份预览现在会列出每个要删的备份文件名、消息数和大小。"
+        "message": "版本 1.19.102：聊天备份预览加上角色名；同时去掉「扩展并行激活」说明里关于鸡尾酒+的那句话。"
     }
 }

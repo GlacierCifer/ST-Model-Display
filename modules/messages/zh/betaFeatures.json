@@ -248,6 +248,7 @@
   "betaFeatures.wiToolbar.benefit": "书级 / 条目级只留最常用的入口，导入导出、改名复制删除、展开收起等收进「⋯」",
   "betaFeatures.wiToolbar.note": "挪的是原按钮节点，事件绑定不动；关掉开关会把按钮按原位置放回去。",
   "betaFeatures.wiToolbar.title": "世界书：工具栏收纳",
-  "betaFeatures.backupPrune.previewLine": "• {name} · {messages} 条消息 · {mb} MB",
-  "betaFeatures.backupPrune.previewMore": "…还有 {count} 份未列出"
+  "betaFeatures.backupPrune.previewLine": "• {character} · {name} · {messages} 条消息 · {mb} MB",
+  "betaFeatures.backupPrune.previewMore": "…还有 {count} 份未列出",
+  "betaFeatures.backupPrune.unknownCharacter": "未知角色"
 }

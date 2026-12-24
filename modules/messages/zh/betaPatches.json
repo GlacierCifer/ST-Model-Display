@@ -43,7 +43,7 @@
   "betaPatches.openai-presets-lazy-shared.why": "1.20.1 的 ConnectionManagerRequestService.sendRequest 在 custom 连接下同步读 getCompletionPresetByName(profile.preset)；openai-presets-lazy-client 把未选中的预设置 null，这里会读到 null，无法正确解析 legacy Custom 连接。",
   "betaPatches.parallel-activate-extensions.fix": "把循环里的 await 去掉，只挂 then/catch 链，循环继续下一个；链式 promise 仍放进 promises，函数末尾的 Promise.allSettled 统一等待。",
   "betaPatches.parallel-activate-extensions.title": "启动加速：扩展并行激活（21 个不再串行排队）",
-  "betaPatches.parallel-activate-extensions.why": "酒馆的 activateExtensions() 对每个扩展都 await 完（locale + 脚本 + 样式 + activate 钩子）才处理下一个，实测 21 个扩展因此串行 40 秒。第三方优化插件鸡尾酒+ 也是靠改这一行拿到启动收益。",
+  "betaPatches.parallel-activate-extensions.why": "酒馆的 activateExtensions() 对每个扩展都 await 完（locale + 脚本 + 样式 + activate 钩子）才处理下一个，实测 21 个扩展因此串行 40 秒。",
   "betaPatches.parallel-startup-init.fix": "四组各合成一个 Promise.all。逻辑不变，只是不再互相等待。",
   "betaPatches.parallel-startup-init.title": "启动加速：首屏初始化四组串行 await 改并行",
   "betaPatches.parallel-startup-init.why": "firstLoadInit() 里「版本/密钥/语言」「系统消息/设置」「头像/角色/背景/tokenizer」「收动画/修视口/APP_READY」四组操作互不依赖，却是一行一个 await 串行；跨境链路上每组要多等 1–3 次往返。",

@@ -1,7 +1,7 @@
-globalThis.__STMD_VERSION__ ??= "1.19.101";
+globalThis.__STMD_VERSION__ ??= "1.19.102";
 globalThis.__STMD_EXT_ROOT__ ??= new URL('.', import.meta.url).href;
 globalThis.__STMD_LOCALES__ ??= ["en","zh"];
-import{f as e}from"./stmd-chunk-6UV3EK24.js";var d=6e4,c={_host:null,_terminalInfo:null,_terminalLoading:null,_terminalSending:!1,_sessionId:null,_sessionOffset:0,_sessionRunning:!1,_sessionLastActivityAt:0,_sessionPolling:null,_sessionPollTimer:null,_terminalReconnect:null,_terminalRestarting:!1,_logLoading:null,_logPollMs:0,_logPollTimer:null,template(){return`
+import{f as e}from"./stmd-chunk-2BY7EV47.js";var d=6e4,c={_host:null,_terminalInfo:null,_terminalLoading:null,_terminalSending:!1,_sessionId:null,_sessionOffset:0,_sessionRunning:!1,_sessionLastActivityAt:0,_sessionPolling:null,_sessionPollTimer:null,_terminalReconnect:null,_terminalRestarting:!1,_logLoading:null,_logPollMs:0,_logPollTimer:null,template(){return`
                             <details class="stmd-term" id="stmd_backend_terminal_box">
                                 <summary class="stmd-term-summary">
                                     <span class="stmd-term-dot"></span>
