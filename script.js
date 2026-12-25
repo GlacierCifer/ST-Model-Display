@@ -315,6 +315,12 @@ async function renderPanelContent() {
                                 <span>${t('script.panel.onlyEnabled')}</span>
                             </label>
                         </div>
+                        <div class="stmd-feedback-row">
+                            <span class="stmd-feedback-label">${t('script.feedback.bugWish')}</span>
+                            <button type="button" id="stmd_qq_group_copy" class="stmd-qq-group"
+                                title="${t('script.feedback.copyTitle')}">${t('script.feedback.qqGroup', { number: '1076467416' })}</button>
+                            <span class="stmd-feedback-copy-hint">${t('script.feedback.copyHint')}</span>
+                        </div>
                     </div>
 
                     <div id="stmd_search_hits" class="stmd-search-hits" hidden></div>
@@ -1224,6 +1230,29 @@ function bindMainSettingsEvents() {
 
     $(document).on('input.miscBeautify', '#stmd_settings_search', applyVisibility);
     $(document).on('change.miscBeautify', '#stmd_only_enabled', applyVisibility);
+    $(document).on('click.miscBeautify', '#stmd_qq_group_copy', async () => {
+        const number = '1076467416';
+        let copied = false;
+        try {
+            await navigator.clipboard.writeText(number);
+            copied = true;
+        } catch { /* 非安全上下文 / 无权限时走下面的兜底 */ }
+        if (!copied) {
+            try {
+                const helper = document.createElement('textarea');
+                helper.value = number;
+                helper.setAttribute('readonly', '');
+                helper.style.position = 'fixed';
+                helper.style.opacity = '0';
+                document.body.appendChild(helper);
+                helper.select();
+                copied = document.execCommand('copy');
+                helper.remove();
+            } catch { copied = false; }
+        }
+        if (copied) window.toastr?.success?.(t('script.feedback.copied', { number }));
+        else window.toastr?.warning?.(t('script.feedback.copyFailed', { number }));
+    });
 
     $(document).on('click.miscBeautify', '[data-stmd-hit]', function () {
         const hit = searchHitList[Number(this.dataset.stmdHit)];

@@ -77,5 +77,11 @@
   "script.update.reloadNow": "立即刷新",
   "script.update.remoteHasUpdate": "远端有更新",
   "script.update.unknown": "未知",
-  "script.search.found": "找到 {count} 个匹配"
+  "script.search.found": "找到 {count} 个匹配",
+  "script.feedback.bugWish": "Bug 反馈 / 功能许愿：",
+  "script.feedback.qqGroup": "QQ 群 {number}",
+  "script.feedback.copyTitle": "点击复制 QQ 群号",
+  "script.feedback.copyHint": "点击群号复制",
+  "script.feedback.copied": "已复制 QQ 群号：{number}",
+  "script.feedback.copyFailed": "复制失败，请手动记下 QQ 群号：{number}"
 }

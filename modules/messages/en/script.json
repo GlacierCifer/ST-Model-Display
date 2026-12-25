@@ -77,5 +77,11 @@
   "script.update.reloadNow": "Reload now",
   "script.update.remoteHasUpdate": "update available on the remote",
   "script.update.unknown": "Unknown",
-  "script.search.found": "Found {count} matches"
+  "script.search.found": "Found {count} matches",
+  "script.feedback.bugWish": "Bug reports / feature wishes:",
+  "script.feedback.qqGroup": "QQ group {number}",
+  "script.feedback.copyTitle": "Click to copy the QQ group number",
+  "script.feedback.copyHint": "click to copy",
+  "script.feedback.copied": "Copied QQ group number: {number}",
+  "script.feedback.copyFailed": "Copy failed — please note the QQ group number: {number}"
 }
