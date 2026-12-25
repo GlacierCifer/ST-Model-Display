@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.105",
+    "version": "1.19.106",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.105",
-    "css": "style.css?v=1.19.105",
+    "js": "bundle.js?v=1.19.106",
+    "css": "style.css?v=1.19.106",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.105：右上角图标可配置（默认只留版本号 + ⋯）；高级里新增「模块设置」可自定义分类和每类模块。"
+        "message": "版本 1.19.106：修「…」菜单被 display:flex 覆盖了 [hidden] 导致默认一直展开；[hidden] 现在 display:none !important。"
     }
 }

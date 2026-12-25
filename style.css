@@ -62,7 +62,7 @@
 
 /* ── 标签页 + 卡片：搜索 + 分类 + 开关 ───────────────────────── */
 #misc_beautify_settings [hidden] {
-    display: none;
+    display: none !important;
 }
 
 #misc_beautify_settings .stmd-search-row {

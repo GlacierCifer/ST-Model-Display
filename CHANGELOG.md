@@ -1,3 +1,13 @@
+## 1.19.106 — 2026-12-25
+
+### 修复（默认仍能看到右上角四个图标）
+
+- 1.19.105 里四个图标本身已经 `hidden`，但 `#stmd_icon_overflow_menu` 的
+  `#misc_beautify_settings .stmd-icon-menu { display:flex; }` 与 `#misc_beautify_settings [hidden] { display:none; }`
+  同优先级、并且在后面 → `hidden` 属性被压掉，`…` 菜单默认就一直展开，看起来像四个图标没隐藏。
+- 把全局 `#misc_beautify_settings [hidden]` 改成 `display:none !important;`。现在默认只显示版本号 + 一个 `…`，
+  点 `…` 才向左展开；四个图标仍按 `uiPrefs.headerIcons` 显隐。
+
 ## 1.19.105 — 2026-12-25
 
 ### 新增（自定义分类分组 + 右上角图标可配置）
