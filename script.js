@@ -523,7 +523,7 @@ async function renderPanelContent() {
                         <div class="stmd-group stmd-group-settings" data-group="settings">
                             <div class="stmd-group-head" role="button" tabindex="0" aria-expanded="false">
                                 <span>${t('script.advanced.foldSummary')}</span>
-                                <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
+                                <i class="fa-solid fa-gear stmd-group-settings-gear" aria-hidden="true"></i>
                             </div>
                             <div class="stmd-group-body">
                                 <label class="checkbox_label" title="${t('script.advanced.debugLogTitle')}">
