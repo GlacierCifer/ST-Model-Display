@@ -98,10 +98,12 @@
   "script.layout.unassigned": "Uncategorized",
   "script.layout.newGroupName": "Category {n}",
   "script.headerIcons.sectionLabel": "Top-right icons",
-  "script.headerIcons.note": "Choose which icons show directly at the top right of this panel. Unchecked ones fold into the \"...\" button; click it to expand them to the left. The version number always stays visible.",
-  "script.headerIcons.moreTitle": "More",
+  "script.headerIcons.note": "Choose which icons show directly at the top right of this panel. Unchecked ones collapse behind the dots to the left of the version number; click to reveal them to the left, and they collapse when focus leaves. The version number always stays visible.",
+  "script.headerIcons.moreTitle": "Show other header icons",
   "script.headerIcons.refresh": "Refresh page",
   "script.headerIcons.update": "Check for updates",
   "script.headerIcons.search": "Global search",
-  "script.headerIcons.feedback": "Feedback / wishes"
+  "script.headerIcons.feedback": "Feedback / wishes",
+  "script.headerIcons.collapseTitle": "Hide other header icons",
+  "script.advanced.foldSummary": "Settings"
 }

@@ -293,53 +293,53 @@ async function renderPanelContent() {
     return `
                     <div class="stmd-panel-head">
                         <div class="version-row">
-                            <i
-                                id="misc_quick_refresh_btn"
-                                class="fa-solid fa-arrows-rotate"
-                                title="${t('script.panel.reloadTitle')}"
-                                role="button"
-                                tabindex="0"
-                            ></i>
-
-                            <span
-                                class="version-indicator"
-                                id="model_display_version_indicator"
-                            ></span>
-
-                            <i
-                                id="misc_update_btn"
-                                class="fa-solid fa-cloud-arrow-down"
-                                title="${t('script.panel.checkUpdatesTitle')}"
-                                role="button"
-                                tabindex="0"
-                            ></i>
-                            <i
-                                id="stmd_global_search_open"
-                                class="fa-solid fa-magnifying-glass"
-                                title="${t('script.panel.globalSearchTitle')}"
-                                role="button"
-                                tabindex="0"
-                            ></i>
-                            <i
-                                id="stmd_qq_group_copy"
-                                class="fa-brands fa-qq"
-                                title="${t('script.feedback.copyTitle')}"
-                                aria-label="${t('script.feedback.copyTitle')}"
-                                role="button"
-                                tabindex="0"
-                            ></i>
-                            <span class="stmd-icon-overflow">
+                            <span class="stmd-header-icon-group" id="stmd_header_icon_group">
                                 <i
                                     id="stmd_icon_overflow_btn"
                                     class="fa-solid fa-ellipsis"
                                     title="${t('script.headerIcons.moreTitle')}"
+                                    aria-label="${t('script.headerIcons.moreTitle')}"
+                                    aria-controls="stmd_header_icons"
                                     role="button"
                                     tabindex="0"
-                                    aria-haspopup="menu"
                                     aria-expanded="false"
                                 ></i>
-                                <span id="stmd_icon_overflow_menu" class="stmd-icon-menu" role="menu" hidden></span>
+                                <span class="stmd-header-icons" id="stmd_header_icons">
+                                    <i
+                                        id="misc_quick_refresh_btn"
+                                        class="fa-solid fa-arrows-rotate"
+                                        title="${t('script.panel.reloadTitle')}"
+                                        role="button"
+                                        tabindex="0"
+                                    ></i>
+                                    <i
+                                        id="misc_update_btn"
+                                        class="fa-solid fa-cloud-arrow-down"
+                                        title="${t('script.panel.checkUpdatesTitle')}"
+                                        role="button"
+                                        tabindex="0"
+                                    ></i>
+                                    <i
+                                        id="stmd_global_search_open"
+                                        class="fa-solid fa-magnifying-glass"
+                                        title="${t('script.panel.globalSearchTitle')}"
+                                        role="button"
+                                        tabindex="0"
+                                    ></i>
+                                    <i
+                                        id="stmd_qq_group_copy"
+                                        class="fa-brands fa-qq"
+                                        title="${t('script.feedback.copyTitle')}"
+                                        aria-label="${t('script.feedback.copyTitle')}"
+                                        role="button"
+                                        tabindex="0"
+                                    ></i>
+                                </span>
                             </span>
+                            <span
+                                class="version-indicator"
+                                id="model_display_version_indicator"
+                            ></span>
                         </div>
 
                         <div class="stmd-panel-tabs" role="tablist" aria-label="${t('script.panel.categoryLabel')}">
@@ -519,31 +519,35 @@ async function renderPanelContent() {
                     </div>
 
                     <div class="stmd-advanced" data-stmd-tabs="advanced" data-stmd-search="调试 日志 debug 模块 分组 分类 图标 角标 反馈 设置">
-                        <div class="stmd-section-label">${t('script.advanced.label')}</div>
-                        <label class="checkbox_label" title="${t('script.advanced.debugLogTitle')}">
-                            <input type="checkbox" id="misc_debug_log" ${extension_settings.misc_beautify?.debug ? 'checked' : ''}>
-                            <span>${t('script.advanced.debugLog')}</span>
-                        </label>
-                        <div class="stmd-layout-blocks">
-                            <div class="stmd-layout-block">
-                                <div class="stmd-section-label">${t('script.layout.sectionLabel')}</div>
-                                <label class="checkbox_label" title="${t('script.layout.useCustomTitle')}">
-                                    <input type="checkbox" id="stmd_custom_groups_toggle">
-                                    <span>${t('script.layout.useCustom')}</span>
+                        <details class="stmd-advanced-fold">
+                            <summary><span class="stmd-advanced-fold-title">${t('script.advanced.foldSummary')}</span></summary>
+                            <div class="stmd-advanced-fold-body">
+                                <label class="checkbox_label" title="${t('script.advanced.debugLogTitle')}">
+                                    <input type="checkbox" id="misc_debug_log" ${extension_settings.misc_beautify?.debug ? 'checked' : ''}>
+                                    <span>${t('script.advanced.debugLog')}</span>
                                 </label>
-                                <div class="stmd-beta-note">${t('script.layout.note')}</div>
-                                <div id="stmd_module_groups_editor" class="stmd-layout-groups"></div>
-                                <div class="stmd-layout-actions">
-                                    <button type="button" id="stmd_module_group_add">${t('script.layout.addGroup')}</button>
-                                    <button type="button" id="stmd_module_layout_reset">${t('script.layout.reset')}</button>
+                                <div class="stmd-layout-blocks">
+                                    <div class="stmd-layout-block">
+                                        <div class="stmd-section-label">${t('script.layout.sectionLabel')}</div>
+                                        <label class="checkbox_label" title="${t('script.layout.useCustomTitle')}">
+                                            <input type="checkbox" id="stmd_custom_groups_toggle">
+                                            <span>${t('script.layout.useCustom')}</span>
+                                        </label>
+                                        <div class="stmd-beta-note">${t('script.layout.note')}</div>
+                                        <div id="stmd_module_groups_editor" class="stmd-layout-groups"></div>
+                                        <div class="stmd-layout-actions">
+                                            <button type="button" id="stmd_module_group_add">${t('script.layout.addGroup')}</button>
+                                            <button type="button" id="stmd_module_layout_reset">${t('script.layout.reset')}</button>
+                                        </div>
+                                    </div>
+                                    <div class="stmd-layout-block">
+                                        <div class="stmd-section-label">${t('script.headerIcons.sectionLabel')}</div>
+                                        <div class="stmd-beta-note">${t('script.headerIcons.note')}</div>
+                                        <div id="stmd_header_icons_editor" class="stmd-header-icons-editor"></div>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="stmd-layout-block">
-                                <div class="stmd-section-label">${t('script.headerIcons.sectionLabel')}</div>
-                                <div class="stmd-beta-note">${t('script.headerIcons.note')}</div>
-                                <div id="stmd_header_icons_editor" class="stmd-header-icons-editor"></div>
-                            </div>
-                        </div>
+                        </details>
                     </div>
 
                     <div id="stmd_search_empty" class="stmd-search-empty" style="display: none;">${t('script.search.empty')}</div>
@@ -1136,31 +1140,39 @@ function bindMainSettingsEvents() {
         </label>`).join('');
     };
 
-    const closeHeaderIconMenu = () => {
-        const menu = document.getElementById('stmd_icon_overflow_menu');
-        if (menu) menu.hidden = true;
-        document.getElementById('stmd_icon_overflow_btn')?.setAttribute('aria-expanded', 'false');
-    };
-
+    let headerIconsOpen = false;
     const applyHeaderIconPrefs = () => {
         const prefs = getUiPrefs();
+        const hiddenDefs = HEADER_ICON_DEFS.filter((def) => !prefs.headerIcons[def.key]);
+        if (!hiddenDefs.length) headerIconsOpen = false;
+        const btn = document.getElementById('stmd_icon_overflow_btn');
+        const group = document.getElementById('stmd_header_icon_group');
+        if (group) group.classList.toggle('is-open', headerIconsOpen);
+        if (btn) {
+            btn.hidden = hiddenDefs.length === 0;
+            btn.setAttribute('aria-expanded', String(headerIconsOpen));
+            btn.title = t(headerIconsOpen ? 'script.headerIcons.collapseTitle' : 'script.headerIcons.moreTitle');
+            btn.setAttribute('aria-label', btn.title);
+        }
         for (const def of HEADER_ICON_DEFS) {
             const el = document.getElementById(def.id);
-            if (el) el.hidden = !prefs.headerIcons[def.key];
+            if (!el) continue;
+            const collapsible = !prefs.headerIcons[def.key];
+            el.classList.toggle('stmd-header-icon-collapsible', collapsible);
+            const index = hiddenDefs.indexOf(def);
+            if (index >= 0) el.style.setProperty('--stmd-reveal-delay', `${(hiddenDefs.length - 1 - index) * 30}ms`);
+            else el.style.removeProperty('--stmd-reveal-delay');
+            const concealed = collapsible && !headerIconsOpen;
+            el.tabIndex = concealed ? -1 : 0;
+            if (concealed) el.setAttribute('aria-hidden', 'true');
+            else el.removeAttribute('aria-hidden');
         }
-        const hiddenDefs = HEADER_ICON_DEFS.filter((def) => !prefs.headerIcons[def.key]);
-        const btn = document.getElementById('stmd_icon_overflow_btn');
-        const menu = document.getElementById('stmd_icon_overflow_menu');
-        if (btn) btn.hidden = hiddenDefs.length === 0;
-        if (menu) {
-            menu.innerHTML = hiddenDefs.map((def) => {
-                const iconClass = document.getElementById(def.id)?.className || '';
-                return `<button type="button" class="stmd-icon-menu-item" role="menuitem" data-stmd-header-action="${def.id}">
-                    <i class="${escapeHtml(iconClass)}" aria-hidden="true"></i><span>${t(def.labelKey)}</span>
-                </button>`;
-            }).join('');
-        }
-        closeHeaderIconMenu();
+    };
+
+    const setHeaderIconsOpen = (open) => {
+        if (headerIconsOpen === open) return;
+        headerIconsOpen = open;
+        applyHeaderIconPrefs();
     };
 
     const renderModuleLayoutEditor = () => {
@@ -1573,21 +1585,33 @@ function bindMainSettingsEvents() {
         applyHeaderIconPrefs();
     });
 
-    $(document).on('click.miscBeautify', '#stmd_icon_overflow_btn', () => {
-        const menu = document.getElementById('stmd_icon_overflow_menu');
-        if (!menu) return;
-        menu.hidden = !menu.hidden;
-        document.getElementById('stmd_icon_overflow_btn')?.setAttribute('aria-expanded', String(!menu.hidden));
+    $(document).on('click.miscBeautify', '#stmd_icon_overflow_btn', function () {
+        const next = !headerIconsOpen;
+        setHeaderIconsOpen(next);
+        if (next) this.focus({ preventScroll: true });
     });
 
-    $(document).on('click.miscBeautify', '#stmd_icon_overflow_menu [data-stmd-header-action]', (event) => {
-        const targetId = event.currentTarget.dataset.stmdHeaderAction;
-        closeHeaderIconMenu();
-        document.getElementById(targetId)?.click();
+    $(document).on('focusout.miscBeautify', '#stmd_header_icon_group', () => {
+        if (!headerIconsOpen) return;
+        window.setTimeout(() => {
+            const group = document.getElementById('stmd_header_icon_group');
+            if (headerIconsOpen && (!group || !group.contains(document.activeElement))) setHeaderIconsOpen(false);
+        }, 0);
     });
 
-    $(document).on('click.miscBeautify', (event) => {
-        if (!event.target.closest?.('.stmd-icon-overflow')) closeHeaderIconMenu();
+    $(document).on('pointerdown.miscBeautify', (event) => {
+        if (headerIconsOpen && !event.target.closest?.('#stmd_header_icon_group')) setHeaderIconsOpen(false);
+    });
+
+    window.addEventListener('blur', () => {
+        if (headerIconsOpen) setHeaderIconsOpen(false);
+    });
+
+    $(document).on('keydown.miscBeautify', '#stmd_header_icon_group', (event) => {
+        if (event.key !== 'Escape' || !headerIconsOpen) return;
+        event.preventDefault();
+        setHeaderIconsOpen(false);
+        document.getElementById('stmd_icon_overflow_btn')?.focus({ preventScroll: true });
     });
 
     $(document).on('click.miscBeautify', '[data-stmd-hit]', function () {
@@ -1617,6 +1641,9 @@ function bindMainSettingsEvents() {
                     details.open = true;
                 }
             }
+        } else if (hit.kind === 'advanced') {
+            const fold = root.querySelector(':scope > details.stmd-advanced-fold');
+            if (fold) fold.open = true;
         }
 
         setTimeout(() => {

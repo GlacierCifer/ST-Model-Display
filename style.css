@@ -4945,55 +4945,103 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
     color: #fff !important;
 }
 
-/* 右上角图标：可配置显示 / 收进「…」向左展开。 */
-#misc_beautify_settings .version-row {
-    position: relative;
-}
-
-#misc_beautify_settings .stmd-icon-overflow {
-    position: relative;
+/* 右上角图标：默认收起在版本号左边的小点里，点一下向左展开。
+   动画参照 iOS 玻璃消息操作图标：靠 clip-path / opacity / 位移，不触发布局。 */
+#misc_beautify_settings .stmd-header-icon-group {
     display: inline-flex;
     align-items: center;
+    gap: 12px;
 }
 
-#misc_beautify_settings .stmd-icon-menu {
-    position: absolute;
-    top: 50%;
-    right: calc(100% + 8px);
-    z-index: 50;
+#misc_beautify_settings .stmd-header-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    order: 1;
+}
+
+#misc_beautify_settings .stmd-header-icon-group > #stmd_icon_overflow_btn {
+    order: 2;
+}
+
+#misc_beautify_settings .stmd-header-icons > i {
+    flex: 0 0 auto;
+}
+
+#misc_beautify_settings .stmd-header-icon-collapsible {
+    max-width: 26px;
+    min-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    clip-path: inset(0 0 0 100%);
+    transform: translateX(10px) scale(0.9);
+    transition:
+        clip-path 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: 0ms;
+}
+
+#misc_beautify_settings .stmd-header-icon-group.is-open .stmd-header-icon-collapsible {
+    opacity: 1;
+    pointer-events: auto;
+    clip-path: inset(0);
+    transform: none;
+    transition-delay: var(--stmd-reveal-delay, 0ms);
+}
+
+#misc_beautify_settings #stmd_icon_overflow_btn {
+    transition:
+        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.2s,
+        color 0.2s;
+}
+
+#misc_beautify_settings .stmd-header-icon-group.is-open #stmd_icon_overflow_btn {
+    transform: rotate(180deg) scale(1.1);
+}
+
+details.stmd-advanced-fold {
+    margin: 0 0 10px;
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+details.stmd-advanced-fold > summary {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
-    max-width: min(360px, calc(100vw - 28px));
-    padding: 4px;
-    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 22%, transparent);
-    border-radius: 8px;
-    background: var(--stmd-solid-blur-tint, #1e1e1e);
-    color: var(--SmartThemeBodyColor, #ddd);
-    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25);
-    transform: translateY(-50%);
-    white-space: nowrap;
-}
-
-#misc_beautify_settings .stmd-icon-menu-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 7px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-size: 12px;
-    line-height: 1.2;
+    gap: 6px;
+    padding: 8px 10px;
     cursor: pointer;
+    list-style: none;
+    user-select: none;
 }
 
-#misc_beautify_settings .stmd-icon-menu-item:hover,
-#misc_beautify_settings .stmd-icon-menu-item:focus-visible {
-    background: color-mix(in srgb, currentColor 12%, transparent);
+details.stmd-advanced-fold > summary::-webkit-details-marker {
+    display: none;
+}
+
+details.stmd-advanced-fold > summary::before {
+    content: "▸";
+    flex: 0 0 auto;
+    font-size: 0.8em;
+    opacity: 0.7;
+    transition: transform 0.15s;
+}
+
+details.stmd-advanced-fold[open] > summary::before {
+    transform: rotate(90deg);
+}
+
+.stmd-advanced-fold-title {
+    font-weight: 600;
+    font-size: 0.95em;
+}
+
+details.stmd-advanced-fold > .stmd-advanced-fold-body {
+    padding: 2px 10px 10px;
 }
 
 #misc_beautify_settings .stmd-layout-blocks {
