@@ -98,7 +98,7 @@
   "script.layout.unassigned": "未分类",
   "script.layout.newGroupName": "分类 {n}",
   "script.headerIcons.sectionLabel": "右上角图标",
-  "script.headerIcons.note": "选择哪些图标直接显示在面板右上角。未勾选的会折叠在版本号左边的小点里，点一下向左展开；失去焦点后自动收起。版本号始终显示。",
+  "script.headerIcons.note": "选择哪些图标直接显示在面板右上角。未勾选的会折叠在版本号左边的小点里；点一下，小点消失，其余图标向左展开。失去焦点后自动收起。版本号始终显示。",
   "script.headerIcons.moreTitle": "展开其他右上角图标",
   "script.headerIcons.refresh": "刷新页面",
   "script.headerIcons.update": "检查更新",

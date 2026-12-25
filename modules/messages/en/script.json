@@ -98,7 +98,7 @@
   "script.layout.unassigned": "Uncategorized",
   "script.layout.newGroupName": "Category {n}",
   "script.headerIcons.sectionLabel": "Top-right icons",
-  "script.headerIcons.note": "Choose which icons show directly at the top right of this panel. Unchecked ones collapse behind the dots to the left of the version number; click to reveal them to the left, and they collapse when focus leaves. The version number always stays visible.",
+  "script.headerIcons.note": "Choose which icons show directly at the top right of this panel. Unchecked ones collapse behind the dots to the left of the version number. Click the dots: they disappear and the other icons reveal to the left. They collapse when focus leaves, and the dots return. The version number always stays visible.",
   "script.headerIcons.moreTitle": "Show other header icons",
   "script.headerIcons.refresh": "Refresh page",
   "script.headerIcons.update": "Check for updates",

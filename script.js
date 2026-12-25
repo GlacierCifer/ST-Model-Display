@@ -54,11 +54,12 @@ import { debug, escapeHtml } from './modules/util.js';
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
 const DEFAULT_DETAILS_FOLD_ENABLED = true;
 const HEADER_ICON_DEFS = [
-    { key: 'refresh', id: 'misc_quick_refresh_btn', labelKey: 'script.headerIcons.refresh' },
-    { key: 'update', id: 'misc_update_btn', labelKey: 'script.headerIcons.update' },
-    { key: 'search', id: 'stmd_global_search_open', labelKey: 'script.headerIcons.search' },
     { key: 'feedback', id: 'stmd_qq_group_copy', labelKey: 'script.headerIcons.feedback' },
+    { key: 'refresh', id: 'misc_quick_refresh_btn', labelKey: 'script.headerIcons.refresh' },
+    { key: 'search', id: 'stmd_global_search_open', labelKey: 'script.headerIcons.search' },
+    { key: 'update', id: 'misc_update_btn', labelKey: 'script.headerIcons.update' },
 ];
+const HEADER_ICON_EDITOR_ORDER = ['refresh', 'update', 'search', 'feedback'];
 
 /** 面板外观的用户偏好：自定义模块分类 + 右上角图标显隐。默认保持现在的版式。 */
 function getUiPrefs() {
@@ -306,16 +307,17 @@ async function renderPanelContent() {
                                 ></i>
                                 <span class="stmd-header-icons" id="stmd_header_icons">
                                     <i
-                                        id="misc_quick_refresh_btn"
-                                        class="fa-solid fa-arrows-rotate"
-                                        title="${t('script.panel.reloadTitle')}"
+                                        id="stmd_qq_group_copy"
+                                        class="fa-brands fa-qq"
+                                        title="${t('script.feedback.copyTitle')}"
+                                        aria-label="${t('script.feedback.copyTitle')}"
                                         role="button"
                                         tabindex="0"
                                     ></i>
                                     <i
-                                        id="misc_update_btn"
-                                        class="fa-solid fa-cloud-arrow-down"
-                                        title="${t('script.panel.checkUpdatesTitle')}"
+                                        id="misc_quick_refresh_btn"
+                                        class="fa-solid fa-arrows-rotate"
+                                        title="${t('script.panel.reloadTitle')}"
                                         role="button"
                                         tabindex="0"
                                     ></i>
@@ -327,10 +329,9 @@ async function renderPanelContent() {
                                         tabindex="0"
                                     ></i>
                                     <i
-                                        id="stmd_qq_group_copy"
-                                        class="fa-brands fa-qq"
-                                        title="${t('script.feedback.copyTitle')}"
-                                        aria-label="${t('script.feedback.copyTitle')}"
+                                        id="misc_update_btn"
+                                        class="fa-solid fa-cloud-arrow-down"
+                                        title="${t('script.panel.checkUpdatesTitle')}"
                                         role="button"
                                         tabindex="0"
                                     ></i>
@@ -519,9 +520,12 @@ async function renderPanelContent() {
                     </div>
 
                     <div class="stmd-advanced" data-stmd-tabs="advanced" data-stmd-search="调试 日志 debug 模块 分组 分类 图标 角标 反馈 设置">
-                        <details class="stmd-advanced-fold">
-                            <summary><span class="stmd-advanced-fold-title">${t('script.advanced.foldSummary')}</span></summary>
-                            <div class="stmd-advanced-fold-body">
+                        <div class="stmd-group stmd-group-settings" data-group="settings">
+                            <div class="stmd-group-head" role="button" tabindex="0" aria-expanded="false">
+                                <span>${t('script.advanced.foldSummary')}</span>
+                                <i class="fa-solid fa-chevron-down stmd-group-chevron"></i>
+                            </div>
+                            <div class="stmd-group-body">
                                 <label class="checkbox_label" title="${t('script.advanced.debugLogTitle')}">
                                     <input type="checkbox" id="misc_debug_log" ${extension_settings.misc_beautify?.debug ? 'checked' : ''}>
                                     <span>${t('script.advanced.debugLog')}</span>
@@ -547,7 +551,7 @@ async function renderPanelContent() {
                                     </div>
                                 </div>
                             </div>
-                        </details>
+                        </div>
                     </div>
 
                     <div id="stmd_search_empty" class="stmd-search-empty" style="display: none;">${t('script.search.empty')}</div>
@@ -1134,7 +1138,10 @@ function bindMainSettingsEvents() {
         const host = document.getElementById('stmd_header_icons_editor');
         if (!host) return;
         const prefs = getUiPrefs();
-        host.innerHTML = HEADER_ICON_DEFS.map((def) => `<label class="checkbox_label stmd-header-icon-option">
+        const editorDefs = HEADER_ICON_EDITOR_ORDER
+            .map((key) => HEADER_ICON_DEFS.find((def) => def.key === key))
+            .filter(Boolean);
+        host.innerHTML = editorDefs.map((def) => `<label class="checkbox_label stmd-header-icon-option">
             <input type="checkbox" data-header-icon="${def.key}" ${prefs.headerIcons[def.key] ? 'checked' : ''}>
             <span>${t(def.labelKey)}</span>
         </label>`).join('');
@@ -1153,6 +1160,7 @@ function bindMainSettingsEvents() {
             btn.setAttribute('aria-expanded', String(headerIconsOpen));
             btn.title = t(headerIconsOpen ? 'script.headerIcons.collapseTitle' : 'script.headerIcons.moreTitle');
             btn.setAttribute('aria-label', btn.title);
+            btn.tabIndex = headerIconsOpen ? -1 : 0;
         }
         for (const def of HEADER_ICON_DEFS) {
             const el = document.getElementById(def.id);
@@ -1588,7 +1596,8 @@ function bindMainSettingsEvents() {
     $(document).on('click.miscBeautify', '#stmd_icon_overflow_btn', function () {
         const next = !headerIconsOpen;
         setHeaderIconsOpen(next);
-        if (next) this.focus({ preventScroll: true });
+        if (next) document.querySelector('#stmd_header_icons .stmd-header-icon-collapsible')?.focus({ preventScroll: true });
+        else this.focus({ preventScroll: true });
     });
 
     $(document).on('focusout.miscBeautify', '#stmd_header_icon_group', () => {
@@ -1642,8 +1651,8 @@ function bindMainSettingsEvents() {
                 }
             }
         } else if (hit.kind === 'advanced') {
-            const fold = root.querySelector(':scope > details.stmd-advanced-fold');
-            if (fold) fold.open = true;
+            const fold = root.querySelector(':scope > .stmd-group-settings');
+            if (fold && !fold.classList.contains('open')) fold.querySelector(':scope > .stmd-group-head')?.click();
         }
 
         setTimeout(() => {
