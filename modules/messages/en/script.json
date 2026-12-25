@@ -78,10 +78,7 @@
   "script.update.remoteHasUpdate": "update available on the remote",
   "script.update.unknown": "Unknown",
   "script.search.found": "Found {count} matches",
-  "script.feedback.bugWish": "Bug reports / feature wishes:",
-  "script.feedback.qqGroup": "QQ group {number}",
-  "script.feedback.copyTitle": "Click to copy the QQ group number",
-  "script.feedback.copyHint": "click to copy",
-  "script.feedback.copied": "Copied QQ group number: {number}",
-  "script.feedback.copyFailed": "Copy failed — please note the QQ group number: {number}"
+  "script.feedback.copyTitle": "Bug reports / feature wishes: click to copy the QQ group number",
+  "script.feedback.copied": "QQ group number copied",
+  "script.feedback.copyFailed": "Copy failed — check clipboard permissions"
 }

@@ -291,6 +291,14 @@ async function renderPanelContent() {
                                 role="button"
                                 tabindex="0"
                             ></i>
+                            <i
+                                id="stmd_qq_group_copy"
+                                class="fa-brands fa-qq"
+                                title="${t('script.feedback.copyTitle')}"
+                                aria-label="${t('script.feedback.copyTitle')}"
+                                role="button"
+                                tabindex="0"
+                            ></i>
                         </div>
 
                         <div class="stmd-panel-tabs" role="tablist" aria-label="${t('script.panel.categoryLabel')}">
@@ -314,12 +322,6 @@ async function renderPanelContent() {
                                 <input type="checkbox" id="stmd_only_enabled">
                                 <span>${t('script.panel.onlyEnabled')}</span>
                             </label>
-                        </div>
-                        <div class="stmd-feedback-row">
-                            <span class="stmd-feedback-label">${t('script.feedback.bugWish')}</span>
-                            <button type="button" id="stmd_qq_group_copy" class="stmd-qq-group"
-                                title="${t('script.feedback.copyTitle')}">${t('script.feedback.qqGroup', { number: '1076467416' })}</button>
-                            <span class="stmd-feedback-copy-hint">${t('script.feedback.copyHint')}</span>
                         </div>
                     </div>
 
@@ -893,7 +895,7 @@ function bindMainSettingsEvents() {
 
     // 键盘可达性：分组头与两个图标按钮写的是 role="button" tabindex="0"，
     // 只有 click 的话键盘根本按不动（RecentFolders / Scrollbar 里早有现成写法，主面板漏了）
-    $(document).on('keydown.miscBeautify', '.stmd-group-head, .stmd-card-head, .stmd-panel-tab, #misc_quick_refresh_btn, #misc_update_btn, #stmd_global_search_open', function (event) {
+    $(document).on('keydown.miscBeautify', '.stmd-group-head, .stmd-card-head, .stmd-panel-tab, #misc_quick_refresh_btn, #misc_update_btn, #stmd_global_search_open, #stmd_qq_group_copy', function (event) {
         if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
         if ($(event.target).is('input, select, button, textarea, label')) return;
         event.preventDefault();
@@ -1250,8 +1252,8 @@ function bindMainSettingsEvents() {
                 helper.remove();
             } catch { copied = false; }
         }
-        if (copied) window.toastr?.success?.(t('script.feedback.copied', { number }));
-        else window.toastr?.warning?.(t('script.feedback.copyFailed', { number }));
+        if (copied) window.toastr?.success?.(t('script.feedback.copied'));
+        else window.toastr?.warning?.(t('script.feedback.copyFailed'));
     });
 
     $(document).on('click.miscBeautify', '[data-stmd-hit]', function () {
