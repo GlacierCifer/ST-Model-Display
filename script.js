@@ -53,6 +53,35 @@ import { debug, escapeHtml } from './modules/util.js';
 
 const DETAILS_FOLD_SETTINGS_KEY = 'details_fold_enabled';
 const DEFAULT_DETAILS_FOLD_ENABLED = true;
+const HEADER_ICON_DEFS = [
+    { key: 'refresh', id: 'misc_quick_refresh_btn', labelKey: 'script.headerIcons.refresh' },
+    { key: 'update', id: 'misc_update_btn', labelKey: 'script.headerIcons.update' },
+    { key: 'search', id: 'stmd_global_search_open', labelKey: 'script.headerIcons.search' },
+    { key: 'feedback', id: 'stmd_qq_group_copy', labelKey: 'script.headerIcons.feedback' },
+];
+
+/** 面板外观的用户偏好：自定义模块分类 + 右上角图标显隐。默认保持现在的版式。 */
+function getUiPrefs() {
+    const root = (extension_settings.misc_beautify ||= {});
+    let prefs = root.uiPrefs;
+    if (!prefs || typeof prefs !== 'object') prefs = root.uiPrefs = {};
+    if (!Array.isArray(prefs.customGroups)) prefs.customGroups = [];
+    if (typeof prefs.useCustomGroups !== 'boolean') prefs.useCustomGroups = false;
+    if (!prefs.headerIcons || typeof prefs.headerIcons !== 'object') prefs.headerIcons = {};
+    for (const def of HEADER_ICON_DEFS) {
+        if (typeof prefs.headerIcons[def.key] !== 'boolean') prefs.headerIcons[def.key] = false;
+    }
+    let seq = 0;
+    prefs.customGroups = prefs.customGroups
+        .filter((group) => group && typeof group === 'object')
+        .map((group) => {
+            if (!Array.isArray(group.modules)) group.modules = [];
+            if (typeof group.name !== 'string') group.name = '';
+            if (!group.id) group.id = `g${Date.now().toString(36)}${seq++}`;
+            return group;
+        });
+    return prefs;
+}
 
 let combinedExtensionInitialized = false;
 let settingsEventsBound = false;
@@ -299,6 +328,18 @@ async function renderPanelContent() {
                                 role="button"
                                 tabindex="0"
                             ></i>
+                            <span class="stmd-icon-overflow">
+                                <i
+                                    id="stmd_icon_overflow_btn"
+                                    class="fa-solid fa-ellipsis"
+                                    title="${t('script.headerIcons.moreTitle')}"
+                                    role="button"
+                                    tabindex="0"
+                                    aria-haspopup="menu"
+                                    aria-expanded="false"
+                                ></i>
+                                <span id="stmd_icon_overflow_menu" class="stmd-icon-menu" role="menu" hidden></span>
+                            </span>
                         </div>
 
                         <div class="stmd-panel-tabs" role="tablist" aria-label="${t('script.panel.categoryLabel')}">
@@ -477,12 +518,32 @@ async function renderPanelContent() {
                         ${beta.renderSettingsHtml()}
                     </div>
 
-                    <div class="stmd-advanced" data-stmd-tabs="advanced" data-stmd-search="调试 日志 debug">
+                    <div class="stmd-advanced" data-stmd-tabs="advanced" data-stmd-search="调试 日志 debug 模块 分组 分类 图标 角标 反馈 设置">
                         <div class="stmd-section-label">${t('script.advanced.label')}</div>
                         <label class="checkbox_label" title="${t('script.advanced.debugLogTitle')}">
                             <input type="checkbox" id="misc_debug_log" ${extension_settings.misc_beautify?.debug ? 'checked' : ''}>
                             <span>${t('script.advanced.debugLog')}</span>
                         </label>
+                        <div class="stmd-layout-blocks">
+                            <div class="stmd-layout-block">
+                                <div class="stmd-section-label">${t('script.layout.sectionLabel')}</div>
+                                <label class="checkbox_label" title="${t('script.layout.useCustomTitle')}">
+                                    <input type="checkbox" id="stmd_custom_groups_toggle">
+                                    <span>${t('script.layout.useCustom')}</span>
+                                </label>
+                                <div class="stmd-beta-note">${t('script.layout.note')}</div>
+                                <div id="stmd_module_groups_editor" class="stmd-layout-groups"></div>
+                                <div class="stmd-layout-actions">
+                                    <button type="button" id="stmd_module_group_add">${t('script.layout.addGroup')}</button>
+                                    <button type="button" id="stmd_module_layout_reset">${t('script.layout.reset')}</button>
+                                </div>
+                            </div>
+                            <div class="stmd-layout-block">
+                                <div class="stmd-section-label">${t('script.headerIcons.sectionLabel')}</div>
+                                <div class="stmd-beta-note">${t('script.headerIcons.note')}</div>
+                                <div id="stmd_header_icons_editor" class="stmd-header-icons-editor"></div>
+                            </div>
+                        </div>
                     </div>
 
                     <div id="stmd_search_empty" class="stmd-search-empty" style="display: none;">${t('script.search.empty')}</div>
@@ -895,7 +956,7 @@ function bindMainSettingsEvents() {
 
     // 键盘可达性：分组头与两个图标按钮写的是 role="button" tabindex="0"，
     // 只有 click 的话键盘根本按不动（RecentFolders / Scrollbar 里早有现成写法，主面板漏了）
-    $(document).on('keydown.miscBeautify', '.stmd-group-head, .stmd-card-head, .stmd-panel-tab, #misc_quick_refresh_btn, #misc_update_btn, #stmd_global_search_open, #stmd_qq_group_copy', function (event) {
+    $(document).on('keydown.miscBeautify', '.stmd-group-head, .stmd-card-head, .stmd-panel-tab, #misc_quick_refresh_btn, #misc_update_btn, #stmd_global_search_open, #stmd_qq_group_copy, #stmd_icon_overflow_btn', function (event) {
         if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
         if ($(event.target).is('input, select, button, textarea, label')) return;
         event.preventDefault();
@@ -975,8 +1036,66 @@ function bindMainSettingsEvents() {
     let activeTab = 'common';
     try {
         const savedTab = localStorage.getItem(TAB_KEY);
-        if (TABS.includes(savedTab)) activeTab = savedTab;
+        if (savedTab) activeTab = savedTab;
     } catch { /* ignore */ }
+
+    const topLevelModuleDefs = () => {
+        const defs = [];
+        document.querySelectorAll('#misc_beautify_settings .inline-drawer-content > .stmd-card[data-stmd-card]').forEach((card) => {
+            const id = `card:${card.dataset.stmdCard}`;
+            defs.push({ id, title: card.querySelector(':scope > .stmd-card-head .stmd-card-title')?.textContent?.trim() || id });
+        });
+        const renderGroup = document.querySelector('#misc_beautify_settings .inline-drawer-content > .stmd-group[data-group="render"]');
+        if (renderGroup) {
+            defs.push({
+                id: 'group:render',
+                title: renderGroup.querySelector(':scope > .stmd-group-head > span')?.textContent?.trim() || t('script.renderer.groupTitle'),
+            });
+        }
+        const betaWrap = document.querySelector('#misc_beautify_settings .stmd-beta-wrap');
+        if (betaWrap) {
+            defs.push({
+                id: 'group:beta',
+                title: betaWrap.querySelector('.stmd-beta-title > span')?.textContent?.trim() || t('beta.name'),
+            });
+        }
+        return defs;
+    };
+    const moduleIdOf = (el) => {
+        if (!el) return '';
+        if (el.matches('.stmd-card[data-stmd-card]')) return `card:${el.dataset.stmdCard}`;
+        if (el.matches('.stmd-group[data-group="render"]')) return 'group:render';
+        if (el.matches('.stmd-beta-wrap')) return 'group:beta';
+        if (el.matches('.stmd-advanced')) return 'advanced';
+        return '';
+    };
+    const customGroupTab = (group) => `custom:${group.id}`;
+    const hasUnassignedModules = (prefs = getUiPrefs()) => {
+        if (!prefs.useCustomGroups) return false;
+        const assigned = new Set(prefs.customGroups.flatMap((group) => group.modules));
+        return topLevelModuleDefs().some((item) => !assigned.has(item.id));
+    };
+    const validTabIds = (prefs = getUiPrefs()) => {
+        if (!prefs.useCustomGroups) return TABS;
+        return [
+            ...prefs.customGroups.map(customGroupTab),
+            ...(hasUnassignedModules(prefs) ? ['custom:unassigned'] : []),
+            'advanced',
+        ];
+    };
+    const tabForModule = (el) => {
+        const prefs = getUiPrefs();
+        if (el?.matches?.('.stmd-advanced')) return 'advanced';
+        if (!prefs.useCustomGroups) return String(el?.dataset?.stmdTabs || '').split(/\s+/).filter(Boolean)[0] || 'common';
+        const id = moduleIdOf(el);
+        const group = prefs.customGroups.find((item) => item.modules.includes(id));
+        return group ? customGroupTab(group) : 'custom:unassigned';
+    };
+    const normalizeActiveTab = () => {
+        const valid = validTabIds();
+        if (!valid.includes(activeTab)) activeTab = valid[0] || 'advanced';
+        return valid;
+    };
 
     const setTabUi = (tab) => {
         document.querySelectorAll('#misc_beautify_settings .stmd-panel-tab').forEach((button) => {
@@ -986,10 +1105,109 @@ function bindMainSettingsEvents() {
         });
     };
 
+    const renderPanelTabs = () => {
+        const tabs = document.querySelector('#misc_beautify_settings .stmd-panel-tabs');
+        if (!tabs) return;
+        const prefs = getUiPrefs();
+        let labels = [
+            ['common', t('script.tab.common')],
+            ['chat', t('script.tab.chat')],
+            ['roles', t('script.tab.roles')],
+            ['appearance', t('script.tab.appearance')],
+            ['privacy', t('script.tab.privacy')],
+            ['advanced', t('script.tab.advanced')],
+        ];
+        if (prefs.useCustomGroups) {
+            labels = prefs.customGroups.map((group) => [customGroupTab(group), group.name || t('script.layout.unnamed')]);
+            if (hasUnassignedModules(prefs)) labels.push(['custom:unassigned', t('script.layout.unassigned')]);
+            labels.push(['advanced', t('script.tab.advanced')]);
+        }
+        tabs.innerHTML = labels.map(([id, label]) => `<div class="stmd-panel-tab" data-stmd-tab="${escapeHtml(id)}" role="tab" tabindex="0" aria-selected="false">${escapeHtml(label)}</div>`).join('');
+        setTabUi(activeTab);
+    };
+
+    const renderHeaderIconEditor = () => {
+        const host = document.getElementById('stmd_header_icons_editor');
+        if (!host) return;
+        const prefs = getUiPrefs();
+        host.innerHTML = HEADER_ICON_DEFS.map((def) => `<label class="checkbox_label stmd-header-icon-option">
+            <input type="checkbox" data-header-icon="${def.key}" ${prefs.headerIcons[def.key] ? 'checked' : ''}>
+            <span>${t(def.labelKey)}</span>
+        </label>`).join('');
+    };
+
+    const closeHeaderIconMenu = () => {
+        const menu = document.getElementById('stmd_icon_overflow_menu');
+        if (menu) menu.hidden = true;
+        document.getElementById('stmd_icon_overflow_btn')?.setAttribute('aria-expanded', 'false');
+    };
+
+    const applyHeaderIconPrefs = () => {
+        const prefs = getUiPrefs();
+        for (const def of HEADER_ICON_DEFS) {
+            const el = document.getElementById(def.id);
+            if (el) el.hidden = !prefs.headerIcons[def.key];
+        }
+        const hiddenDefs = HEADER_ICON_DEFS.filter((def) => !prefs.headerIcons[def.key]);
+        const btn = document.getElementById('stmd_icon_overflow_btn');
+        const menu = document.getElementById('stmd_icon_overflow_menu');
+        if (btn) btn.hidden = hiddenDefs.length === 0;
+        if (menu) {
+            menu.innerHTML = hiddenDefs.map((def) => {
+                const iconClass = document.getElementById(def.id)?.className || '';
+                return `<button type="button" class="stmd-icon-menu-item" role="menuitem" data-stmd-header-action="${def.id}">
+                    <i class="${escapeHtml(iconClass)}" aria-hidden="true"></i><span>${t(def.labelKey)}</span>
+                </button>`;
+            }).join('');
+        }
+        closeHeaderIconMenu();
+    };
+
+    const renderModuleLayoutEditor = () => {
+        const host = document.getElementById('stmd_module_groups_editor');
+        const toggle = document.getElementById('stmd_custom_groups_toggle');
+        if (!host) return;
+        const prefs = getUiPrefs();
+        if (toggle) toggle.checked = prefs.useCustomGroups;
+        const defs = topLevelModuleDefs();
+        if (!prefs.customGroups.length) {
+            host.innerHTML = `<div class="stmd-beta-note">${t('script.layout.empty')}</div>`;
+            return;
+        }
+        host.innerHTML = prefs.customGroups.map((group, index) => `
+            <div class="stmd-layout-group" data-layout-group="${escapeHtml(group.id)}">
+                <div class="stmd-layout-group-head">
+                    <input type="text" class="text_pole" data-layout-name="${escapeHtml(group.id)}" maxlength="40"
+                        value="${escapeHtml(group.name)}" placeholder="${t('script.layout.groupNamePlaceholder')}">
+                    <button type="button" data-layout-action="up" data-layout-group="${escapeHtml(group.id)}"
+                        title="${t('script.layout.moveUp')}" ${index === 0 ? 'disabled' : ''}>↑</button>
+                    <button type="button" data-layout-action="down" data-layout-group="${escapeHtml(group.id)}"
+                        title="${t('script.layout.moveDown')}" ${index === prefs.customGroups.length - 1 ? 'disabled' : ''}>↓</button>
+                    <button type="button" data-layout-action="delete" data-layout-group="${escapeHtml(group.id)}"
+                        title="${t('script.layout.deleteGroup')}">×</button>
+                </div>
+                <div class="stmd-beta-note">${t('script.layout.groupModules')}</div>
+                <div class="stmd-layout-modules">
+                    ${defs.map((item) => `<label class="checkbox_label stmd-layout-module">
+                        <input type="checkbox" data-layout-module="${escapeHtml(item.id)}" data-layout-group="${escapeHtml(group.id)}" ${group.modules.includes(item.id) ? 'checked' : ''}>
+                        <span>${escapeHtml(item.title)}</span>
+                    </label>`).join('')}
+                </div>
+            </div>`).join('');
+    };
+
     const searchHitsEl = document.getElementById('stmd_search_hits');
     let searchHitList = [];
     const searchTabLabel = (id) => document.querySelector(`#misc_beautify_settings .stmd-panel-tab[data-stmd-tab="${id}"]`)?.textContent?.trim() || id;
     const searchCrumbForTabs = (tabs) => String(tabs || '').split(/\s+/).filter(Boolean).map(searchTabLabel).join(' / ');
+    const searchCrumbForModule = (el, defaultTabs) => {
+        const prefs = getUiPrefs();
+        if (!prefs.useCustomGroups) return searchCrumbForTabs(defaultTabs);
+        const id = moduleIdOf(el);
+        const names = prefs.customGroups.filter((group) => group.modules.includes(id)).map((group) => group.name || t('script.layout.unnamed'));
+        if (!names.length) names.push(t('script.layout.unassigned'));
+        return names.join(' / ');
+    };
 
     // 搜索结果要落到「具体功能」：顶层卡片、测试中的每个功能行各自是一条结果。
     const collectSearchHits = (query) => {
@@ -1004,9 +1222,9 @@ function bindMainSettingsEvents() {
             const tabs = String(card.dataset.stmdTabs || '').split(/\s+/).filter(Boolean);
             add({
                 root: card, kind: 'card', title,
-                crumb: searchCrumbForTabs(tabs.join(' ')),
+                crumb: searchCrumbForModule(card, tabs.join(' ')),
                 snippet: buildSearchExcerpt(card.textContent || '', tokens),
-                tab: tabs[0] || 'common',
+                tab: tabForModule(card),
                 enabled: !!card.querySelector(':scope > .stmd-card-head .stmd-switch input')?.checked,
                 text: `${card.dataset.stmdSearch || ''} ${card.textContent || ''}`,
             });
@@ -1018,9 +1236,9 @@ function bindMainSettingsEvents() {
             add({
                 root: renderGroup, kind: 'renderGroup',
                 title: renderGroup.querySelector(':scope > .stmd-group-head > span')?.textContent?.trim() || '',
-                crumb: searchCrumbForTabs(tabs.join(' ')),
+                crumb: searchCrumbForModule(renderGroup, tabs.join(' ')),
                 snippet: buildSearchExcerpt(renderGroup.textContent || '', tokens),
-                tab: tabs[0] || 'common',
+                tab: tabForModule(renderGroup),
                 enabled: !!RendererModule.getSettings().enabled,
                 text: `${renderGroup.dataset.stmdSearch || ''} ${renderGroup.textContent || ''}`,
             });
@@ -1029,7 +1247,7 @@ function bindMainSettingsEvents() {
         const betaWrap = document.querySelector('#misc_beautify_settings .stmd-beta-wrap');
         if (betaWrap) {
             const betaGroup = betaWrap.querySelector('.stmd-group[data-group="beta"]') || betaWrap;
-            const betaTab = String(betaWrap.dataset.stmdTabs || '').split(/\s+/).filter(Boolean)[0] || 'advanced';
+            const betaTab = tabForModule(betaWrap);
             const pageLabels = {};
             for (const tab of betaWrap.querySelectorAll('.stmd-tabs .stmd-tab[data-tab]')) {
                 pageLabels[tab.dataset.tab] = tab.textContent.trim();
@@ -1067,7 +1285,7 @@ function bindMainSettingsEvents() {
                     out.push({
                         root: betaGroup, kind: 'betaGeneral',
                         title: matchedPage ? `${betaName} · ${pageLabels[matchedPage] || matchedPage}` : betaName,
-                        crumb: matchedPage ? `${betaName} › ${pageLabels[matchedPage] || matchedPage}` : searchCrumbForTabs(betaWrap.dataset.stmdTabs || ''),
+                        crumb: matchedPage ? `${betaName} › ${pageLabels[matchedPage] || matchedPage}` : searchCrumbForModule(betaWrap, betaWrap.dataset.stmdTabs || ''),
                         snippet: buildSearchExcerpt(
                             matchedPage ? betaWrap.querySelector(`.stmd-tab-panel[data-page="${matchedPage}"]`)?.textContent || '' : betaWrap.textContent || '',
                             tokens,
@@ -1081,11 +1299,19 @@ function bindMainSettingsEvents() {
 
         const advanced = document.querySelector('#misc_beautify_settings .inline-drawer-content > .stmd-advanced');
         if (advanced) {
+            // 模块设置里有全量模块清单，不能把整块 textContent 当搜索词，否则搜任何模块名都会多出一条「高级」。
+            const advancedSearchText = [
+                advanced.dataset.stmdSearch || '',
+                t('script.advanced.label'),
+                t('script.advanced.debugLog'),
+                t('script.layout.sectionLabel'),
+                t('script.headerIcons.sectionLabel'),
+            ].join(' ');
             add({
                 root: advanced, kind: 'advanced', title: t('script.tab.advanced'), crumb: t('script.tab.advanced'),
-                snippet: buildSearchExcerpt(advanced.textContent || '', tokens),
+                snippet: buildSearchExcerpt(advancedSearchText, tokens),
                 tab: 'advanced', enabled: !!document.getElementById('misc_debug_log')?.checked,
-                text: `${advanced.dataset.stmdSearch || ''} ${advanced.textContent || ''}`,
+                text: advancedSearchText,
             });
         }
         return out;
@@ -1113,7 +1339,15 @@ function bindMainSettingsEvents() {
         const query = rawQuery.toLowerCase();
         const onlyOn = !!document.getElementById('stmd_only_enabled')?.checked;
         const searching = Boolean(query);
-        const inTab = (el) => String(el.dataset.stmdTabs || '').split(/\s+/).includes(activeTab);
+        const prefs = getUiPrefs();
+        const inTab = (el) => {
+            if (!prefs.useCustomGroups) return String(el.dataset.stmdTabs || '').split(/\s+/).includes(activeTab);
+            if (activeTab === 'advanced') return el.matches('.stmd-advanced');
+            const id = moduleIdOf(el);
+            if (activeTab === 'custom:unassigned') return !prefs.customGroups.some((group) => group.modules.includes(id));
+            const group = prefs.customGroups.find((item) => customGroupTab(item) === activeTab);
+            return Boolean(group?.modules.includes(id));
+        };
         let visible = 0;
 
         if (searching) {
@@ -1220,7 +1454,7 @@ function bindMainSettingsEvents() {
 
     $(document).on('click.miscBeautify', '.stmd-panel-tab', function () {
         const next = this.dataset.stmdTab;
-        if (!TABS.includes(next)) return;
+        if (!validTabIds().includes(next)) return;
         activeTab = next;
         closeCards(null);
         const search = document.getElementById('stmd_settings_search');
@@ -1256,12 +1490,112 @@ function bindMainSettingsEvents() {
         else window.toastr?.warning?.(t('script.feedback.copyFailed'));
     });
 
+    $(document).on('change.miscBeautify', '#stmd_custom_groups_toggle', (event) => {
+        getUiPrefs().useCustomGroups = !!event.currentTarget.checked;
+        script.saveSettingsDebounced();
+        normalizeActiveTab();
+        renderPanelTabs();
+        applyVisibility();
+    });
+
+    $(document).on('input.miscBeautify', '#stmd_module_groups_editor [data-layout-name]', (event) => {
+        const group = getUiPrefs().customGroups.find((item) => item.id === event.currentTarget.dataset.layoutName);
+        if (!group) return;
+        group.name = String(event.currentTarget.value || '').slice(0, 40);
+        script.saveSettingsDebounced();
+        normalizeActiveTab();
+        renderPanelTabs();
+        applyVisibility();
+    });
+
+    $(document).on('change.miscBeautify', '#stmd_module_groups_editor [data-layout-module]', (event) => {
+        const group = getUiPrefs().customGroups.find((item) => item.id === event.currentTarget.dataset.layoutGroup);
+        if (!group) return;
+        const id = event.currentTarget.dataset.layoutModule;
+        const set = new Set(group.modules);
+        if (event.currentTarget.checked) set.add(id); else set.delete(id);
+        group.modules = [...set];
+        script.saveSettingsDebounced();
+        normalizeActiveTab();
+        renderPanelTabs();
+        applyVisibility();
+    });
+
+    $(document).on('click.miscBeautify', '#stmd_module_groups_editor [data-layout-action]', (event) => {
+        const btn = event.currentTarget;
+        const prefs = getUiPrefs();
+        const index = prefs.customGroups.findIndex((item) => item.id === btn.dataset.layoutGroup);
+        if (index < 0) return;
+        const action = btn.dataset.layoutAction;
+        if (action === 'delete') {
+            prefs.customGroups.splice(index, 1);
+        } else if ((action === 'up' && index > 0) || (action === 'down' && index < prefs.customGroups.length - 1)) {
+            const swap = action === 'up' ? index - 1 : index + 1;
+            [prefs.customGroups[index], prefs.customGroups[swap]] = [prefs.customGroups[swap], prefs.customGroups[index]];
+        }
+        script.saveSettingsDebounced();
+        normalizeActiveTab();
+        renderModuleLayoutEditor();
+        renderPanelTabs();
+        applyVisibility();
+    });
+
+    $(document).on('click.miscBeautify', '#stmd_module_group_add', () => {
+        const prefs = getUiPrefs();
+        prefs.customGroups.push({
+            id: `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+            name: t('script.layout.newGroupName', { n: prefs.customGroups.length + 1 }),
+            modules: [],
+        });
+        script.saveSettingsDebounced();
+        renderModuleLayoutEditor();
+        normalizeActiveTab();
+        renderPanelTabs();
+        applyVisibility();
+    });
+
+    $(document).on('click.miscBeautify', '#stmd_module_layout_reset', () => {
+        if (!window.confirm(t('script.layout.resetConfirm'))) return;
+        const prefs = getUiPrefs();
+        prefs.useCustomGroups = false;
+        prefs.customGroups = [];
+        script.saveSettingsDebounced();
+        activeTab = 'common';
+        try { localStorage.setItem(TAB_KEY, activeTab); } catch { /* ignore */ }
+        renderModuleLayoutEditor();
+        renderPanelTabs();
+        applyVisibility();
+    });
+
+    $(document).on('change.miscBeautify', '#stmd_header_icons_editor [data-header-icon]', (event) => {
+        getUiPrefs().headerIcons[event.currentTarget.dataset.headerIcon] = !!event.currentTarget.checked;
+        script.saveSettingsDebounced();
+        applyHeaderIconPrefs();
+    });
+
+    $(document).on('click.miscBeautify', '#stmd_icon_overflow_btn', () => {
+        const menu = document.getElementById('stmd_icon_overflow_menu');
+        if (!menu) return;
+        menu.hidden = !menu.hidden;
+        document.getElementById('stmd_icon_overflow_btn')?.setAttribute('aria-expanded', String(!menu.hidden));
+    });
+
+    $(document).on('click.miscBeautify', '#stmd_icon_overflow_menu [data-stmd-header-action]', (event) => {
+        const targetId = event.currentTarget.dataset.stmdHeaderAction;
+        closeHeaderIconMenu();
+        document.getElementById(targetId)?.click();
+    });
+
+    $(document).on('click.miscBeautify', (event) => {
+        if (!event.target.closest?.('.stmd-icon-overflow')) closeHeaderIconMenu();
+    });
+
     $(document).on('click.miscBeautify', '[data-stmd-hit]', function () {
         const hit = searchHitList[Number(this.dataset.stmdHit)];
         if (!hit?.root?.isConnected) return;
         const search = document.getElementById('stmd_settings_search');
         if (search) search.value = '';
-        if (hit.tab && TABS.includes(hit.tab)) {
+        if (hit.tab && validTabIds().includes(hit.tab)) {
             activeTab = hit.tab;
             closeCards(null);
             setTabUi(activeTab);
@@ -1309,7 +1643,11 @@ function bindMainSettingsEvents() {
         syncCardState();
     });
 
-    setTabUi(activeTab);
+    normalizeActiveTab();
+    renderPanelTabs();
+    renderModuleLayoutEditor();
+    renderHeaderIconEditor();
+    applyHeaderIconPrefs();
     syncRendererGroup();
     syncCardState();
 

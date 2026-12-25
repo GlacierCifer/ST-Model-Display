@@ -24,7 +24,8 @@
 }
 
 #misc_quick_refresh_btn,
-#stmd_qq_group_copy {
+#stmd_qq_group_copy,
+#stmd_icon_overflow_btn {
     font-size: 0.9em;
     color: var(--text_color_acc);
     cursor: pointer;
@@ -37,13 +38,16 @@
 #misc_quick_refresh_btn:hover,
 #misc_quick_refresh_btn:focus-visible,
 #stmd_qq_group_copy:hover,
-#stmd_qq_group_copy:focus-visible {
+#stmd_qq_group_copy:focus-visible,
+#stmd_icon_overflow_btn:hover,
+#stmd_icon_overflow_btn:focus-visible {
     opacity: 1;
     color: var(--SmartThemeBodyColor, var(--text_color));
 }
 
 #misc_quick_refresh_btn:focus-visible,
-#stmd_qq_group_copy:focus-visible {
+#stmd_qq_group_copy:focus-visible,
+#stmd_icon_overflow_btn:focus-visible {
     outline: 2px solid var(--SmartThemeBodyColor, var(--text_color));
     outline-offset: 3px;
     border-radius: 3px;
@@ -4939,4 +4943,142 @@ html body #misc_beautify_settings .stmd-term .stmd-term-actions button:hover:not
 #Backgrounds .bg_example .mobile-only-menu-toggle i,
 #Backgrounds .bg_example .BGSampleTitle {
     color: #fff !important;
+}
+
+/* 右上角图标：可配置显示 / 收进「…」向左展开。 */
+#misc_beautify_settings .version-row {
+    position: relative;
+}
+
+#misc_beautify_settings .stmd-icon-overflow {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+#misc_beautify_settings .stmd-icon-menu {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 8px);
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-width: min(360px, calc(100vw - 28px));
+    padding: 4px;
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #888) 22%, transparent);
+    border-radius: 8px;
+    background: var(--stmd-solid-blur-tint, #1e1e1e);
+    color: var(--SmartThemeBodyColor, #ddd);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25);
+    transform: translateY(-50%);
+    white-space: nowrap;
+}
+
+#misc_beautify_settings .stmd-icon-menu-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 7px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+#misc_beautify_settings .stmd-icon-menu-item:hover,
+#misc_beautify_settings .stmd-icon-menu-item:focus-visible {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#misc_beautify_settings .stmd-layout-blocks {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 10px;
+}
+
+#misc_beautify_settings .stmd-layout-block {
+    padding-top: 4px;
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#misc_beautify_settings .stmd-layout-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+#misc_beautify_settings .stmd-layout-group {
+    padding: 8px;
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+#misc_beautify_settings .stmd-layout-group-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#misc_beautify_settings .stmd-layout-group-head .text_pole {
+    flex: 1 1 150px;
+    min-width: 0;
+    margin: 0;
+}
+
+#misc_beautify_settings .stmd-layout-group-head button,
+#misc_beautify_settings .stmd-layout-actions button {
+    padding: 3px 8px;
+    border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    color: inherit;
+    font: inherit;
+    font-size: 0.9em;
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+#misc_beautify_settings .stmd-layout-group-head button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+#misc_beautify_settings .stmd-layout-modules {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 4px 10px;
+    margin-top: 4px;
+}
+
+#misc_beautify_settings .stmd-layout-module {
+    margin: 0;
+    font-size: 0.95em;
+}
+
+#misc_beautify_settings .stmd-layout-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+#misc_beautify_settings .stmd-header-icons-editor {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 4px;
+}
+
+#misc_beautify_settings .stmd-header-icon-option {
+    font-size: 0.95em;
 }

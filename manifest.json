@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.104",
+    "version": "1.19.105",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.104",
-    "css": "style.css?v=1.19.104",
+    "js": "bundle.js?v=1.19.105",
+    "css": "style.css?v=1.19.105",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.104：反馈/许愿入口改成右上角小 QQ 企鹅图标，不再展示群号；点图标静默复制群号。"
+        "message": "版本 1.19.105：右上角图标可配置（默认只留版本号 + ⋯）；高级里新增「模块设置」可自定义分类和每类模块。"
     }
 }
