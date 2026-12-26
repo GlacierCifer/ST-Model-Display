@@ -1085,10 +1085,12 @@
     }
 }
 
-/* 选择条被移到 body 顶层以绕开 #chat 的嵌套 blur；原位用同高占位防止跳动。 */
-.stmd-select-bar-placeholder {
-    visibility: hidden;
-    pointer-events: none;
+/* Safari/WebKit 会忽略 #chat 内嵌套的 backdrop-filter；iOS 上选择条改用插件重点色的实色底。 */
+html.stmd-ios .stmd-select-bar {
+    background: var(--stmd-solid-blur-tint);
+    background: color-mix(in srgb, var(--stmd-solid-blur-tint) 78%, var(--stmd-accent, var(--SmartThemeQuoteColor, #7fb3a3)) 22%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
 }
 
 .stmd-delete-menu .menu_button {

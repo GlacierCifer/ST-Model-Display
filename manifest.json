@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.113",
+    "version": "1.19.114",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.113",
-    "css": "style.css?v=1.19.113",
+    "js": "bundle.js?v=1.19.114",
+    "css": "style.css?v=1.19.114",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.113：修选择条浮条盖住其他栏目：portal 的 z-index 从 4000 改成 #chat 的 z-index + 1（31），只压在主页内容上、位于抽屉/弹窗之下。"
+        "message": "版本 1.19.114：回退选择条的 #chat 外浮条，回到文件夹内 sticky；其他设备透明模糊，iOS 用插件重点色混出来的实色兜底。"
     }
 }

@@ -1,3 +1,17 @@
+## 1.19.114 — 2026-12-26
+
+### 回退（选择条回页面内 sticky，保留透明模糊 CSS）
+
+- 回退 1.19.111–113 的 `#chat` 外浮条、滚动同步和 z-index 调整；`RecentFolders.js` 恢复到 1.19.110 的实现：
+  选择条回到原 `.stmd-folder-body` 内 `position: sticky`，不再抖、不再浮在其它栏目上。
+- `style.css` 保留 1.19.111 的透明底 + `backdrop-filter`（16px）：Chrome 等允许嵌套的浏览器仍有实时模糊；
+  Safari 18.4+ 会忽略嵌套在 `#chat` backdrop-filter 下的子 blur，所以 iOS 上改成**插件重点色的实色底**：
+  `color-mix(in srgb, var(--stmd-solid-blur-tint) 78%, var(--stmd-accent, var(--SmartThemeQuoteColor, #7fb3a3)) 22%)`，
+  `backdrop-filter: none`。iPhone/iPad/iPod 的 UA（含 iPadOS desktop）由 `script.js` 给 `<html>` 加 `stmd-ios` class。
+  不支持 backdrop-filter 的浏览器仍退回 `--stmd-solid-blur-tint` 自适应实色底，所以夜间不会发白。
+- 删除菜单保留上一版的透明模糊（它挂在 body 顶层，不受嵌套限制）；1.19.110 的 `callGenericPopup` 主题确认框和
+  `syncAdaptiveSolidTint()` 自适应实色兜底保留。
+
 ## 1.19.113 — 2026-12-26
 
 ### 修复（选择条浮条盖住其他栏目）

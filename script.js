@@ -142,6 +142,12 @@ function watchAdaptiveSolidTint() {
 
 watchAdaptiveSolidTint();
 
+// Safari/WebKit 会忽略嵌套在 #chat backdrop-filter 下的子模糊；iOS 上选择条用主题重点色的实色兜底。
+if (typeof navigator !== 'undefined' && typeof document !== 'undefined'
+    && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) {
+    document.documentElement.classList.add('stmd-ios');
+}
+
 /** 面板外观的用户偏好：自定义模块分类 + 右上角图标显隐。默认保持现在的版式。 */
 function getUiPrefs() {
     const root = (extension_settings.misc_beautify ||= {});
