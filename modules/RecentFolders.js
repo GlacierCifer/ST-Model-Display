@@ -77,6 +77,7 @@ export const RecentFoldersModule = {
     _listObserver: null,  // 直接盯最近聊天列表（就地重建也能发现）
     _observedList: null,
     _selecting: false,    // 是否处于选择模式（多选删除）
+    _selectBarPortal: null,
     _totals: new Map(),
     _inflight: new Map(),   // 同一角色的进行中请求：并发时共用一份结果
     _allChats: new Map(),
@@ -105,6 +106,7 @@ export const RecentFoldersModule = {
         // 若不复位 _selecting，run() 会一直提前返回，主页停在原生列表、也没有「取消」入口。
         try {
             eventSource?.on(event_types?.CHAT_CHANGED || 'chat_id_changed', () => {
+                this.restoreSelectBarPortal();
                 this._selecting = false;
                 this._homePanel = null;
                 this._observedList = null;
@@ -115,6 +117,7 @@ export const RecentFoldersModule = {
 
     /** 关掉功能时真正解绑：两个观察器 + 待执行的合并定时器 */
     stop() {
+        this.restoreSelectBarPortal();
         clearTimeout(this._timer);
         this._timer = null;
         this._observer?.disconnect();
@@ -190,6 +193,7 @@ export const RecentFoldersModule = {
      * 必须刷新页面或重新进主页才能恢复。
      */
     restoreNativeList() {
+        this.restoreSelectBarPortal();
         this._selecting = false;   // 还原时多选状态一并作废
         const list = document.querySelector('.welcomePanel .recentChatList');
         if (!list || list.dataset.stmdBuilt !== '1') return;
@@ -210,6 +214,7 @@ export const RecentFoldersModule = {
         this._reuseChats = false;
         // 自愈：面板被酒馆重建后选择条已经不存在，标志却是旧的 → 会一直卡在「不能重建」
         if (this._selecting && !document.querySelector('.stmd-folder-body.stmd-selecting')) {
+            this.restoreSelectBarPortal();
             this._selecting = false;
         }
         if (this._selecting) return;
@@ -508,15 +513,103 @@ export const RecentFoldersModule = {
         });
     },
 
+    /** Put the hidden select bar back in its folder before a close/rebuild. */
+    restoreSelectBarPortal() {
+        const portal = this._selectBarPortal;
+        if (!portal) return;
+        this._selectBarPortal = null;
+        portal.cleanup();
+        const { bar, placeholder } = portal;
+        if (placeholder.isConnected) {
+            if (bar.isConnected) placeholder.replaceWith(bar);
+            else placeholder.remove();
+        } else if (bar.parentElement === document.body) {
+            bar.remove();
+        }
+        bar.classList.remove('stmd-select-bar-portal');
+        for (const property of ['position', 'left', 'top', 'width', 'z-index', 'margin', 'box-sizing']) {
+            bar.style.removeProperty(property);
+        }
+        bar.style.display = 'none';
+    },
+
+    /**
+     * 选择条移出 #chat 再模糊：Safari 18.4+ 会忽略已带 backdrop-filter 的祖先（#chat）下的子 blur。
+     * 原位只留占位；固定条按文件夹正文的滚动边界同步位置，避免桌面/手机布局跳动。
+     */
+    mountSelectBarPortal(body, bar) {
+        this.restoreSelectBarPortal();
+        const initial = bar.getBoundingClientRect();
+        if (!initial.height) return;
+        const placeholder = document.createElement('div');
+        placeholder.className = 'stmd-select-bar-placeholder';
+        placeholder.setAttribute('aria-hidden', 'true');
+        placeholder.style.height = `${initial.height}px`;
+        placeholder.style.marginBottom = getComputedStyle(bar).marginBottom;
+        bar.before(placeholder);
+        document.body.appendChild(bar);
+        bar.classList.add('stmd-select-bar-portal');
+        bar.style.position = 'fixed';
+        bar.style.left = `${initial.left}px`;
+        bar.style.top = `${initial.top}px`;
+        bar.style.width = `${initial.width}px`;
+        bar.style.margin = '0';
+        bar.style.boxSizing = 'border-box';
+        bar.style.zIndex = '4000';
+        let frame = 0;
+        let disposed = false;
+        const update = () => {
+            if (disposed || !bar.isConnected || !placeholder.isConnected || !body.isConnected) return;
+            const bodyRect = body.getBoundingClientRect();
+            const placeholderRect = placeholder.getBoundingClientRect();
+            if (!bodyRect.width || !placeholderRect.width || !placeholderRect.height) {
+                bar.style.display = 'none';
+                return;
+            }
+            bar.style.display = 'flex';
+            bar.style.left = `${placeholderRect.left}px`;
+            bar.style.width = `${placeholderRect.width}px`;
+            bar.style.top = `${Math.max(bodyRect.top, placeholderRect.top)}px`;
+        };
+        const queueUpdate = () => {
+            if (frame) return;
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                update();
+            });
+        };
+        window.addEventListener('scroll', queueUpdate, true);
+        window.addEventListener('resize', queueUpdate);
+        const attributeObserver = new MutationObserver(update);
+        attributeObserver.observe(body, { attributes: true, attributeFilter: ['class'] });
+        this._selectBarPortal = {
+            body, bar, placeholder,
+            cleanup() {
+                disposed = true;
+                if (frame) cancelAnimationFrame(frame);
+                window.removeEventListener('scroll', queueUpdate, true);
+                window.removeEventListener('resize', queueUpdate);
+                attributeObserver.disconnect();
+            },
+        };
+        update();
+    },
+
     enterSelection(body, head) {
         // 从文件夹头的「删除聊天」进来时，文件夹可能还合着：先走原有的展开逻辑，
         // 把这一页聊天行渲染出来（fill 在 head 的 click 处理里），再挂选择框。
         if (head && !head.classList.contains('stmd-open')) head.click();
+        const previousBody = this._selectBarPortal?.body;
+        if (previousBody && previousBody !== body) this.exitSelection(previousBody);
+        else this.restoreSelectBarPortal();
+        const bar = body.querySelector('.stmd-select-bar');
+        if (!bar) return;
         this._selecting = true;
         body.classList.add('stmd-selecting');
-        body.querySelector('.stmd-select-bar').style.display = 'flex';
+        bar.style.display = 'flex';
+        this.mountSelectBarPortal(body, bar);
         body.querySelectorAll('.stmd-selected').forEach(row => row.classList.remove('stmd-selected'));
-        body.querySelector('.stmd-select-count').textContent = t('recentFolders.selectedCount', { count: 0 });
+        bar.querySelector('.stmd-select-count').textContent = t('recentFolders.selectedCount', { count: 0 });
 
 
 
@@ -532,7 +625,7 @@ export const RecentFoldersModule = {
             box.addEventListener('change', () => {
                 row.classList.toggle('stmd-selected', box.checked);
                 const count = body.querySelectorAll('.recentChat.stmd-selected').length;
-                const label = body.querySelector('.stmd-select-count');
+                const label = bar.querySelector('.stmd-select-count');
                 if (label) label.textContent = t('recentFolders.selectedCount', { count });
             });
             wrap.addEventListener('click', (event) => event.stopPropagation());
@@ -544,6 +637,7 @@ export const RecentFoldersModule = {
     exitSelection(body) {
         this._selecting = false;
         body.classList.remove('stmd-selecting');
+        this.restoreSelectBarPortal();
         const bar = body.querySelector('.stmd-select-bar');
         if (bar) bar.style.display = 'none';
         body.querySelectorAll('.stmd-selected').forEach(row => row.classList.remove('stmd-selected'));

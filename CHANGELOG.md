@@ -1,3 +1,17 @@
+## 1.19.111 — 2026-12-26
+
+### 样式（主页文件夹删除弹层改成无色模糊玻璃）
+
+- `.stmd-delete-menu` 和 `.stmd-select-bar` 在支持 `backdrop-filter` 时改成 `background: transparent` + blur（18px / 16px），
+  不再显示实色或白色底；不支持 blur 的浏览器保留上一版的主题自适应实色兜底。
+- **以前加 blur 看不见的两个原因**：一是有实色 background 挡在 backdrop-filter 前，透明了才能看到；
+  二是选择条原来在 `#chat` 里，而主题给 `#chat` 自己加了 `backdrop-filter: blur(14px)`，Safari 18.4+ 会忽略
+  嵌套后代的 backdrop-filter（WebKit Bug 290817，按规范属预期行为）。
+- 选择条不再留在 `#chat` 里：进入选择模式时把它移到 `body` 顶层 `position: fixed`，原位置放同高占位防跳动；
+   监听 scroll（捕获）/ resize / 文件夹 body 的 class，按占位的滚动边界同步 top/left/width，折叠文件夹时隐藏、重开时出现，
+   退出/切聊天/停用/列表重建都还原回原位。这样 Safari 顶部祖先没有 backdrop-filter，选择条 blur 才能生效。
+- 删除确认还是酒馆的 `callGenericPopup` 主题弹窗（上一版改的），不动。
+
 ## 1.19.110 — 2026-12-26
 
 ### 修复（夜间模式下主页文件夹的删除弹窗白底）
