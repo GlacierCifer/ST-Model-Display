@@ -21,11 +21,10 @@ const GROUP_CHATS_MODULE_URL = '/scripts/group-chats.js';
 const STYLE_TEXT = `
 #${OVERLAY_ID} {
     /*
-     * 颜色全从主题变量派生，不写死：
-     *   --SmartThemeChatTintColor 在白天是浅色、夜间是深色，但主题常把 alpha 调成 0；
-     *   用 rgb(from ... / 1) 只取它的 RGB、强制不透明，就能得到随昼夜切换的实色底板。
+     * --stmd-solid-blur-tint 由 script.js 按正文亮度/对比度算出来：
+     * 不能盲取 ChatTint 的 RGB（有的夜主题把它写成透明的白色），换主题会重算。
      */
-    --stmd-gs-surface: rgb(from var(--SmartThemeChatTintColor) r g b / 1);
+    --stmd-gs-surface: var(--stmd-solid-blur-tint);
     --stmd-gs-raised: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, var(--stmd-gs-surface));
     --stmd-gs-raised-hover: color-mix(in srgb, var(--SmartThemeBodyColor) 16%, var(--stmd-gs-surface));
     --stmd-gs-line: color-mix(in srgb, var(--SmartThemeBodyColor) 24%, transparent);

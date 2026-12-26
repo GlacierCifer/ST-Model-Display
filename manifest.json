@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.109",
+    "version": "1.19.110",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.109",
-    "css": "style.css?v=1.19.109",
+    "js": "bundle.js?v=1.19.110",
+    "css": "style.css?v=1.19.110",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.109：设置折叠栏与上方模块的间距调到与渲染器→优化集一致；右侧箭头换齿轮，点击开合时转动。"
+        "message": "版本 1.19.110：修夜间模式下主页文件夹的删除菜单/选择条白底：实色底板不再盲取透明的 BlurTint，并按正文亮度自适应取色；删除确认改用酒馆自带主题弹窗。"
     }
 }

@@ -14,7 +14,7 @@ const MENU_ID = 'stmd_prompt_viewer_open';
 
 const STYLE_TEXT = `
 #${OVERLAY_ID} {
-    --stmd-pv-surface: rgb(from var(--SmartThemeChatTintColor) r g b / 1);
+    --stmd-pv-surface: var(--stmd-solid-blur-tint);
     --stmd-pv-raised: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, var(--stmd-pv-surface));
     --stmd-pv-raised-hover: color-mix(in srgb, var(--SmartThemeBodyColor) 16%, var(--stmd-pv-surface));
     --stmd-pv-line: color-mix(in srgb, var(--SmartThemeBodyColor) 24%, transparent);

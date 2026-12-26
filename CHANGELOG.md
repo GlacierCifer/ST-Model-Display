@@ -1,3 +1,16 @@
+## 1.19.110 — 2026-12-26
+
+### 修复（夜间模式下主页文件夹的删除弹窗白底）
+
+- 根因：`--stmd-solid-blur-tint` 原本取 `--SmartThemeBlurTintColor` 的 RGB 再把 alpha 拉成 1。
+  `iOS玻璃·夜` 里它是 `rgba(255,255,255,0)`，拉成实色就是白板（删除菜单和选择条都用它）。
+- 实色底板改从更接近页面底色的 `--SmartThemeChatTintColor` 取 RGB；再由 `script.js` 的
+  `syncAdaptiveSolidTint()` 拿当前正文色做对比度检查：对比不足时按正文亮度反推深/浅中性底板。
+  监听 root/body 属性、系统深浅色变化和 `stmd:day-night`，换主题会重算。
+  同一变量也用于升级弹窗、提示词拖拽幽灵、全局聊天搜索、提示词查看器，它们也一起跟随。
+- 主页文件夹的 `window.confirm` 三处（单个聊天 / 批量选择 / 整个文件夹）改用 SillyTavern 的
+  `callGenericPopup`，确认框跟随主题的夜间玻璃弹窗，不再弹系统白框；没有该 API 时仍退回 confirm。
+
 ## 1.19.109 — 2026-12-25
 
 ### 微调（设置折叠栏间距 + 齿轮）

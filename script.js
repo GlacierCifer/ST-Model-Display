@@ -61,6 +61,87 @@ const HEADER_ICON_DEFS = [
 ];
 const HEADER_ICON_EDITOR_ORDER = ['refresh', 'update', 'search', 'feedback'];
 
+const SURFACE_TINT_VAR = '--stmd-solid-blur-tint';
+let lastAdaptiveSurface = '';
+
+function readRgbTriplet(value) {
+    const match = String(value || '').match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+    if (!match) return null;
+    return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function relativeLuminance(rgb) {
+    const linear = rgb.map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrastRatio(a, b) {
+    const la = relativeLuminance(a);
+    const lb = relativeLuminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * 把主题里的“底色 tint”变成实色。有的主题（iOS 玻璃·夜）把 ChatTint 也写成 alpha 0，
+ * 只取 RGB 就得到正确的深色。再用正文色的对比度验一次：底和字对比不够就按正文亮度
+ * 反推一块中性底板（浅字→深底，深字→浅底）。最后写到 :root 同一变量上，所有用到
+ * --stmd-solid-blur-tint 的菜单/选择条/更新弹窗一起生效。
+ */
+function syncAdaptiveSolidTint() {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const root = document.documentElement;
+    const rootStyle = getComputedStyle(root);
+    const body = readRgbTriplet(getComputedStyle(document.body).color)
+        || readRgbTriplet(rootStyle.getPropertyValue('--SmartThemeBodyColor'));
+    if (!body) return;
+    const chat = readRgbTriplet(rootStyle.getPropertyValue('--SmartThemeChatTintColor'));
+    let surface = '';
+    if (chat && contrastRatio(chat, body) >= 4.5) {
+        surface = `rgb(${chat.map((channel) => Math.round(channel)).join(', ')})`;
+    } else {
+        const lightText = relativeLuminance(body) > 0.4;
+        const base = lightText ? [14, 18, 17] : [250, 250, 248];
+        const weight = 0.08;
+        surface = `rgb(${base.map((channel, index) => Math.round(channel * (1 - weight) + body[index] * weight)).join(', ')})`;
+    }
+    if (surface === lastAdaptiveSurface && root.style.getPropertyValue(SURFACE_TINT_VAR) === surface) return;
+    lastAdaptiveSurface = surface;
+    root.style.setProperty(SURFACE_TINT_VAR, surface);
+}
+
+function watchAdaptiveSolidTint() {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    let queued = false;
+    const refresh = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => {
+            queued = false;
+            syncAdaptiveSolidTint();
+        });
+    };
+    syncAdaptiveSolidTint();
+    new MutationObserver(refresh).observe(document.documentElement, { attributes: true });
+    if (document.body) new MutationObserver(refresh).observe(document.body, { attributes: true });
+    // ST 换主题时不是改 :root 的 inline style，而是重写 <style id="custom-style"> 的内容。
+    if (document.head) {
+        new MutationObserver((mutations) => {
+            if (mutations.some((mutation) => {
+                const target = mutation.target;
+                return target.parentElement?.id === 'custom-style'
+                    || (target instanceof Element && target.id === 'custom-style');
+            })) refresh();
+        }).observe(document.head, { childList: true, subtree: true, characterData: true });
+    }
+    window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', refresh);
+    document.addEventListener('stmd:day-night', refresh);
+}
+
+watchAdaptiveSolidTint();
+
 /** 面板外观的用户偏好：自定义模块分类 + 右上角图标显隐。默认保持现在的版式。 */
 function getUiPrefs() {
     const root = (extension_settings.misc_beautify ||= {});

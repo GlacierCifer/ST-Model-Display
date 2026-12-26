@@ -1,12 +1,14 @@
 /* 菜单 / 弹窗 / 拖动卡片用的实色底板。
- * 主题的 --SmartThemeBlurTintColor 常常带透明度（当前主题是 0.35），直接引用会透底；
- * 这里取它的 RGB、把 alpha 强制为 1，颜色仍随主题/昼夜变化。旧浏览器不支持相对颜色语法时退回原变量。 */
+ * 优先用 --SmartThemeChatTintColor（各主题通常把它当底色）：它常把 alpha 设 0，
+ * 直接引用会透底，所以取 RGB、alpha 强制为 1。不能取 --SmartThemeBlurTintColor：
+ * iOS 玻璃·夜里它是 rgba(255,255,255,0)，抹平 alpha 就成白板了。
+ * script.js 的 syncAdaptiveSolidTint() 会按正文亮度/对比度再兜底，换主题也会重算。 */
 :root {
-    --stmd-solid-blur-tint: var(--SmartThemeBlurTintColor, #1e1e1e);
+    --stmd-solid-blur-tint: var(--SmartThemeChatTintColor, #1e1e1e);
 }
 @supports (color: rgb(from red r g b / 1)) {
     :root {
-        --stmd-solid-blur-tint: rgb(from var(--SmartThemeBlurTintColor, #1e1e1e) r g b / 1);
+        --stmd-solid-blur-tint: rgb(from var(--SmartThemeChatTintColor, #1e1e1e) r g b / 1);
     }
 }
 

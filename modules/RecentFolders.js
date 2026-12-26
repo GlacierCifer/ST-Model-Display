@@ -15,6 +15,7 @@ import {
 import { extension_settings } from '../../../../extensions.js';
 import { escapeHtml, debug } from './util.js';
 import { t } from './shared/messages.js';
+import { callGenericPopup, POPUP_TYPE, POPUP_RESULT } from '../../../../popup.js';
 
 // Turns the home screen's "recent chats" list into character folders:
 // one row per character (newest activity first), expanding into every chat of
@@ -42,6 +43,19 @@ const formatDate = (value, long = false) => {
     }
     return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`;
 };
+
+/** Deletion confirmations use ST's themed popup (system confirm is white in dark themes). */
+async function confirmRecentDelete(message) {
+    if (typeof callGenericPopup !== 'function') return window.confirm(message);
+    const content = document.createElement('div');
+    content.style.whiteSpace = 'pre-line';
+    content.textContent = message;
+    const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
+        okButton: t('recentFolders.deleteLabel'),
+        cancelButton: t('recentFolders.cancel'),
+    });
+    return result === POPUP_RESULT.AFFIRMATIVE;
+}
 
 export const RecentFoldersModule = {
     name: NAME,
@@ -385,7 +399,7 @@ export const RecentFoldersModule = {
         const avatar = chat.avatar || avatarOverride || '';
         const index = characters?.findIndex(c => c.avatar === avatar) ?? -1;
         if (index === -1) return;
-        if (!window.confirm(t('recentFolders.deleteChatConfirm', { name: chatName }))) return;
+        if (!await confirmRecentDelete(t('recentFolders.deleteChatConfirm', { name: chatName }))) return;
         try {
             const file = this.chatFileOf({ dataset: { file: chatName } });
             await this.deleteChatFile(avatar, file);
@@ -543,7 +557,7 @@ export const RecentFoldersModule = {
 
         if (rows.length === 0) return;
         if (index === -1) return;
-        const confirmed = window.confirm(t('recentFolders.deleteSelectedConfirm', { count: rows.length }));
+        const confirmed = await confirmRecentDelete(t('recentFolders.deleteSelectedConfirm', { count: rows.length }));
 
         if (!confirmed) return;
 
@@ -587,7 +601,7 @@ export const RecentFoldersModule = {
             return;
         }
         const message = t('recentFolders.deleteAllConfirm', { name: folder.name, count });
-        if (!window.confirm(message)) return;
+        if (!await confirmRecentDelete(message)) return;
 
         const files = list.map(chat => String(chat.file_name || chat.chat_name || ''));
         // 一次删几百个文件会打满连接池（iOS 每域名 6 条），分批跑
