@@ -555,7 +555,9 @@ export const RecentFoldersModule = {
         bar.style.width = `${initial.width}px`;
         bar.style.margin = '0';
         bar.style.boxSizing = 'border-box';
-        bar.style.zIndex = '4000';
+        // 只要压在 #chat 上面即可；写 4000 会连顶栏抽屉（z-index≈3006）都盖住。
+        const chatZ = Number.parseInt(getComputedStyle(document.getElementById('chat')).zIndex, 10);
+        bar.style.zIndex = String(Number.isFinite(chatZ) ? chatZ + 1 : 1);
         let frame = 0;
         let disposed = false;
         const update = () => {

@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.112",
+    "version": "1.19.113",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.112",
-    "css": "style.css?v=1.19.112",
+    "js": "bundle.js?v=1.19.113",
+    "css": "style.css?v=1.19.113",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.112：降低选择条滚动跟随的抖动：滚动事件里同步更新位置，不再只等下一帧 rAF；下一帧再补一次。"
+        "message": "版本 1.19.113：修选择条浮条盖住其他栏目：portal 的 z-index 从 4000 改成 #chat 的 z-index + 1（31），只压在主页内容上、位于抽屉/弹窗之下。"
     }
 }
