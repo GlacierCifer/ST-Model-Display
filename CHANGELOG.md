@@ -1,3 +1,13 @@
+## 1.19.115 — 2026-12-26
+
+### 调整（iOS 实色兜底别发黑：重点色占比 22% → 48%）
+
+- 1.19.114 的 iOS 实色底是 `--stmd-solid-blur-tint` 78% + `--stmd-accent` 22%。
+  当前重点色 `#b8b8b8` 混完后是 `#2c3133`，视觉上像黑的，用户反馈"取色不是黑的"。
+- 改成 52% 暗底 + **48% 重点色**（`color-mix(in srgb, var(--stmd-solid-blur-tint) 52%, var(--stmd-accent, …) 48%)`）。
+  以当前重点色 #b8b8b8 算得到约 #5b5e60，正文 `#d5deda` 对比度约 4.76:1，既不黑也还能读。
+- 只在 `html.stmd-ios` 生效；其他设备仍走透明 `backdrop-filter`；iOS 仍 `backdrop-filter:none`。
+
 ## 1.19.114 — 2026-12-26
 
 ### 回退（选择条回页面内 sticky，保留透明模糊 CSS）

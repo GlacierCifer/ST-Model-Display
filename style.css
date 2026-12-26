@@ -1088,7 +1088,7 @@
 /* Safari/WebKit 会忽略 #chat 内嵌套的 backdrop-filter；iOS 上选择条改用插件重点色的实色底。 */
 html.stmd-ios .stmd-select-bar {
     background: var(--stmd-solid-blur-tint);
-    background: color-mix(in srgb, var(--stmd-solid-blur-tint) 78%, var(--stmd-accent, var(--SmartThemeQuoteColor, #7fb3a3)) 22%);
+    background: color-mix(in srgb, var(--stmd-solid-blur-tint) 52%, var(--stmd-accent, var(--SmartThemeQuoteColor, #7fb3a3)) 48%);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 }

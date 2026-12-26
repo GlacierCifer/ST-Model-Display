@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.114",
+    "version": "1.19.115",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.114",
-    "css": "style.css?v=1.19.114",
+    "js": "bundle.js?v=1.19.115",
+    "css": "style.css?v=1.19.115",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.114：回退选择条的 #chat 外浮条，回到文件夹内 sticky；其他设备透明模糊，iOS 用插件重点色混出来的实色兜底。"
+        "message": "版本 1.19.115：iOS 实色选择条的重点色占比从 22% 提到 48%（仍用重点色，不再黑成一块）；其他设备继续透明模糊。"
     }
 }
