@@ -572,13 +572,15 @@ export const RecentFoldersModule = {
             bar.style.top = `${Math.max(bodyRect.top, placeholderRect.top)}px`;
         };
         const queueUpdate = () => {
+            // 滚动事件里先同步落一次位置，再在下一帧补一次：只靠 rAF 会晚一帧，固定条看着会抖。
+            update();
             if (frame) return;
             frame = requestAnimationFrame(() => {
                 frame = 0;
                 update();
             });
         };
-        window.addEventListener('scroll', queueUpdate, true);
+        window.addEventListener('scroll', queueUpdate, { capture: true, passive: true });
         window.addEventListener('resize', queueUpdate);
         const attributeObserver = new MutationObserver(update);
         attributeObserver.observe(body, { attributes: true, attributeFilter: ['class'] });

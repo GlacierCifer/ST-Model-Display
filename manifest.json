@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.111",
+    "version": "1.19.112",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.111",
-    "css": "style.css?v=1.19.111",
+    "js": "bundle.js?v=1.19.112",
+    "css": "style.css?v=1.19.112",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.111：主页文件夹的删除菜单和选择条改成无色模糊玻璃；选择条移到 #chat 外，绕开 Safari 嵌套 backdrop-filter 失效；原位置留占位，滚动跟随。"
+        "message": "版本 1.19.112：降低选择条滚动跟随的抖动：滚动事件里同步更新位置，不再只等下一帧 rAF；下一帧再补一次。"
     }
 }

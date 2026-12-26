@@ -1,3 +1,11 @@
+## 1.19.112 — 2026-12-26
+
+### 调整（选择条滚动跟随时减抖）
+
+- `mountSelectBarPortal` 的滚动同步原来是 `scroll` 触发后只排一个 `requestAnimationFrame`；会晚一帧，
+  所以选择条（fixed 在 body 顶层）跟着里面的列表滚时会抖。现在 `scroll` 事件里先同步 `update()` 一次，
+  下一帧再补一次；监听改为 `{capture: true, passive: true}`。位置计算/占位/恢复逻辑不变。
+
 ## 1.19.111 — 2026-12-26
 
 ### 样式（主页文件夹删除弹层改成无色模糊玻璃）
