@@ -1,0 +1,10 @@
+{
+  "roleSearch.clear": "Clear search",
+  "roleSearch.empty": "No matching results",
+  "roleSearch.folderMeta": "Folder · {count} characters",
+  "roleSearch.groupMeta": "Group · {count} members",
+  "roleSearch.head": "Search \"{query}\": {count} results",
+  "roleSearch.shown": "({shown} / {total} shown)",
+  "roleSearch.showMore": "Show {count} more",
+  "roleSearch.unnamed": "(Unnamed)"
+}

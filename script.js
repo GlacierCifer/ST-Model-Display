@@ -15,6 +15,7 @@ import { PrivacyMaskModule } from './modules/PrivacyMask.js';
 import { ThemeColorModule } from './modules/ThemeColor.js';
 import { DayNightModule } from './modules/DayNight.js';
 import { PersonaBranchModule } from './modules/PersonaBranch.js';
+import { RoleSearch } from './modules/RoleSearchLite.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
 import { BootModule } from './modules/Boot.js';
@@ -369,6 +370,8 @@ function runIncidentInits() {
     runModule('昼夜模式', () => DayNightModule.init());
     // 人设分支：只往人设面板里注入下拉组和两个按钮，面板没开时什么都不做
     runModule('人设分支', () => PersonaBranchModule.init());
+    // 角色/人设搜索：结果单独展示，不重建原生分页列表（失败会自动退回原生搜索）
+    runModule('角色搜索轻量结果', () => RoleSearch.init());
     if (getDetailsFoldEnabled()) {
         runModule('折叠框收起', () => DetailsFoldModule.init());
     }
@@ -532,6 +535,17 @@ async function renderPanelContent() {
                         toggleId: 'misc_persona_branch_toggle',
                         panelId: 'persona_branch_settings_panel',
                         note: t('script.card.personaBranch.note'),
+                    })}
+
+                    ${renderFeatureCard({
+                        key: 'roleSearch',
+                        title: t('script.card.roleSearch.title'),
+                        search: '搜索 角色 人设 虚拟角色 用户角色 结果 轻量 不重建 重排 role search persona',
+                        tabs: 'common roles',
+                        checked: RoleSearch.isEnabled(),
+                        toggleId: 'misc_role_search_lite_toggle',
+                        panelId: 'role_search_settings_panel',
+                        panelHtml: `<label class="checkbox_label" title="${t('script.roleSearch.nameOnlyTitle')}"><input type="checkbox" id="misc_persona_search_name_only_toggle" ${RoleSearch.isNameOnlyEnabled() ? 'checked' : ''}><span>${t('script.roleSearch.nameOnly')}</span></label><div class="sub-setting-description">${t('script.roleSearch.note')}</div>`,
                     })}
 
                     ${renderFeatureCard({
@@ -863,6 +877,16 @@ function bindMainSettingsEvents() {
         script.saveSettingsDebounced();
     });
 
+    $(document).on('change.miscBeautify', '#misc_role_search_lite_toggle', (event) => {
+        RoleSearch.setEnabled(!!event.currentTarget.checked);
+        script.saveSettingsDebounced();
+    });
+
+    $(document).on('change.miscBeautify', '#misc_persona_search_name_only_toggle', (event) => {
+        RoleSearch.setNameOnlyEnabled(!!event.currentTarget.checked);
+        script.saveSettingsDebounced();
+    });
+
     $(document).on('change.miscBeautify', '#misc_phone_contacts_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         PhoneContactsModule.setEnabled(enabled);
@@ -1074,6 +1098,8 @@ function bindMainSettingsEvents() {
                 return on('misc_phone_contacts_toggle') ? t('script.summary.phoneContactsOn') : t('script.state.off');
             case 'personaBranch':
                 return on('misc_persona_branch_toggle') ? t('script.summary.personaBranchOn') : t('script.state.off');
+            case 'roleSearch':
+                return on('misc_role_search_lite_toggle') ? t('script.summary.roleSearchOn') : t('script.state.off');
             case 'scrollbar': {
                 if (!on('misc_scrollbar_toggle')) return t('script.state.off');
                 const settings = ScrollbarModule.getSettings();

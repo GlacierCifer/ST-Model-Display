@@ -1787,12 +1787,12 @@ test('冷启动保存合并：旧快照还没发时来了新保存，旧的必�
     assert.deepEqual(sent, ['{"new":1}']);
 });
 
-test('头像优化：手机默认开、电脑默认关', async () => {
+test('头像优化：1.19.123 起所有设备默认开', async () => {
     await withGlobals({ localStorage: fakeStorage(), matchMedia: () => ({ matches: true }), window: { innerWidth: 390 } }, () => {
         assert.equal(AvatarOptimize.enabled(), true, '触屏设备默认开');
     });
     await withGlobals({ localStorage: fakeStorage(), matchMedia: () => ({ matches: false }), window: { innerWidth: 1440 } }, () => {
-        assert.equal(AvatarOptimize.enabled(), false, '桌面默认关（原图更清楚）');
+        assert.equal(AvatarOptimize.enabled(), true, '桌面现在也默认开（统一显示优化缩图）');
     });
 });
 
@@ -1804,7 +1804,7 @@ test('头像优化：手动开关优先于设备默认，也能恢复默认', as
         assert.equal(AvatarOptimize.hasChoice(), true);
         AvatarOptimize.setEnabled(null);
         assert.equal(AvatarOptimize.hasChoice(), false, '恢复默认后不再覆盖');
-        assert.equal(AvatarOptimize.enabled(), true, '恢复默认 = 跟随设备（手机 on）');
+        assert.equal(AvatarOptimize.enabled(), true, '恢复默认 = 默认开');
     });
 });
 

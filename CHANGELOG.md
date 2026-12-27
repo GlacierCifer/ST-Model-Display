@@ -1,3 +1,85 @@
+## 1.19.124 — 2026-12-27
+
+### 文案（去掉多余说明）
+
+- `script.roleSearch.note` 中英文里「纯前端，不依赖小优化集后端」/「Front-end only, no backend required」删掉：放在小美化集前端模块里就是默认纯前端，不用额外写。
+
+## 1.19.123 — 2026-12-27
+
+### 调整（人设头像优化默认全设备开 + 覆盖全酒馆的 /thumbnail?type=persona）
+
+- 起因：1.19.122 后竺笋发现「闪动前」那版头像其实是酒馆原生 /thumbnail?type=persona（96×144），问为什么还出现原生缩略图、能不能整个酒馆默认都只用优化后的图。
+- `AvatarOptimize.enabled()`：没手动选过时从「手机开、电脑关」改成**一律开**（有后端 >=0.8.11 且头像优化功能挂上时才真换图；手动关仍优先，并存 `stmd.avatar.enabled`）。相应测试从「手机默认开、电脑默认关」改成「所有设备默认开」；`betaFeatures.avatarOptimize.note` 中英文同步。
+- `AVATAR_IMGS` 增加 `img[src*="/thumbnail?type=persona"]`：聊天消息里的 User 头像、当前人设预览、人设连接列表等凡是用酒馆 persona 缩略图的地方都换成 /avatar-thumb?w=768（.zoomed_avatar 大图仍跳过，原图/导出不动）。角色头像本来就是 tavern-tools 转的 /avatar-display，不在此列。
+- 搜索结果卡（1.19.122）已第一帧就调用 `AvatarOptimize.applyTo`，默认开后桌面也直接是优化图；不会再出现「先原生 /thumbnail 再换 /avatar-thumb」的情况。
+- 注意 /avatar-thumb 仍只在后端可用时启用；纯前端不装后端时回退到酒馆原生缩略图。
+
+## 1.19.122 — 2026-12-27
+
+### 修复（录屏定位：不是列表重画，是头像缩图 120ms 后才换 src 导致的空白帧）
+
+- 用户录屏（iPhone ReplayKit，1.97s）：0.9–1.0s 人设搜「爱」→ 爱丽丝结果卡显示（含头像）；1.1–1.3s **头像变空白**、名字还在；1.4s 头像回来。列表并没有重画。
+- 根因：小美化集自己的 `AvatarOptimize` 用 MutationObserver 看 body，新卡片插入后的 120ms `scan` 会把 `#user_avatar_block img` 的 src 从酒馆的 `/thumbnail?type=persona...` 换成 `/api/plugins/tavern-tools/avatar-thumb?w=768&v=2&file=...`（手机默认开；有后端才换）。浏览器要重新加载新 URL → 过程中头像空白。原列表的头像早已换好/缓存所以看不出；我们新克隆的卡先显示的是旧 src。
+- 修：`AvatarOptimize` 导出 `applyTo(img)`（内部就是原来的 `applyToImage`）；`RoleSearchLite._nativePersonaBlock` 在设置 src 后**立刻** `AvatarOptimize.applyTo(avatarImg[0])`，这样插入的第一帧就是最终缩图地址（手机上有缓存或直接加载缩图），不再有「原图→120ms 后换缩图→空白」。未启用 AvatarOptimize / 没后端 / 非 png 时它本来就不改 src，行为不变。
+- 1.19.121 的 300ms 防抖保留（逐字输入仍受益）；但本次录屏的二次显示不是它引起的。
+
+## 1.19.121 — 2026-12-27
+
+### 修复（搜索后结果闪一下又重画）
+
+- 原因：搜索的输入防抖是 160ms。逐字输入（尤其输入法逐字提交）时，第一字停一下就会先按第一字算一次并显示，第二字到了再按完整词重画一次 → 肉眼就是「先显示结果 → 闪一下 → 又显示」。快速连打（相邻输入 <160ms）时本来就只画一次（已用云上 MutationObserver 时间线验证：单次 fill 只有 1 次 paint；delay 350ms 逐字打会出现 2 次）。
+- 改：`DEBOUNCE_MS` 160 → 300ms，与酒馆原生搜索的防抖接近；逐字输入的中间结果基本被合并，只在停顿后按最终词画一次。只改等待时间，不改匹配/排序/开关行为。
+- 注：如果输入停顿超过 300ms，仍会先按当时的词显示一版（这是搜索的预期）；逐字打完再停就不会闪。
+
+## 1.19.120 — 2026-12-27
+
+### 调整（两个开关移到小美化集主面板，纯前端不依赖后端）
+
+- 功能本身一直是纯前端、代码全在 小美化集的 `modules/RoleSearchLite.js`，不调任何小优化集接口；但入口先前挂在「小优化集（测试中）→ 显示优化 → 其它」里，看起来像后端功能。
+- 现在主面板新增一张卡「角色搜索轻量结果」（常用 / 角色页签）：卡片总开关 = `roleSearchLite`，展开后的复选框「人设搜索只按人设名称匹配」= `personaSearchNameOnly`。设置键、默认值（都开）、行为都不变。
+- `modules/beta/features.js` 里的 `roleSearchLite` / `personaSearchNameOnly` 两行已移除（避免两套开关不同步）；Beta 显示优化分组回到 30 项（其它 2）。`betaFeatures.*` 旧文案暂留未用。
+- 新旧开关走同一个 `RoleSearch.setEnabled/setNameOnlyEnabled`，任一入口改的设置完全一致；没有小优化集后端也能用（整块 UI 都在小美化集自己的设置面板里）。
+
+## 1.19.119 — 2026-12-27
+
+### 新增（人设搜索：只按人设名称匹配，可切回原生模糊搜索）
+
+- 云上实测酒馆原生人设搜索是「名字 + 描述」的 Fuse 模糊搜索（threshold 0.2）：搜「爱」回 12/14 条（爱丽丝 0，其余 0.0087~0.0506 都是描述里沾边的），搜「的」14/14，搜「神」3/14，搜「zzzz」0。只换展示不换结果集的话，人设这一块和原版看不出区别。
+- 显示优化 → 其它新增开关（feature id `personaSearchNameOnly`，设置 `display.personaSearchNameOnly`，默认开）：在原生模糊搜索结果里只保留「人设名包含关键词」的人设（不区分大小写），仍按原生相关度分数排序；关闭 = 酒馆原生的模糊搜索（名字 + 描述）结果集。切换会立刻重算正在显示的搜索结果。
+- 例：搜「爱」→ 只剩 爱丽丝；搜「的」→ 无名字命中 → 目前显示没有匹配。依赖 `roleSearchLite` 开着才生效。
+
+## 1.19.118 — 2026-12-27
+
+### 调整（搜索结果改用酒馆原生词条样式，主题 / 自定义 CSS 照样命中）
+
+- 1.19.116 的结果行是自绘的「头像 + 名字」小条，不吃用户主题 CSS —— 比如 `#rm_print_characters_block :is(.character_select…)`、`#user_avatar_block .avatar-container` 这类写了容器 id 的规则压根命中不到。
+- 现在结果卡**直接放进原容器**（`#rm_print_characters_block` / `#user_avatar_block`）：搜索时给容器加 `data-stmd-role-searching`，用 CSS 只把原列表子项（`:not([data-stmd-role-owned])`）藏起来，DOM 不动；再追加我们生成的结果卡，**保留原容器 id 这把 CSS 作用域**。
+- 结果卡用酒馆自己的原生模板 / builder 生成：虚拟角色复刻 `script.js` 的 `getCharacterBlock`（`#character_template .character_select` 克隆 + ch_name / 描述 / 版本号 / 收藏星标 / 标签 `printTagList`），群聊调 `group-chats.js` 的 `getGroupBlock`，文件夹调 `tags.js` 的 `getTagBlock`，人设复刻 `personas.js` 的 `getUserAvatarBlock`（`#user_avatar_template .avatar-container` 克隆、描述补三行、`selected/default_persona` 类）。
+- 点结果仍然走原生委托：角色/群聊/文件各自 `.character_select` / `.group_select` / `.bogus_folder_select`；人设卡现在真的在 `#user_avatar_block` 里，走原生 `#user_avatar_block .avatar-container` → `setUserAvatar`，不再手调。点击时先清搜索态（清输入、去 searching 属性），结果节点留到 click 传播完（`setTimeout 0`）再清，避免原生委托找不到节点。
+- 加了 MutationObserver：搜索期间若有别的逻辑触发原生 `printCharacters()` / `getUserAvatars()` 把容器重建了，自动按当前搜索词补画一遍结果（原生打印的列表也被 searching 属性继续藏着）。
+- 顺带修 1.19.116 里人设结果的 selected 状态（按 `personas.user_avatar` 标）；`more` 按钮 / 头部提示 / 清除搜索仍是自有 `.stmd-role-result-*`（不超过结果卡的外观）。
+
+## 1.19.116 — 2026-12-27
+
+### 新增（显示优化 · 角色搜索：只显示结果，不重建整页）
+
+- 适用酒馆自带的「角色管理」（虚拟角色）和「人设管理」（用户角色）两个搜索框。
+- 问题：原生搜索每敲一个字都会走一遍 `printCharacters()` / `getUserAvatars()`，
+  清空并重建整个分页列表（分页插件重初始化 + 当页所有角色卡 / 人设卡 DOM 重建）。
+  数量多时肉眼看到整块列表闪动、重排、重算样式。
+- 现在：输入时在捕获阶段拦下原生 `input`（输入法组字期间不搜），仍用酒馆自己的
+  `entitiesFilter + getEntitiesList` / `personasFilter` 算搜索结果（匹配规则、标签/文件夹
+  过滤都一样），但只在自己的轻量结果列表里显示「头像 + 名字」（前 80 条，可「再显示」）。
+  原列表整块隐藏、DOM 不动；清空搜索只是取消隐藏，不重排版。
+- 点结果仍走原生选择逻辑：虚拟角色 / 群聊 / 文件夹走原有的 `.character_select` /
+  `.group_select` / `.bogus_folder_select` 委托事件（`selectCharacterById` /
+  `openGroupById` / `chooseBogusFolder` 原样触发），人设走 `setUserAvatar`；选完自动清空搜索。
+- 设置：`extension_settings.misc_beautify.display.roleSearchLite`，默认开；
+  在「小美化集 → 显示优化 → 其它」有开关（走 Beta 现有的 directToggle 机制）。
+  关掉时移除监听、结果框和注入样式，并还原视图，等于这段代码没打过。
+- 新文件 `modules/RoleSearchLite.js`；`script.js` 接入 init；`features.js` 增加开关行；
+  `messages/{zh,en}/roleSearch.json` + `betaFeatures.roleSearchLite.*` 文案。
+
 ## 1.19.115 — 2026-12-26
 
 ### 调整（iOS 实色兜底别发黑：重点色占比 22% → 48%）

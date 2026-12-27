@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.115",
+    "version": "1.19.124",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.115",
-    "css": "style.css?v=1.19.115",
+    "js": "bundle.js?v=1.19.124",
+    "css": "style.css?v=1.19.124",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.115：iOS 实色选择条的重点色占比从 22% 提到 48%（仍用重点色，不再黑成一块）；其他设备继续透明模糊。"
+        "message": "版本 1.19.123：人设头像优化改为所有设备默认开，并覆盖酒馆里全部 /thumbnail?type=persona 头像（人设列表、聊天 User 头像、当前人设预览等）——默认只显示优化后的缩图。"
     }
 }

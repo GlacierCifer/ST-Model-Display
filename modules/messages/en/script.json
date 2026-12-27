@@ -105,5 +105,10 @@
   "script.headerIcons.search": "Global search",
   "script.headerIcons.feedback": "Feedback / wishes",
   "script.headerIcons.collapseTitle": "Hide other header icons",
-  "script.advanced.foldSummary": "Settings"
+  "script.advanced.foldSummary": "Settings",
+  "script.card.roleSearch.title": "Lightweight role search results",
+  "script.roleSearch.nameOnly": "Persona search matches persona names only",
+  "script.roleSearch.nameOnlyTitle": "On: keep only persona names containing the query. Off: native fuzzy search over name + description.",
+  "script.roleSearch.note": "On: search shows results only and does not rebuild the original list (characters and personas). Persona results keep only names containing the query by default; turn the checkbox above off for the native fuzzy search. Turn this switch off to use native search.",
+  "script.summary.roleSearchOn": "On · results only"
 }

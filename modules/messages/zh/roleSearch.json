@@ -1,0 +1,10 @@
+{
+  "roleSearch.clear": "清除搜索",
+  "roleSearch.empty": "没有匹配的结果",
+  "roleSearch.folderMeta": "文件夹 · {count} 个角色",
+  "roleSearch.groupMeta": "群聊 · {count} 人",
+  "roleSearch.head": "搜索「{query}」：找到 {count} 个结果",
+  "roleSearch.shown": "（当前显示 {shown} / {total}）",
+  "roleSearch.showMore": "再显示 {count} 个",
+  "roleSearch.unnamed": "（未命名）"
+}

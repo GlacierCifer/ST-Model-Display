@@ -28,7 +28,9 @@ import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
 
 // 每个容器都要单独带 img（CSS 选择器列表不会把最后一个 img 应用到前面的项）。
-const AVATAR_IMGS = '#user_avatar_block img, #persona_management img, #persona_management_list img, #user_avatar img';
+// 1.19.123：不光人设列表 —— 酒馆里任何用 /thumbnail?type=persona 的地方（聊天消息的 User 头像、
+// 当前人设预览、连接的人设列表等）都换成 768 长边 WebP；.zoomed_avatar 大图层仍然跳过。
+const AVATAR_IMGS = '#user_avatar_block img, #persona_management img, #persona_management_list img, #user_avatar img, img[src*="/thumbnail?type=persona"]';
 
 let installed = false;
 let observer = null;
@@ -141,12 +143,21 @@ function scheduleScan() {
 }
 
 export const AvatarOptimize = {
-    /** 默认：手机开、电脑关；用户手动选过就按用户的。 */
+    /** 1.19.123：默认开（所有设备；只要后端可用就全部显示优化缩图）；用户手动关过才按用户的。 */
     enabled() {
         const stored = storedValue();
         if (stored === '0') return false;
         if (stored === '1') return true;
-        return isMobileLike();
+        return true;
+    },
+
+    /**
+     * 让别人新造出来的头像 <img> 立刻走同一套缩图/懒加载处理（不等 120ms 的 scan）。
+     * 例：角色搜索结果里的头像卡 —— 若先插入原图、120ms 后 scan 再把 src 换成缩图，
+     * 浏览器要重新加载这张图，肉眼就是「头像先出现 → 空白一下 → 又出现」。
+     */
+    applyTo(img) {
+        try { applyToImage(img); } catch { /* ignore */ }
     },
 
     /** 手动设置；传 null 表示恢复默认（跟随设备）。 */
