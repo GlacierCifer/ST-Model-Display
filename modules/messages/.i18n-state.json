@@ -408,8 +408,8 @@
           "t": "37614e96d9e32dc3"
         },
         "beta.requestTimeout": {
-          "s": "59dc5b7a353c4698",
-          "t": "a7e7e9af3eaa1ddc"
+          "s": "e9c4d1868d3fb9af",
+          "t": "4570686836777b2b"
         },
         "beta.restartComplete": {
           "s": "9a4183a1f1bbfd6f",
@@ -560,8 +560,8 @@
           "t": "378f546f8c9064f2"
         },
         "beta.updateCompleteReload": {
-          "s": "ccc3ed19b161967d",
-          "t": "547a78eb8627135d"
+          "s": "08fe5205ebba40ef",
+          "t": "be091f68c9c978a9"
         },
         "beta.updateDidNotComplete": {
           "s": "345043060f0525b3",
@@ -3358,8 +3358,8 @@
           "t": "80a78f2998866d89"
         },
         "betaPatches.st-logo-splash-custom.fix": {
-          "s": "deb6651b7626adb1",
-          "t": "02cbd5a11d577f4a"
+          "s": "99a4e7a7da5bf3ec",
+          "t": "532bf1c573aefb98"
         },
         "betaPatches.st-logo-splash-custom.title": {
           "s": "87c9e7f4f4868337",
@@ -3488,6 +3488,30 @@
         "betaPatches.world-info-reuse.why": {
           "s": "6839ecf839dbe7c4",
           "t": "ecd61766f3e8ac3a"
+        },
+        "betaPatches.st-logo-splash-config.title": {
+          "s": "7d77b850429fa152",
+          "t": "f8d210adc039aec3"
+        },
+        "betaPatches.st-logo-splash-config.why": {
+          "s": "486fe98e45aecd99",
+          "t": "7992e37c774860c1"
+        },
+        "betaPatches.st-logo-splash-config.fix": {
+          "s": "a2c9349321c7ad50",
+          "t": "d5d5cd274e4e3969"
+        },
+        "betaPatches.persona-avatar-direct-url.title": {
+          "s": "f7bfc8cf24c2518c",
+          "t": "86251e67060e0bc2"
+        },
+        "betaPatches.persona-avatar-direct-url.why": {
+          "s": "994b0eac6c98a907",
+          "t": "7d5bb806317f45ac"
+        },
+        "betaPatches.persona-avatar-direct-url.fix": {
+          "s": "76437cf0a354cdaf",
+          "t": "21518dc765266546"
         }
       },
       "betaRender": {
@@ -6130,8 +6154,8 @@
           "t": "0e7f31cc9d1d3427"
         },
         "script.panel.reloadTitle": {
-          "s": "ae0af602f4433e63",
-          "t": "8d17c0cfe5af98df"
+          "s": "8ef54a338ee72f1f",
+          "t": "d275d6ab2b3d128f"
         },
         "script.panel.searchPlaceholder": {
           "s": "6049581fc244d737",
@@ -6306,8 +6330,8 @@
           "t": "887aa059197c1674"
         },
         "script.update.reloadHtml": {
-          "s": "a58628cca022ea5d",
-          "t": "e70778e2d9c9618d"
+          "s": "fb0e9af1f77717ef",
+          "t": "bd1d8b95222af42d"
         },
         "script.update.reloadNow": {
           "s": "b914633a47570f01",
@@ -6456,6 +6480,22 @@
         "script.summary.roleSearchOn": {
           "s": "437903798617ca41",
           "t": "9843965328608510"
+        },
+        "script.quickRefresh.chooseHtml": {
+          "s": "5ceb455533a8b9c3",
+          "t": "bdf1d5c3cc7da9b3"
+        },
+        "script.quickRefresh.normal": {
+          "s": "c364cb7a001a4f42",
+          "t": "cb23890d6ba95b9d"
+        },
+        "script.quickRefresh.cache": {
+          "s": "e02f4f5c9dc27b8a",
+          "t": "89659b68407cb33b"
+        },
+        "script.quickRefresh.refreshing": {
+          "s": "945ed016aeb1ba62",
+          "t": "793e02373727695a"
         }
       },
       "scrollbarCore": {

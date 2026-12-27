@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.124",
+    "version": "1.19.130",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.124",
-    "css": "style.css?v=1.19.124",
+    "js": "bundle.js?v=1.19.130",
+    "css": "style.css?v=1.19.130",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.123：人设头像优化改为所有设备默认开，并覆盖酒馆里全部 /thumbnail?type=persona 头像（人设列表、聊天 User 头像、当前人设预览等）——默认只显示优化后的缩图。"
+        "message": "版本 1.19.130：新增「刷新页面缓存」——更新后点刷新会自动重新校验页面脚本/样式；版本号旁刷新按钮可选普通刷新或刷新页面缓存。建议更新后用浏览器自带的「清除缓存」功能清一次缓存，再打开页面。"
     }
 }

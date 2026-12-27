@@ -31,6 +31,7 @@ import { BootModule } from './Boot.js';
 import { PerfLog } from './PerfLog.js';
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
+import { reloadWithCacheRefresh } from './CacheRefresh.js';
 
 export { versionAtLeast, classifyHttp, classifyProbe, PROBE_TIMEOUT_MS, parseVersion } from './beta/classify.js';
 export { BETA_FEATURES } from './beta/features.js';
@@ -779,7 +780,8 @@ ${rows}
         }
         const updateButton = document.getElementById('stmd_backend_update_btn');
         if (updateButton) updateButton.addEventListener('click', () => this.showBackendUpdateDialog());
-        document.getElementById('stmd_beta_selfUpdate_reload')?.addEventListener('click', () => location.reload());
+        // 更新完成后的「刷新页面」走缓存刷新：重新验证 script.js 等，别被 max-age=60 的旧副本卡住
+        document.getElementById('stmd_beta_selfUpdate_reload')?.addEventListener('click', () => { void reloadWithCacheRefresh(); });
 
         // 复制安装指令：文本本身不可编辑，只能整段复制。
         const bindCopy = (buttonId, command, labelKey) => {
@@ -952,6 +954,12 @@ ${rows}
                 this._retry = 0;
                 void this.probeAll({ force: true });
             });
+            // 浏览器从断网/代理恢复（online 事件）时也补探一次：游戏更新、VPN 重连后不用等慢重试。
+            window.addEventListener('online', () => {
+                if (BETA_FEATURES.some((feature) => this.stateOf(feature.id).state === 'ready')) return;
+                this._retry = 0;
+                void this.probeAll({ force: true });
+            });
         }
     },
 
@@ -1017,10 +1025,18 @@ ${rows}
      */
     scheduleProbeRetry() {
         const anyReady = BETA_FEATURES.some((f) => this.stateOf(f.id).state === 'ready');
-        this._retry = anyReady ? 0 : (this._retry || 0) + 1;
-        if (anyReady || this._retry > 4) return;
-        const delay = 2000 * Math.min(this._retry, 4);
-        setTimeout(() => {
+        if (anyReady) {
+            this._retry = 0;
+            return;
+        }
+        // 首次探测赶在会话/CSRF 就绪之前，或网络正被大流量占着（游戏更新/下载）时，
+        // 原先重试 4 次（2+4+6+8 秒退避 + 每轮 12 秒超时）后就放弃了，要等用户点「重新检测」。
+        // 现在前 4 次沿用快退避，之后每 15 秒慢速重试一次，网络/后端一恢复就自愈。
+        this._retry = (this._retry || 0) + 1;
+        const delay = this._retry <= 4 ? 2000 * this._retry : 15000;
+        clearTimeout(this._probeRetryTimer);
+        this._probeRetryTimer = setTimeout(() => {
+            this._probeRetryTimer = 0;
             if (document.hidden) {
                 // 回到前台时 visibilitychange 会把 _retry 清零并重新探测
                 this._retry = 0;
@@ -1416,7 +1432,7 @@ ${rows}
                 if (action) this.runAction(feature, action);
             });
         });
-        panel.querySelector(`#stmd_beta_${feature.id}_reload`)?.addEventListener('click', () => location.reload());
+        panel.querySelector(`#stmd_beta_${feature.id}_reload`)?.addEventListener('click', () => { void reloadWithCacheRefresh(); });
     },
 
     /**

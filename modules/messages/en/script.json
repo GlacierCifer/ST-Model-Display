@@ -29,7 +29,7 @@
   "script.panel.insertFailed": "Could not insert the settings panel. This usually means the SillyTavern front-end changed, or another extension blocked the settings area. Refresh the page and try again; if it still fails, confirm this extension is enabled on the \"Extensions\" page.",
   "script.panel.onlyEnabled": "Enabled only",
   "script.panel.onlyEnabledTitle": "Show enabled features only",
-  "script.panel.reloadTitle": "Reload page (F5)",
+  "script.panel.reloadTitle": "Refresh page (optionally refresh the page cache)",
   "script.panel.searchPlaceholder": "Search settings (features / options / keywords)",
   "script.panel.title": "ST-Beautify",
   "script.quickRefresh.confirm": "Reload the whole page?\n\nAny unsaved text or settings may be lost.",
@@ -73,7 +73,7 @@
   "script.update.probeSummary": "Probed {okCount}/{total} sources, highest v{remote}, local v{local}",
   "script.update.reinstallFailed": "Reinstall failed: {message}",
   "script.update.reloadConfirm": "Update complete. Reload the page now?",
-  "script.update.reloadHtml": "<h3>Update complete</h3><p>Reload the page for the new version to take effect.</p>",
+  "script.update.reloadHtml": "<h3>Update complete</h3><p>The new version takes effect after the page reloads (the page scripts and styles will be revalidated automatically, so stale cache will not stick).</p>",
   "script.update.reloadNow": "Reload now",
   "script.update.remoteHasUpdate": "update available on the remote",
   "script.update.unknown": "Unknown",
@@ -110,5 +110,9 @@
   "script.roleSearch.nameOnly": "Persona search matches persona names only",
   "script.roleSearch.nameOnlyTitle": "On: keep only persona names containing the query. Off: native fuzzy search over name + description.",
   "script.roleSearch.note": "On: search shows results only and does not rebuild the original list (characters and personas). Persona results keep only names containing the query by default; turn the checkbox above off for the native fuzzy search. Turn this switch off to use native search.",
-  "script.summary.roleSearchOn": "On · results only"
+  "script.summary.roleSearchOn": "On · results only",
+  "script.quickRefresh.chooseHtml": "<h3>Refresh the page</h3><p>Normal refresh: reload using the files the browser has cached.<br>Refresh page cache: force-revalidate the scripts and styles this page uses, then reload — freshly updated or materialized patches take effect immediately.</p>",
+  "script.quickRefresh.normal": "Normal refresh",
+  "script.quickRefresh.cache": "Refresh page cache",
+  "script.quickRefresh.refreshing": "Refreshing page cache…"
 }

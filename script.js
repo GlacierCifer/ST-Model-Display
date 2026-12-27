@@ -16,6 +16,7 @@ import { ThemeColorModule } from './modules/ThemeColor.js';
 import { DayNightModule } from './modules/DayNight.js';
 import { PersonaBranchModule } from './modules/PersonaBranch.js';
 import { RoleSearch } from './modules/RoleSearchLite.js';
+import { reloadWithCacheRefresh } from './modules/CacheRefresh.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
 import { BootModule } from './modules/Boot.js';
@@ -947,11 +948,34 @@ function bindMainSettingsEvents() {
         script.saveSettingsDebounced();
         debug('调试日志：' + (on ? '开' : '关'));
     });
-    // 快捷刷新（原来是一个 14 行的小模块，只有一个确认 + reload）
-    $(document).on('click.quickRefresh', '#misc_quick_refresh_btn', () => {
-        if (confirm(t('script.quickRefresh.confirm'))) {
-            window.location.reload();
+    // 快捷刷新：问「普通刷新 / 刷新页面缓存」；后者先强制重新验证脚本、样式再 reload
+    $(document).on('click.quickRefresh', '#misc_quick_refresh_btn', async () => {
+        let choice = '';
+        try {
+            const popup = await import('../../../../scripts/popup.js');
+            const result = await popup.callGenericPopup(t('script.quickRefresh.chooseHtml'), popup.POPUP_TYPE.CONFIRM, '', {
+                okButton: false,
+                cancelButton: false,
+                allowEscapeClose: true,
+                customButtons: [
+                    { text: t('script.quickRefresh.normal'), result: popup.POPUP_RESULT.CUSTOM1 },
+                    { text: t('script.quickRefresh.cache'), result: popup.POPUP_RESULT.CUSTOM2 },
+                ],
+            });
+            if (result === popup.POPUP_RESULT.CUSTOM1) choice = 'normal';
+            else if (result === popup.POPUP_RESULT.CUSTOM2) choice = 'cache';
+            else return;
+        } catch {
+            if (!confirm(t('script.quickRefresh.confirm'))) return;
+            choice = 'cache';
         }
+        if (choice === 'normal') {
+            window.location.reload();
+            return;
+        }
+        await reloadWithCacheRefresh({
+            onStart: () => { try { globalThis.toastr?.info?.(t('script.quickRefresh.refreshing')); } catch { /* ignore */ } },
+        });
     });
 
     // ── 更新 ──────────────────────────────────────────────
@@ -961,7 +985,7 @@ function bindMainSettingsEvents() {
     const askReload = async () => {
         const html = t('script.update.reloadHtml');
         try {
-            const popup = await import('../../../../popup.js');
+            const popup = await import('../../../../scripts/popup.js');
             const result = await popup.callGenericPopup(html, popup.POPUP_TYPE.CONFIRM, '', {
                 okButton: t('script.update.reloadNow'),
                 cancelButton: t('script.update.later'),
@@ -986,7 +1010,12 @@ function bindMainSettingsEvents() {
             }
         }
         UpdaterModule.cleanupLocalState();
-        if (await askReload()) location.reload();
+        if (await askReload()) {
+            // 更新后的刷新走「刷新页面缓存」：刚拉下来的新脚本别被 max-age=60 的旧缓存顶掉
+            await reloadWithCacheRefresh({
+                onStart: () => { try { globalThis.toastr?.info?.(t('script.quickRefresh.refreshing')); } catch { /* ignore */ } },
+            });
+        }
     };
 
     const changelogText = async (local, remote) => {

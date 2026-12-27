@@ -142,6 +142,23 @@ function scheduleScan() {
     }, 120);
 }
 
+/**
+ * 1.19.128：ST 的 getThumbnailUrl 补丁（persona 分支）会「默认就引用 avatar-thumb」，
+ * 这类 img 没经过 applyToImage（没有 stmdThumb='1' / stmdOrigin）。关掉头像优化时把它们改回原生缩略图。
+ */
+function revertDirectAvatarThumbs() {
+    try {
+        for (const img of document.querySelectorAll('img[src*="/api/plugins/tavern-tools/avatar-thumb"]')) {
+            if (img.dataset.stmdThumb === '1') continue; // 老路径（applyToImage 换的）由调用方的 stmdOrigin 还原
+            try {
+                const u = new URL(img.getAttribute('src') || '', location.href);
+                const file = u.searchParams.get('file') || '';
+                if (file) img.setAttribute('src', `/thumbnail?type=persona&file=${encodeURIComponent(file)}`);
+            } catch { /* ignore */ }
+        }
+    } catch { /* ignore */ }
+}
+
 export const AvatarOptimize = {
     /** 1.19.123：默认开（所有设备；只要后端可用就全部显示优化缩图）；用户手动关过才按用户的。 */
     enabled() {
@@ -203,6 +220,7 @@ export const AvatarOptimize = {
                 img.dataset.stmdTried = "0";
                 if (original) img.setAttribute("src", original);
             }
+            revertDirectAvatarThumbs();
         } catch { /* ignore */ }
         installed = false;
     },
@@ -218,6 +236,7 @@ export const AvatarOptimize = {
                     img.dataset.stmdTried = '0';
                     if (original) img.setAttribute('src', original);
                 }
+                revertDirectAvatarThumbs();
             } else {
                 // 关掉时把 stmdAvatar 置成了 '1'，再开时 applyToImage 会直接早退 →
                 // 清掉标记才能真的重新套缩图（不然用户会觉得「开关亮了但没变化」）

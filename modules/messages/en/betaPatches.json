@@ -71,7 +71,7 @@
   "betaPatches.st-logo-login.fix": "Change the Logo img src in login.html to /img/stmd-logo.png.",
   "betaPatches.st-logo-login.title": "SillyTavern logo: login page",
   "betaPatches.st-logo-login.why": "The logo image on the login page is hardcoded as img/logo.png; point it to the custom logo's static file.",
-  "betaPatches.st-logo-splash-custom.fix": "After creating the splash overlay, asynchronously read /img/stmd-splash.json: if gear is present, replace #load-spinner with the image (fa-spin can be disabled); if text is present, replace the .splash-message text and remove data-i18n.",
+  "betaPatches.st-logo-splash-custom.fix": "After creating the splash overlay, read window.__stmdSplashConfig directly (no more fetching /img/stmd-splash.json): if gear is present, replace #load-spinner with the image (fa-spin can be disabled); if text is present, replace the .splash-message text and clear data-i18n; same for symbols and layout.",
   "betaPatches.st-logo-splash-custom.title": "SillyTavern splash screen: spinning gear and initializing text",
   "betaPatches.st-logo-splash-custom.why": "The splash overlay's gear is originally a Font Awesome fa-gear (spun with CSS fa-spin), and the initializing text is hardcoded as Initializing…; neither can be customized.",
   "betaPatches.st-logo-splash.fix": "Change splashLogo.src in script.js from /img/logo.png to /img/stmd-logo.png.",
@@ -103,5 +103,11 @@
   "betaPatches.wi-token-budget.why": "For each candidate entry the World Info budget looks at, it sends \"the full text of all entries processed so far\" to the tokenizer again as a whole to count it (world-info.js:5061). k candidates mean k serial HTTP requests, with request bodies that are ever-longer prefixes (O(k²) characters); the token cache hashes the whole string, so once the candidate order or set changes, everything after the first difference misses.",
   "betaPatches.world-info-reuse.fix": "Prefer globalThis.__stSettingsPayload saved by getSettings(); if it is missing, wait up to 15 seconds first, and only fall back to one real request if it still hasn't arrived.",
   "betaPatches.world-info-reuse.title": "World Info list reuses the settings payload (no full settings refetch just for world_names)",
-  "betaPatches.world-info-reuse.why": "Just to read world_names, updateWorldInfoList() POSTs the entire /api/settings/get (originally 6.9 MB) again — this is the second full fetch during startup."
+  "betaPatches.world-info-reuse.why": "Just to read world_names, updateWorldInfoList() POSTs the entire /api/settings/get (originally 6.9 MB) again — this is the second full fetch during startup.",
+  "betaPatches.st-logo-splash-config.title": "SillyTavern splash screen: synchronous custom config",
+  "betaPatches.st-logo-splash-config.why": "Custom splash settings (symbol, initializing text, layout) must be ready before script.js runs. They used to be fetched from /img/stmd-splash.json at startup, so on a weak network the splash fell back to the default look.",
+  "betaPatches.st-logo-splash-config.fix": "Insert a synchronous <script src=\"/img/stmd-splash-config.js\"></script> before script.js in index.html. Saving the splash settings has the backend write window.__stmdSplashConfig; startup no longer fetches, so it does not depend on the network.",
+  "betaPatches.persona-avatar-direct-url.title": "Persona thumbnails: reference the optimized image directly",
+  "betaPatches.persona-avatar-direct-url.why": "Persona thumbnails used to load the SillyTavern native 96×144 thumbnail first and then get swapped to the 768 WebP by the beautifier scan, causing a flicker. Referencing the optimized URL from the start removes that step.",
+  "betaPatches.persona-avatar-direct-url.fix": "Change the persona branch of getThumbnailUrl: when the beautifier persona avatar optimization is on (default), return /api/plugins/tavern-tools/avatar-thumb?w=768&v=2&file=…; when off (localStorage stmd.avatar.enabled=0), return the native /thumbnail?type=persona&file=…."
 }

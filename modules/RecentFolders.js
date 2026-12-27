@@ -9,6 +9,7 @@ import {
     getRequestHeaders,
     renameGroupOrCharacterChat,
     doNewChat,
+    getThumbnailUrl,
     eventSource,
     event_types,
 } from '../../../../../script.js';
@@ -29,8 +30,8 @@ const escape = escapeHtml;   // 统一实现见 util.js
 /** Direct avatar file, used when the thumbnail endpoint cannot serve one. */
 const characterImage = (avatar) => (avatar ? `/characters/${encodeURIComponent(avatar)}` : '');
 
-/** Same source SillyTavern uses for character thumbnails. */
-const thumbnailUrl = (avatar) => `/thumbnail?type=avatar&file=${encodeURIComponent(avatar || '')}`;
+/** Same source SillyTavern uses for character thumbnails (走 getThumbnailUrl → 0.8.115 补丁后默认是 /avatar-display 直链). */
+const thumbnailUrl = (avatar) => getThumbnailUrl('avatar', avatar || '');
 
 const formatDate = (value, long = false) => {
     const stamp = typeof value === 'number' ? value : Date.parse(String(value));

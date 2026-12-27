@@ -4,6 +4,7 @@ import { featureRowHtml } from './render.js';
 import { escapeHtml } from '../util.js';
 import { t } from '../shared/messages.js';
 import { patchText } from './patch-text.js';
+import { reloadWithCacheRefresh } from '../CacheRefresh.js';
 import { EXTENSION_SCOPE_TEXT_KEYS } from '../shared/legacy-ui-ids.js';
 
 function extensionScopeText(scope) {
@@ -1320,6 +1321,8 @@ export function renderTavernUpdatePanel(feature, module) {
 }
 
 export function bindTavernUpdatePanel(feature, module, panel) {
+    // 酒馆本体升级完成后显示的「刷新页面」也走缓存刷新
+    panel.querySelector(`#stmd_beta_${feature.id}_reload`)?.addEventListener('click', () => { void reloadWithCacheRefresh(); });
     const upgrade = (kind, ref) => {
         const confirmText = kind === 'tag'
             ? t('betaPanels.tavern.confirmTag', { ref })

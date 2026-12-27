@@ -71,7 +71,7 @@
   "betaPatches.st-logo-login.fix": "把 login.html 里的 Logo img 的 src 改为 /img/stmd-logo.png。",
   "betaPatches.st-logo-login.title": "酒馆 Logo：登录页",
   "betaPatches.st-logo-login.why": "登录页的 Logo 图片引用写死为 img/logo.png；把它指到自定义 Logo 的静态文件。",
-  "betaPatches.st-logo-splash-custom.fix": "创建启动遮罩后异步读取 /img/stmd-splash.json：有 gear 就把 #load-spinner 换成图片（可关掉 fa-spin），有 text 就替换 .splash-message 的文字并清掉 data-i18n。",
+  "betaPatches.st-logo-splash-custom.fix": "创建启动遮罩后直接读 window.__stmdSplashConfig（不再 fetch /img/stmd-splash.json）：有 gear 就把 #load-spinner 换成图片（可关掉 fa-spin），有 text 就替换 .splash-message 的文字并清掉 data-i18n；符号与位置缩放同理。",
   "betaPatches.st-logo-splash-custom.title": "酒馆启动画面：旋转齿轮与初始化文字",
   "betaPatches.st-logo-splash-custom.why": "启动遮罩的齿轮原本是 Font Awesome 的 fa-gear（CSS fa-spin 旋转），初始化文字写死为 Initializing…；这两者都不支持自定义。",
   "betaPatches.st-logo-splash.fix": "把 script.js 里 splashLogo.src 的 /img/logo.png 改为 /img/stmd-logo.png。",
@@ -103,5 +103,11 @@
   "betaPatches.wi-token-budget.why": "世界书预算每看一个候选条目，就把「到目前所有已处理条目拼成的全文」再整段发给 tokenizer 计一次（world-info.js:5061）。k 个候选就是 k 次串行 HTTP，请求体是越来越长的前缀（O(k²) 字符）；token 缓存按整串哈希，候选顺序/集合一变，第一个差异之后全部 miss。",
   "betaPatches.world-info-reuse.fix": "优先用 getSettings() 存下的 globalThis.__stSettingsPayload；没有就先等最多 15 秒，等不到才退回一次真实请求。",
   "betaPatches.world-info-reuse.title": "世界书列表复用设置负载（不再为 world_names 重拉整份设置）",
-  "betaPatches.world-info-reuse.why": "updateWorldInfoList() 只为读 world_names，把整份 /api/settings/get（原本 6.9 MB）又 POST 一遍——这是启动期第二次整份拉取。"
+  "betaPatches.world-info-reuse.why": "updateWorldInfoList() 只为读 world_names，把整份 /api/settings/get（原本 6.9 MB）又 POST 一遍——这是启动期第二次整份拉取。",
+  "betaPatches.st-logo-splash-config.title": "酒馆启动画面：同步加载自定义配置",
+  "betaPatches.st-logo-splash-config.why": "自定义启动画面（符号/初始化文字/位置缩放）要在 script.js 执行前就绪；以前启动时再 fetch /img/stmd-splash.json，弱网时请求来不及回来就退回默认外观。",
+  "betaPatches.st-logo-splash-config.fix": "在 index.html 的 script.js 之前插入同步 <script src=\"/img/stmd-splash-config.js\"></script>。保存开场设置时由后端写出 window.__stmdSplashConfig；启动不再 fetch，不依赖网络。",
+  "betaPatches.persona-avatar-direct-url.title": "人设缩略图：默认引用优化图",
+  "betaPatches.persona-avatar-direct-url.why": "人设缩略图以前先加载酒馆的 96×144 缩略图，再由小美化集扫描换成 768 WebP 优化图，会闪一下；从 URL 源头就引用优化图就没有这一步。",
+  "betaPatches.persona-avatar-direct-url.fix": "改 getThumbnailUrl 的 persona 分支：小美化集「人设头像优化」开着（默认）时返回 /api/plugins/tavern-tools/avatar-thumb?w=768&v=2&file=…；关掉（localStorage stmd.avatar.enabled=0）回原生 /thumbnail?type=persona&file=…。"
 }

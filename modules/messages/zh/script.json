@@ -29,7 +29,7 @@
   "script.panel.insertFailed": "设置面板没能插入页面。通常是酒馆前端版本变了，或设置区被别的扩展卡住；刷新页面重试一次，仍然不行就到「扩展」页确认本扩展已启用。",
   "script.panel.onlyEnabled": "只看已开",
   "script.panel.onlyEnabledTitle": "只显示已开启的功能",
-  "script.panel.reloadTitle": "刷新页面 (F5)",
+  "script.panel.reloadTitle": "刷新页面（可选刷新页面缓存）",
   "script.panel.searchPlaceholder": "搜索设置（功能 / 选项 / 关键词）",
   "script.panel.title": "小美化集",
   "script.quickRefresh.confirm": "确定要重新载入(刷新)整个页面吗？\n\n注意：如果有未保存的文本或设置可能会丢失。",
@@ -73,7 +73,7 @@
   "script.update.probeSummary": "探测 {okCount}/{total} 个源，最高 v{remote}，本地 v{local}",
   "script.update.reinstallFailed": "重装失败：{message}",
   "script.update.reloadConfirm": "更新完成，现在刷新页面吗？",
-  "script.update.reloadHtml": "<h3>更新完成</h3><p>刷新页面后新版本才会生效。</p>",
+  "script.update.reloadHtml": "<h3>更新完成</h3><p>刷新页面后新版本才会生效（会自动重新校验页面的脚本和样式，避免旧缓存）。</p>",
   "script.update.reloadNow": "立即刷新",
   "script.update.remoteHasUpdate": "远端有更新",
   "script.update.unknown": "未知",
@@ -110,5 +110,9 @@
   "script.roleSearch.nameOnly": "人设搜索只按人设名称匹配",
   "script.roleSearch.nameOnlyTitle": "开：人设名包含关键词才显示（搜「爱」→ 只出 爱丽丝）。关：酒馆原本的名字+描述模糊搜索。",
   "script.roleSearch.note": "开：搜索只显示结果，不重建原列表（角色 / 人设通用）；人设默认只留名字包含关键词的，可在上面关掉回到原生模糊搜索。关掉这个总开关即回到酒馆原生搜索。",
-  "script.summary.roleSearchOn": "开 · 只显示结果"
+  "script.summary.roleSearchOn": "开 · 只显示结果",
+  "script.quickRefresh.chooseHtml": "<h3>刷新页面</h3><p>普通刷新：按浏览器缓存重新加载页面。<br>刷新页面缓存：先把页面引用的脚本、样式等强制重新校验一遍，再重新加载；刚更新或刚物化的补丁会立刻生效。</p>",
+  "script.quickRefresh.normal": "普通刷新",
+  "script.quickRefresh.cache": "刷新页面缓存",
+  "script.quickRefresh.refreshing": "正在刷新页面缓存…"
 }

@@ -1,3 +1,59 @@
+## 1.19.130 — 2026-12-27
+
+> 更新后建议**用浏览器自带的「清除缓存」功能**自己清一次缓存再刷新（桌面 Ctrl+Shift+Delete；手机浏览器 设置 → 隐私与安全 → 清除浏览数据）。这里说的是用户操作浏览器清缓存，不是插件里的「刷新页面缓存」按钮。
+
+### 新增「刷新页面缓存」+ 更新后刷新默认走它
+
+- 实测背景：ST 的 /script.js 响应 `Cache-Control: public, max-age=60, stale-while-revalidate=86400`；reconcile 后同一浏览器 reload 仍会拿到旧脚本（要等 60s / 强刷）。JS 没有清浏览器 HTTP 缓存的 API，但可以 `fetch(url,{cache:'reload'})` 强制回源校验（ETag/Last-Modified），随后 reload 就会拿新文件。
+- 新模块 `modules/CacheRefresh.js`：`revalidatePageCache()` 对 `/index.html`、`/script.js`、`/style.css`、`/login.html` + 本轮已加载的同源 .js/.css/.html 做 `cache:'reload'`（一次 6 个并发）；清 `stmd-settings-*` 的 Cache Storage；SW `update()`；`reloadWithCacheRefresh({onStart})` 后 `location.reload()`。
+- 版本号旁刷新按钮 `#misc_quick_refresh_btn`：改为 ST 的 `callGenericPopup` + `customButtons` 弹窗，两个选项「普通刷新」/「刷新页面缓存」（CUSTOM1/CUSTOM2），取消或 Esc 什么都不做；popup 导入失败时退回旧 confirm 并走缓存刷新。
+- **更新后的刷新**：小美化集自身更新（`script.js` 的 askReload 之后）、小优化集自更新完成按钮 `stmd_beta_selfUpdate_reload`、通用特性面板的 `_reload`（Beta.js）、酒馆本体更新面板的 `_reload`（panels.js 的 bindTavernUpdatePanel）都改走 `reloadWithCacheRefresh()`。
+- 文案：`script.quickRefresh.chooseHtml/normal/cache/refreshing`、`script.update.reloadHtml`、`beta.updateCompleteReload`、`script.panel.reloadTitle` 中英同步。
+
+## 1.19.129 — 2026-12-27
+
+### 角色卡头像直链配套（后端 0.8.115）
+
+- `RecentFolders.js` 的 `thumbnailUrl` 不再自己硬拼 `/thumbnail?type=avatar&file=…`：改为从 script.js 导入 `getThumbnailUrl` 并调用 `getThumbnailUrl('avatar', avatar)`。后端 0.8.115 的 `persona-avatar-direct-url` 补丁给它返回 `/avatar-display/<名字>.jpg` → 主页文件夹重建的行第一次渲染也是直链（不再 native→换 src）。
+- 未装新后端的回退：getThumbnailUrl 还是原生 /thumbnail，行为同旧版（RecentFolders 仍正常）。
+- 其余 AvatarOptimize（人设）逻辑不变；`getThumbnailUrl` 的 avatar 分支不读 `stmd.avatar.enabled`（人设开关管不到角色卡）。
+
+## 1.19.128 — 2026-12-27
+
+### 头像优化：源头直接引用优化图（配后端 0.8.114 的新补丁 persona-avatar-direct-url）
+
+- 后端 `getThumbnailUrl` 的 persona 分支直接返回 `/api/plugins/tavern-tools/avatar-thumb?w=768&v=2&file=…`（开关：`stmd.avatar.enabled !== '0'`），酒馆默认第一次渲染就用优化图 → 不再「原生缩略图 → 扫描换 src → 闪」。
+- `AvatarOptimize` 保留做旧数据兜底（已存旧 URL 的 force_avatar 等）；新增 `revertDirectAvatarThumbs()`：关掉头像优化（cleanup/refresh 的 disabled 分支）时把源头直链 avatar-thumb 的图按 `file` 改回 `/thumbnail?type=persona&file=…`，否则关了开关旧图还赖着。
+- 其它不改：原图/导出/上传/选择人设等功能都用原图路径与 avatar id，不受缩略图 URL 影响。
+
+## 1.19.127 — 2026-12-27
+
+### 调整（撤掉 1.19.126 的 localStorage 缓存：改由后端 0.8.112 把开场配置物化成静态 JS）
+
+- 1.19.126 的 SplashCache 只是弱网兜底（新设备首次/清缓存时仍会默认，跨设备还可能先显示旧缓存）。竺笋指出应该「改了就改了」：物化后启动不用再 fetch，只在开启/关闭/读状态时运行。
+- 删 `modules/SplashCache.js`，撤掉 `features.js` / `panels.js` 里写缓存的两处调用（回到 1.19.125 的代码）；`localStorage['stmd.splash.cache.v1']` 旧键不再读取（无害残留）。
+- 配合后端 **0.8.112**：保存开场设置时生成 `/img/stmd-splash-config.js`（`window.__stmdSplashConfig = {...}`），新补丁 `st-logo-splash-config` 在 index.html 的 script.js 之前同步加载；`st-logo-splash-custom` 直接同步读配置套用，不再 fetch `/img/stmd-splash.json`。
+- 1.19.125 的探测自动慢重试 / online 重探保留（那是读取面板状态用的，弱网等能读再说）。
+
+## 1.19.126 — 2026-12-27
+
+### 修复（弱网时自定义开场退回默认：加本地缓存）
+
+- 反馈：用户弱网时开场变回默认（截图 Logo 变回 ST 默认图、正在初始化也是默认文案）。原因：物化的 `st-logo-splash-custom` 补丁要在启动时 fetch `/img/stmd-splash.json`（logo 符号 / 齿轮符号 / 初始化文字 / 位置缩放都在这个 JSON 里），fetch 慢或失败就停在默认外观。
+- 新文件 `modules/SplashCache.js`：`cacheSplashInfo(info)` 把服务器 splashInfo 转成 manifest 形状写 `localStorage['stmd.splash.cache.v1']`（`splashInfoToManifest` 导出）。
+- `features.js` 的 `logoPatches` interpret（探测 `/patches?group=logo` 拿到的 `body.splash`）和 `panels.js` 保存 `/splash-settings` 成功后都调用 `cacheSplashInfo` 刷新缓存；所以打开过设置面板/改过开场后就有缓存。
+- 配套后端 **0.8.111** 的 `st-logo-splash-custom` after：先用 `localStorage['stmd.splash.cache.v1']` 的缓存 `queueMicrotask` 套一遍（首屏绘制前），再 fetch `/img/stmd-splash.json` 校正并更新缓存；fetch 失败保持缓存外观（首次无缓存才回默认）。
+- 部署注意：改了已有补丁 after，`deploy:backend` 后必须 `POST /api/plugins/tavern-tools/patches/reconcile` 才会写进云上 ST 的 `public/script.js`。
+
+## 1.19.125 — 2026-12-27
+
+### 改进（后端探测超时后自动恢复）
+
+- 反馈：用户手机 5G+VPN 页面显示「请求超时 / 网络不可达（12 秒）」、Logo 替换等后端功能变「后端不可用」；她当时同时在下载/更新游戏，带宽被占满。
+- 原因：`PROBE_TIMEOUT_MS=12000`；首次探测失败后只自动退避重试 4 次（2/4/6/8 秒），之后放弃、等用户点「重新检测」或切回前台。网络被占用超过约 1 分钟就一直显示离线。
+- 改：`Beta.scheduleProbeRetry()` 前 4 次沿用快退避，之后**每 15 秒慢速重试一次**（单一 timer，`_probeRetryTimer`）；`ensureProbed()` 还监听 `window online`，断网/代理恢复时立刻 `probeAll({force:true})`。后端一回来，探测状态和各功能（含 Logo 替换）自动恢复，无需手动「重新检测」。
+- 文案：`beta.requestTimeout` 中英文补上「可能网络被下载/游戏更新占满」和「会自动重试」。
+- 说明：12 秒阈值本身没动（弱网下改小会误杀）；只是失败后不再永久放弃。
 ## 1.19.124 — 2026-12-27
 
 ### 文案（去掉多余说明）
