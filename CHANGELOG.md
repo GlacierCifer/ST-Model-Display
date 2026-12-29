@@ -1,3 +1,15 @@
+## 1.19.134 — 2026-12-29
+
+### 修复（点开 char / user 大头像后，方屏/矮屏 + 安卓 Edge 看不到右上角关闭 X）
+
+- 现象：小屏/方屏手机上点开头像大图，右上角 X 被顶栏按钮盖住 → 看不见也点不到（原生只限制 max-width:90dvw 与 max-height:90vh，90vh 在矮屏 + 浏览器顶底栏下会把大图顶部顶到 #top-bar 后面）。
+- 新模块 `modules/ZoomedAvatarFit.js`（init 里 runModule 调用）：MutationObserver 发现 .zoomed_avatar（非 .template_element）后，算
+  `可用高度 = min(顶栏 #top-bar 的 bottom 到输入框 #form_sheld/#send_form 的 top 的距离 - 16px, innerHeight*0.9, visualViewport.height*0.9)`，
+  （浏览器自己的顶/底栏用 visualViewport.height 再收一次；form.top 也和可见底边取 min）
+  再按图片 naturalWidth/naturalHeight 比例算出 max-width = 可用高度*比例（同时不超过 visibleWidth*0.9）。
+  用 `style.setProperty('max-height'/'max-width', …, 'important')` 盖过原生 !important；图片未 decode 完时在 load 后重算；window resize / orientationchange / visualViewport resize 都重新 fit。桌面同样生效（只收紧不合规的尺寸）。
+- 云上 415×520 方屏模拟（Chromium mobile）：修前 .zoomed_avatar 顶 26、close 31–63 与 #top-bar(0–44) 重叠；修后 za 61–459（顶栏底 44、输入框顶 458）、close 66–98、elementFromPoint 命中 closeZoom。360×640 不变。
+
 ## 1.19.133 — 2026-12-29
 
 ### 回退版（让已更新到 1.19.131/132 的用户回到 1.19.130 的行为）

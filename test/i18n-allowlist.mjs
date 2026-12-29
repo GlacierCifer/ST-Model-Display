@@ -73,6 +73,7 @@ export const ALLOWED_NON_UI_LITERALS = {
         "'昼夜模式'",
         "'人设分支'",
         "'角色搜索轻量结果'",
+        "'放大头像适配'",
         "'折叠框收起'",
         "'模型 名称 显示 model name 图标 映射'",
         "'输入框 文字 替换 标语 占位 placeholder 文案'",

@@ -16,6 +16,7 @@ import { ThemeColorModule } from './modules/ThemeColor.js';
 import { DayNightModule } from './modules/DayNight.js';
 import { PersonaBranchModule } from './modules/PersonaBranch.js';
 import { RoleSearch } from './modules/RoleSearchLite.js';
+import { ZoomedAvatarFit } from './modules/ZoomedAvatarFit.js';
 import { reloadWithCacheRefresh } from './modules/CacheRefresh.js';
 import { ScrollbarModule } from './modules/Scrollbar.js';
 import { RendererModule } from './modules/Renderer.js';
@@ -373,6 +374,8 @@ function runIncidentInits() {
     runModule('人设分支', () => PersonaBranchModule.init());
     // 角色/人设搜索：结果单独展示，不重建原生分页列表（失败会自动退回原生搜索）
     runModule('角色搜索轻量结果', () => RoleSearch.init());
+    // 放大头像（.zoomed_avatar）按「顶栏底 ~ 输入框顶」限制高度，小屏/方屏下不再盖住右上角 X
+    runModule('放大头像适配', () => ZoomedAvatarFit.init());
     if (getDetailsFoldEnabled()) {
         runModule('折叠框收起', () => DetailsFoldModule.init());
     }
