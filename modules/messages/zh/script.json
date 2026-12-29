@@ -114,5 +114,7 @@
   "script.quickRefresh.chooseHtml": "<h3>刷新页面</h3><p>普通刷新：按浏览器缓存重新加载页面。<br>刷新页面缓存：先把页面引用的脚本、样式等强制重新校验一遍，再重新加载；刚更新或刚物化的补丁会立刻生效。</p>",
   "script.quickRefresh.normal": "普通刷新",
   "script.quickRefresh.cache": "刷新页面缓存",
-  "script.quickRefresh.refreshing": "正在刷新页面缓存…"
+  "script.quickRefresh.refreshing": "正在刷新页面缓存…",
+  "script.card.zoomedAvatarFit.title": "放大头像适配（不挡顶栏）",
+  "script.card.zoomedAvatarFit.note": "点头像放大后，按「顶栏底部到输入框顶部」的可见空间限制大图的高度与宽度（还会扣掉浏览器自己的顶/底栏），矮屏/方屏下右上角的关闭 X 不再被顶栏盖住。默认开；关掉就恢复酒馆原生的 90vh 尺寸限制。"
 }

@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.134",
+    "version": "1.19.135",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.134",
-    "css": "style.css?v=1.19.134",
+    "js": "bundle.js?v=1.19.135",
+    "css": "style.css?v=1.19.135",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.134：放大头像高度改为按顶栏底部到输入框顶部的可见区域限制（并考虑浏览器顶/底栏），方屏/矮屏下右上角关闭 X 不再被顶栏盖住。"
+        "message": "版本 1.19.135：放大头像适配加入小美化集主面板「外观」开关（默认开），可关掉恢复酒馆原生尺寸。"
     }
 }

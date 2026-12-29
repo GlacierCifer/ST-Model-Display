@@ -1,3 +1,5 @@
+import * as script from '../../../../../script.js';
+import { extension_settings } from '../../../../extensions.js';
 /**
  * 放大头像（.zoomed_avatar）小屏 / 方屏适配。
  *
@@ -10,6 +12,12 @@
  */
 
 const MARGIN = 8;
+
+function getDisplaySettings() {
+    const root = extension_settings.misc_beautify || (extension_settings.misc_beautify = {});
+    root.display ||= {};
+    return root.display;
+}
 
 /** 只取正在显示的大图（.template_element 里的是模板，恒为 0 尺寸）。 */
 function liveZoomedAvatars() {
@@ -34,6 +42,7 @@ function measure() {
 
 function fit(el) {
     if (!el || el.closest('.template_element')) return;
+    if (!ZoomedAvatarFit.isEnabled()) return;
     const img = el.querySelector('img');
     if (!img) return;
     let { avail, visW } = measure();
@@ -67,6 +76,33 @@ let observer = null;
 let bound = false;
 
 export const ZoomedAvatarFit = {
+    /** 默认开；关掉 = 不碰放大头像尺寸（恢复酒馆原生 90vh/90dvw 行为）。 */
+    isEnabled() {
+        try { return getDisplaySettings().zoomedAvatarFit !== false; } catch { return true; }
+    },
+
+    setEnabled(enabled) {
+        const next = Boolean(enabled);
+        try {
+            getDisplaySettings().zoomedAvatarFit = next;
+            script.saveSettingsDebounced?.();
+        } catch { /* ignore */ }
+        if (next) {
+            schedule();
+            return;
+        }
+        // 关掉：把 inline 的 max-height/max-width 去掉，回到酒馆原生的尺寸限制
+        try {
+            for (const el of liveZoomedAvatars()) {
+                el.style.removeProperty('max-height');
+                el.style.removeProperty('max-width');
+                delete el.dataset.stmdZoomFit;
+                const img = el.querySelector('img');
+                if (img) delete img.dataset.stmdZoomFitLoad;
+            }
+        } catch { /* ignore */ }
+    },
+
     init() {
         if (!observer) {
             observer = new MutationObserver((records) => {

@@ -586,6 +586,17 @@ async function renderPanelContent() {
                     })}
 
                     ${renderFeatureCard({
+                        key: 'zoomedAvatarFit',
+                        title: t('script.card.zoomedAvatarFit.title'),
+                        search: '放大头像 大头像 关闭 X 顶栏 遮挡 方屏 小屏 矮屏 zoomed avatar close top bar height',
+                        tabs: 'common appearance',
+                        checked: ZoomedAvatarFit.isEnabled(),
+                        toggleId: 'misc_zoomed_avatar_fit_toggle',
+                        panelId: 'zoomed_avatar_fit_settings_panel',
+                        note: t('script.card.zoomedAvatarFit.note'),
+                    })}
+
+                    ${renderFeatureCard({
                         key: 'dayNight',
                         title: t('script.card.dayNight.title'),
                         search: '昼夜 模式 日夜 壁纸 主题 day night',
@@ -891,6 +902,10 @@ function bindMainSettingsEvents() {
         script.saveSettingsDebounced();
     });
 
+    $(document).on('change.miscBeautify', '#misc_zoomed_avatar_fit_toggle', (event) => {
+        ZoomedAvatarFit.setEnabled(!!event.currentTarget.checked);
+    });
+
     $(document).on('change.miscBeautify', '#misc_phone_contacts_toggle', (event) => {
         const enabled = $(event.currentTarget).is(':checked');
         PhoneContactsModule.setEnabled(enabled);
@@ -1144,6 +1159,8 @@ function bindMainSettingsEvents() {
             }
             case 'themeColor':
                 return on('misc_theme_color_toggle') ? t('script.summary.themeColorOn') : t('script.state.off');
+            case 'zoomedAvatarFit':
+                return on('misc_zoomed_avatar_fit_toggle') ? t('script.state.on') : t('script.state.off');
             case 'dayNight': {
                 if (!on('misc_day_night_toggle')) return t('script.state.off');
                 const settings = DayNightModule.getSettings();

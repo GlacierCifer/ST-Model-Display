@@ -1,3 +1,11 @@
+## 1.19.135 — 2026-12-29
+
+### 放大头像适配加入小美化集主面板开关（默认开）
+
+- 新卡片 `zoomedAvatarFit`（tabs: common appearance，小美化集主面板「外观」页，搜索可搜 放大头像/顶栏/close 等）：开关 `#misc_zoomed_avatar_fit_toggle`，默认开（`extension_settings.misc_beautify.display.zoomedAvatarFit !== false`），文案 `script.card.zoomedAvatarFit.title/note` 中英。
+- 关掉时 `ZoomedAvatarFit.setEnabled(false)` 会把 .zoomed_avatar 上我们设的 inline max-height/max-width（important）去掉，回到酒馆原生 90vh/90dvw 行为；重新开就 schedule 重新算。设置存 extension_settings 并 saveSettingsDebounced。
+- 该开关纯前端（module 里 import script + extension_settings），不新增后端字段；后端仍是 0.8.118。
+
 ## 1.19.134 — 2026-12-29
 
 ### 修复（点开 char / user 大头像后，方屏/矮屏 + 安卓 Edge 看不到右上角关闭 X）

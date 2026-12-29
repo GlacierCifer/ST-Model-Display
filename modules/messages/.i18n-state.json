@@ -6496,6 +6496,14 @@
         "script.quickRefresh.refreshing": {
           "s": "945ed016aeb1ba62",
           "t": "793e02373727695a"
+        },
+        "script.card.zoomedAvatarFit.title": {
+          "s": "148e674ce9aa2aef",
+          "t": "8193cdf3b097de0f"
+        },
+        "script.card.zoomedAvatarFit.note": {
+          "s": "3b4f4a874b31c308",
+          "t": "c3ba952c43b3fd8b"
         }
       },
       "scrollbarCore": {

@@ -114,5 +114,7 @@
   "script.quickRefresh.chooseHtml": "<h3>Refresh the page</h3><p>Normal refresh: reload using the files the browser has cached.<br>Refresh page cache: force-revalidate the scripts and styles this page uses, then reload — freshly updated or materialized patches take effect immediately.</p>",
   "script.quickRefresh.normal": "Normal refresh",
   "script.quickRefresh.cache": "Refresh page cache",
-  "script.quickRefresh.refreshing": "Refreshing page cache…"
+  "script.quickRefresh.refreshing": "Refreshing page cache…",
+  "script.card.zoomedAvatarFit.title": "Zoomed avatar fit (avoid top bar)",
+  "script.card.zoomedAvatarFit.note": "When an avatar is opened large, its height and width are limited to the visible space between the top bar bottom and the input box top (also accounting for the browser chrome via visualViewport), so the close X is no longer covered by the top bar on short/square screens. On by default; turn off to restore SillyTavern native 90vh sizing."
 }
