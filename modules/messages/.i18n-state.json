@@ -3512,6 +3512,18 @@
         "betaPatches.persona-avatar-direct-url.fix": {
           "s": "76437cf0a354cdaf",
           "t": "21518dc765266546"
+        },
+        "betaPatches.persona-avatar-bust-after-upload.title": {
+          "s": "a590cde08ad8ed20",
+          "t": "960cd00b8c5d04cf"
+        },
+        "betaPatches.persona-avatar-bust-after-upload.why": {
+          "s": "b68845fa59e64bc9",
+          "t": "b52b595c833eb117"
+        },
+        "betaPatches.persona-avatar-bust-after-upload.fix": {
+          "s": "aeab0763edf66d8f",
+          "t": "776e3fe5a8e0ac5f"
         }
       },
       "betaRender": {

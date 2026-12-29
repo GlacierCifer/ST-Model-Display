@@ -109,5 +109,8 @@
   "betaPatches.st-logo-splash-config.fix": "在 index.html 的 script.js 之前插入同步 <script src=\"/img/stmd-splash-config.js\"></script>。保存开场设置时由后端写出 window.__stmdSplashConfig；启动不再 fetch，不依赖网络。",
   "betaPatches.persona-avatar-direct-url.title": "人设缩略图：默认引用优化图",
   "betaPatches.persona-avatar-direct-url.why": "人设缩略图以前先加载酒馆的 96×144 缩略图，再由小美化集扫描换成 768 WebP 优化图，会闪一下；从 URL 源头就引用优化图就没有这一步。",
-  "betaPatches.persona-avatar-direct-url.fix": "改 getThumbnailUrl 的 persona 分支：小美化集「人设头像优化」开着（默认）时返回 /api/plugins/tavern-tools/avatar-thumb?w=768&v=2&file=…；关掉（localStorage stmd.avatar.enabled=0）回原生 /thumbnail?type=persona&file=…。"
+  "betaPatches.persona-avatar-direct-url.fix": "改 getThumbnailUrl 的 persona 分支：小美化集「人设头像优化」开着（默认）时返回 /api/plugins/tavern-tools/avatar-thumb?w=768&v=2&file=…；关掉（localStorage stmd.avatar.enabled=0）回原生 /thumbnail?type=persona&file=…。",
+  "betaPatches.persona-avatar-bust-after-upload.title": "人设头像上传后换 URL 版本（Safari 缓存修复）",
+  "betaPatches.persona-avatar-bust-after-upload.why": "Safari/WebKit 对同 URL 的 <img> 不会因为 fetch(cache:'reload') 就重新取图；换完头像 URL 不变，图片就还是旧的（看起来要重启/清缓存）。",
+  "betaPatches.persona-avatar-bust-after-upload.fix": "上传成功后设 globalThis.__stmdAvatarBusts[文件名]=Date.now()（0.8.117 起按文件记）；getThumbnailUrl 的 persona 分支只对那个文件在 URL 上带 &b=<时间戳> → 只有刚换的头像换新 URL、立刻拿到新缩略图，其它头像不重新下载。"
 }
