@@ -1,17 +1,3 @@
-## 1.19.132 — 2026-12-29
-
-### 配合后端 0.8.117：头像缓存 bust 按文件名
-
-- `betaPatches.persona-avatar-bust-after-upload` 的中英文说明更新：`globalThis.__stmdAvatarBusts[文件名]=Date.now()`，`getThumbnailUrl` 只有该文件名带 `&b=`；不再全局换 URL。
-- 前端逻辑不变（修在 小优化集 的补丁里）。
-
-## 1.19.131 — 2026-12-29
-
-### 配合后端 0.8.116：Safari 换人设头像后的图片缓存修复
-
-- 新增 `betaPatches.persona-avatar-bust-after-upload.{title,why,fix}` 中英文（新 perf 补丁的说明）。
-- 前端逻辑不变：修在 `小优化集` 的 `getThumbnailUrl` 补丁（URL 带 `&b=`）和 `persona-avatar-bust-after-upload` 上传钩子（设 `__stmdAvatarBust`）。
-
 ## 1.19.130 — 2026-12-27
 
 > 更新后建议**用浏览器自带的「清除缓存」功能**自己清一次缓存再刷新（桌面 Ctrl+Shift+Delete；手机浏览器 设置 → 隐私与安全 → 清除浏览数据）。这里说的是用户操作浏览器清缓存，不是插件里的「刷新页面缓存」按钮。
