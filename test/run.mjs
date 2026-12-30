@@ -18,10 +18,18 @@ import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule,
 import { renderTavernUpdatePanel } from '../modules/beta/panels.js';
 import { featureRowHtml } from '../modules/beta/render.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
+import { PerfLog as PerfLogModule } from '../modules/PerfLog.js';
 import {
     ResumeGen, installFetchWrapper, unmountFetchWrapper,
     buildRequestMeta, messageFingerprint, reconcileCapture, nudgeResumeStreams, chatHasCapture,
 } from '../modules/ResumeGen.js';
+import {
+    DIAG_STORAGE_KEY, recordDiagnostic, readStoredEvents, sanitizeEvent, collectEnvironment,
+    parseBrowserFromUa, parseOsFromUa, parseDeviceModelFromUa, mergeDiagnosticEvents,
+    buildDiagnosticsPayload, diagnosticsFilename, exportDiagnostics, flushDiagnostics,
+    initDiagnostics, bindDiagnosticsButton, ensureSession, getServerDiagnostics,
+    resetDiagnosticsForTests, setDiagnosticsReportingForTests,
+} from '../modules/ResumeDiag.js';
 import {
     pendingForChat, noteGenerationStarted, noteGenerationEnded, genRuntime,
     writePending, readPending, consumePending,
@@ -56,6 +64,9 @@ function loadLocaleSource(locale) {
 }
 installLocaleMessages('zh', loadLocaleSource('zh'));
 installLocaleMessages('en', loadLocaleSource('en'));
+// 恢复诊断默认不要把单测里的事件真的 POST 出去（否则定时器/网络桩会污染后面的用例）；
+// 诊断上报用例会单独打开。
+setDiagnosticsReportingForTests(false);
 
 let passed = 0;
 const queue = [];
@@ -2854,6 +2865,638 @@ test('GenState：consumePending 只清 id 对得上的那条', async () => {
         consumePending('a');
         assert.equal(readPending(), null);
     });
+});
+
+console.log('ResumeDiag.js');
+
+test('诊断日志：本地环最多 120 条、保留 7 天，写入前按白名单过滤（text/chatId/token 等不落盘）', async () => {
+    resetDiagnosticsForTests();
+    setDiagnosticsReportingForTests(false);
+    const storage = fakeStorage();
+    await withGlobals({ localStorage: storage }, () => {
+        for (let i = 0; i < 130; i += 1) recordDiagnostic('tick', { index: i, phase: 'test' });
+        let list = readStoredEvents();
+        assert.equal(list.length, 120, '本地环最多 120 条');
+        assert.equal(list[0].index, 10, '超出时丢最旧的，保留最近 120 条');
+        assert.equal(list[list.length - 1].index, 129);
+
+        recordDiagnostic('leak-test', {
+            id: 'g-1', type: 'normal', reason: 'x'.repeat(200), userAgent: 'u'.repeat(500),
+            text: 'SECRET_BODY', mes: 'SECRET_MES', content: 'SECRET_CONTENT', prompt: 'SECRET_PROMPT',
+            chat: 'SECRET_CHAT', chatId: 'SECRET_CHAT_ID', name: 'SECRET_NAME', title: 'SECRET_TITLE',
+            headers: { authorization: 'Bearer SECRET_TOKEN' }, token: 'SECRET_TOKEN', apiKey: 'SECRET_KEY',
+            index: 1, attempt: 2, httpStatus: 504, elapsedMs: 12.5, ok: false, safeRetry: true,
+            weirdNumber: 9, weirdBoolean: true,
+        });
+        const raw = storage.getItem(DIAG_STORAGE_KEY) || '';
+        for (const secret of [
+            'SECRET_BODY', 'SECRET_MES', 'SECRET_CONTENT', 'SECRET_PROMPT', 'SECRET_CHAT',
+            'SECRET_NAME', 'SECRET_TITLE', 'SECRET_TOKEN', 'SECRET_KEY', 'Bearer SECRET_TOKEN',
+            'weirdNumber', 'weirdBoolean',
+        ]) {
+            assert.equal(raw.includes(secret), false, `敏感/未知字段不能落盘：${secret}`);
+        }
+        list = readStoredEvents();
+        const last = list[list.length - 1];
+        assert.equal(last.kind, 'leak-test');
+        assert.equal(last.source, 'client');
+        assert.equal(last.id, 'g-1');
+        assert.equal(last.reason.length, 80, '字符串按白名单上限截断');
+        assert.equal(last.userAgent.length, 320);
+        assert.equal(last.index, 1);
+        assert.equal(last.httpStatus, 504);
+        assert.equal(last.safeRetry, true);
+        assert.equal(last.ok, false);
+        assert.equal(last.chatId, undefined);
+        assert.equal(last.headers, undefined);
+        assert.ok(Date.parse(last.at) > 0, 'at 要是合法 ISO 时间');
+        // 非法事件直接丢弃
+        assert.equal(sanitizeEvent({ kind: 'x', at: 'not-a-time' }), null);
+        assert.equal(sanitizeEvent({ at: new Date().toISOString() }), null);
+        assert.equal(sanitizeEvent({ kind: 'x', at: new Date().toISOString(), source: 'server' }, { source: 'server' }).source, 'server');
+    });
+    // 7 天前的旧事件读取时丢弃；从存储读回也再过一次白名单
+    const oldStorage = fakeStorage({
+        [DIAG_STORAGE_KEY]: JSON.stringify([
+            { at: new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString(), source: 'client', kind: 'old' },
+            { at: new Date(Date.now() - 1000).toISOString(), source: 'client', kind: 'fresh', text: 'SECRET' },
+        ]),
+    });
+    await withGlobals({ localStorage: oldStorage }, () => {
+        const list = readStoredEvents();
+        assert.equal(list.length, 1, '超过 7 天的旧事件要丢掉');
+        assert.equal(list[0].kind, 'fresh');
+        assert.equal(list[0].text, undefined, '从存储读回也再过一次白名单');
+    });
+});
+
+test('诊断日志：批量上报按 30 条/批、带酒馆请求头，404/网络错误静默且本地环仍在', async () => {
+    resetDiagnosticsForTests();
+    setDiagnosticsReportingForTests(true);
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const posts = [];
+    const ctx = {
+        chatId: 'chat-diag',
+        getRequestHeaders: () => ({ 'x-csrf-token': 'csrf-123', 'content-type': 'application/json' }),
+        getCurrentLocale: () => 'zh-cn',
+    };
+    let fail = false;
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            fetch: async (url, init) => {
+                posts.push({ url: String(url), init, body: init?.body ? JSON.parse(init.body) : null });
+                if (fail) return new Response('{}', { status: 404 });
+                return new Response(JSON.stringify({ ok: true, accepted: 1 }), {
+                    status: 200, headers: { 'content-type': 'application/json' },
+                });
+            },
+        }, async () => {
+            for (let i = 0; i < 35; i += 1) recordDiagnostic('batch', { index: i, phase: 'test' });
+            const result = await flushDiagnostics();
+            assert.equal(result.ok, true, '上报成功');
+            assert.equal(result.sent, 35);
+            assert.equal(posts.length, 2, '35 条要拆成 30 + 5 两批，每批最多 30 条');
+            assert.equal(posts[0].url, '/api/plugins/tavern-tools/generation/event');
+            assert.equal(posts[0].init.method, 'POST');
+            assert.equal(posts[0].init.headers['x-csrf-token'], 'csrf-123', '带上酒馆请求头（CSRF）');
+            assert.equal(posts[0].body.events.length, 30);
+            assert.equal(posts[1].body.events.length, 5);
+            assert.equal(posts[0].body.events[0].kind, 'batch');
+            assert.equal(posts[0].body.events[0].source, 'client');
+
+            // 404 / 网络错误：静默、不抛错，事件仍保留在本地环供导出
+            fail = true;
+            recordDiagnostic('after-fail', { index: 1 });
+            const failed = await flushDiagnostics();
+            assert.equal(failed.ok, false, '404/失败要静默返回失败，不能抛错');
+            const stored = readStoredEvents();
+            assert.equal(stored.some((event) => event.kind === 'after-fail'), true, '上报失败不影响本地环');
+        });
+    } finally {
+        setDiagnosticsReportingForTests(false);
+        resetDiagnosticsForTests();
+    }
+});
+
+test('诊断日志：设备/浏览器信息解析（UA-CH 优先、Android/iOS/Windows/macOS UA 回退）', async () => {
+    const chromeWin = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    assert.deepEqual(parseBrowserFromUa(chromeWin), { browser: 'Chrome', browserVersion: '131.0.0.0' });
+    assert.deepEqual(
+        parseBrowserFromUa('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0'),
+        { browser: 'Edge', browserVersion: '131.0.0.0' },
+    );
+    assert.deepEqual(
+        parseBrowserFromUa('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'),
+        { browser: 'Firefox', browserVersion: '133.0' },
+    );
+    assert.deepEqual(
+        parseBrowserFromUa('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15'),
+        { browser: 'Safari', browserVersion: '17.2' },
+    );
+    assert.deepEqual(
+        parseBrowserFromUa('Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.49(0x18003133) NetType/WIFI Language/zh_CN'),
+        { browser: 'WeChat', browserVersion: '8.0.49' },
+    );
+    assert.deepEqual(
+        parseOsFromUa('Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'),
+        { os: 'Android', osVersion: '13' },
+    );
+    assert.deepEqual(parseOsFromUa('Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15'), { os: 'iOS', osVersion: '17.2' });
+    assert.deepEqual(parseOsFromUa('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), { os: 'Windows', osVersion: '10/11' });
+    assert.deepEqual(parseOsFromUa('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), { os: 'macOS', osVersion: '10.15.7' });
+    assert.equal(parseDeviceModelFromUa('Mozilla/5.0 (Linux; Android 13; Pixel 7)'), 'Pixel 7');
+    assert.equal(parseDeviceModelFromUa('Mozilla/5.0 (Linux; Android 11; SM-G991B Build/RP1A; wv)'), 'SM-G991B');
+    assert.equal(parseDeviceModelFromUa('Mozilla/5.0 (Linux; Android 10; K)'), '', 'UA 缩减占位符 K 不是机型');
+    assert.equal(parseDeviceModelFromUa('Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X)'), 'iPhone');
+
+    // Android UA-CH：机型 + 完整版本号优先
+    const androidUa = 'Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+    const androidEnv = await withGlobals({
+        navigator: {
+            userAgent: androidUa, language: 'zh-CN', maxTouchPoints: 5,
+            userAgentData: {
+                brands: [{ brand: 'Google Chrome', version: '131' }, { brand: 'Chromium', version: '131' }],
+                mobile: true,
+                getHighEntropyValues: async () => ({
+                    model: 'Pixel 7', platform: 'Android', platformVersion: '14.0.0',
+                    architecture: 'arm', bitness: '64',
+                    fullVersionList: [
+                        { brand: 'Google Chrome', version: '131.0.6778.135' },
+                        { brand: 'Chromium', version: '131.0.6778.135' },
+                    ],
+                }),
+            },
+        },
+        window: {
+            __STMD_VERSION__: '1.19.154',
+            innerWidth: 412, innerHeight: 915, devicePixelRatio: 2.625,
+            screen: { width: 412, height: 915 },
+            matchMedia: () => ({ matches: true }),
+            addEventListener: () => {},
+        },
+        document: { visibilityState: 'visible', documentElement: { clientWidth: 412, clientHeight: 915 } },
+    }, () => collectEnvironment());
+    assert.equal(androidEnv.extensionVersion, '1.19.154');
+    assert.equal(androidEnv.browser, 'Chrome');
+    assert.equal(androidEnv.browserVersion, '131.0.6778.135', 'UA-CH fullVersionList 优先');
+    assert.equal(androidEnv.os, 'Android');
+    assert.equal(androidEnv.osVersion, '14.0.0', 'Android 系统版本以 UA-CH platformVersion 为准（UA 可能被冻结）');
+    assert.equal(androidEnv.deviceModel, 'Pixel 7');
+    assert.equal(androidEnv.deviceModelSource, 'ua-ch');
+    assert.equal(androidEnv.platform, 'Android');
+    assert.equal(androidEnv.platformVersion, '14.0.0');
+    assert.equal(androidEnv.architecture, 'arm');
+    assert.equal(androidEnv.bitness, '64');
+    assert.equal(androidEnv.screenW, 412);
+    assert.equal(androidEnv.screenH, 915);
+    assert.equal(androidEnv.viewportW, 412);
+    assert.equal(androidEnv.viewportH, 915);
+    assert.equal(androidEnv.dpr, 2.625);
+    assert.equal(androidEnv.mobile, true);
+    assert.equal(androidEnv.touch, true);
+    assert.equal(androidEnv.standalone, true);
+    assert.equal(androidEnv.language, 'zh-CN');
+
+    // iOS 只有 UA：Safari + iPhone + 系统版本；机型来源回退 'ua'
+    const iosUa = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1';
+    const iosEnv = await withGlobals({
+        navigator: { userAgent: iosUa, language: 'zh-CN', maxTouchPoints: 5 },
+        window: {
+            __STMD_VERSION__: '1.19.154', innerWidth: 390, innerHeight: 844, devicePixelRatio: 3,
+            screen: { width: 390, height: 844 }, matchMedia: () => ({ matches: false }), addEventListener: () => {},
+        },
+        document: { visibilityState: 'visible', documentElement: { clientWidth: 390, clientHeight: 844 } },
+    }, () => collectEnvironment());
+    assert.equal(iosEnv.browser, 'Safari');
+    assert.equal(iosEnv.browserVersion, '17.2');
+    assert.equal(iosEnv.os, 'iOS');
+    assert.equal(iosEnv.osVersion, '17.2');
+    assert.equal(iosEnv.deviceModel, 'iPhone');
+    assert.equal(iosEnv.deviceModelSource, 'ua');
+    assert.equal(iosEnv.standalone, false);
+
+    // Windows UA 回退：不伪造机型
+    const winEnv = await withGlobals({
+        navigator: { userAgent: chromeWin, language: 'en-US', maxTouchPoints: 0 },
+        window: {
+            innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1,
+            screen: { width: 1920, height: 1080 }, addEventListener: () => {},
+        },
+        document: { visibilityState: 'visible', documentElement: { clientWidth: 1280, clientHeight: 800 } },
+    }, () => collectEnvironment());
+    assert.equal(winEnv.browser, 'Chrome');
+    assert.equal(winEnv.os, 'Windows');
+    assert.equal(winEnv.osVersion, '10/11');
+    assert.equal(winEnv.deviceModel, '');
+    assert.equal(winEnv.deviceModelSource, 'unknown');
+    assert.equal(winEnv.mobile, false);
+    assert.equal(winEnv.touch, false);
+});
+
+test('诊断日志：导出 payload 合并去重、时间排序、captures 脱敏，不含正文/chatId/请求头/密钥', () => {
+    const localEvents = [
+        {
+            at: '2026-12-30T10:00:02.000Z', source: 'client', kind: 'recover', id: 'cap-1',
+            decision: 'wait', reason: 'generating', text: 'SECRET_LOCAL_TEXT', chatId: 'SECRET_CHAT_ID',
+            headers: { cookie: 'SECRET_COOKIE' },
+        },
+        { at: '2026-12-30T10:00:01.000Z', source: 'client', kind: 'session', browser: 'Chrome' },
+    ];
+    const serverEvents = [
+        {
+            at: '2026-12-30T10:00:02.000Z', source: 'server', kind: 'recover', id: 'cap-1',
+            decision: 'wait', reason: 'generating', receivedAt: 'x', chat: 'SECRET_CHAT', text: 'SECRET_SERVER_TEXT',
+        },
+        { at: '2026-12-30T10:00:03.000Z', source: 'server', kind: 'commit', id: 'cap-1', decision: 'commit', reason: 'ok', ok: true },
+    ];
+    const serverCaptures = [{
+        id: 'cap-1', status: 'ok', type: 'normal', startedAt: 100, finishedAt: 200,
+        backendCommitted: true, committedAt: 150, committedIndex: 1, persisted: true,
+        textLength: 42, reasoningLength: 7, metaType: 'normal', index: 1,
+        text: 'SECRET_CAPTURE_TEXT', reasoning: 'SECRET_REASONING', chat: 'SECRET_CHAT',
+        name: 'SECRET_NAME', title: 'SECRET_TITLE', meta: { prevFp: 'SECRET_META' }, speaker: { avatar: 'secret.png' },
+    }];
+    const payload = buildDiagnosticsPayload({
+        environment: {
+            browser: 'Chrome', browserVersion: '131', os: 'Android', osVersion: '13', userAgent: 'UA',
+            extensionVersion: '1.19.154', text: 'SECRET_ENV_TEXT', chatId: 'SECRET_ENV_CHAT',
+        },
+        state: {
+            enabled: true, backendVersion: '0.8.131', pendingId: 'cap-1', pendingType: 'normal',
+            pendingStartedAt: 123, generating: true, text: 'SECRET_STATE_TEXT', chatId: 'SECRET_STATE_CHAT',
+        },
+        server: { ok: true, events: serverEvents, captures: serverCaptures, backend: { version: 'SECRET_BACKEND' } },
+        localEvents,
+        now: new Date('2026-12-30T12:15:01.000Z'),
+    });
+    assert.equal(payload.schema, 'stmd-gen-diagnostics');
+    assert.equal(payload.schemaVersion, 1);
+    assert.equal(payload.exportedAt, '2026-12-30T12:15:01.000Z');
+    assert.equal(payload.extension.version, '1.19.154');
+    assert.equal(payload.environment.browser, 'Chrome');
+    assert.equal(payload.state.pendingId, 'cap-1');
+    assert.equal(payload.server.ok, true);
+    assert.equal(payload.server.backend, undefined, 'server 只保留 ok/error');
+    assert.equal(payload.captures.length, 1);
+    assert.deepEqual(payload.captures[0], {
+        id: 'cap-1', status: 'ok', type: 'normal', startedAt: 100, finishedAt: 200,
+        backendCommitted: true, committedAt: 150, committedIndex: 1, persisted: true,
+        textLength: 42, reasoningLength: 7, metaType: 'normal', index: 1,
+    });
+    // 合并去重：同一条 local/server 事件只留一条；按时间排序
+    assert.equal(payload.events.length, 3, '重复事件去重');
+    assert.deepEqual(
+        payload.events.map((event) => event.at),
+        ['2026-12-30T10:00:01.000Z', '2026-12-30T10:00:02.000Z', '2026-12-30T10:00:03.000Z'],
+    );
+    assert.equal(payload.events[1].source, 'client', '同一事件本地优先');
+    const json = JSON.stringify(payload);
+    for (const secret of [
+        'SECRET_LOCAL_TEXT', 'SECRET_CHAT_ID', 'SECRET_COOKIE', 'SECRET_SERVER_TEXT', 'SECRET_CAPTURE_TEXT',
+        'SECRET_REASONING', 'SECRET_CHAT', 'SECRET_NAME', 'SECRET_TITLE', 'SECRET_META', 'secret.png',
+        'SECRET_ENV_TEXT', 'SECRET_ENV_CHAT', 'SECRET_STATE_TEXT', 'SECRET_STATE_CHAT', 'SECRET_BACKEND',
+    ]) {
+        assert.equal(json.includes(secret), false, `导出不能包含敏感字段：${secret}`);
+    }
+    assert.equal(json.includes('"chatId"'), false);
+    assert.equal(json.includes('"headers"'), false);
+    assert.equal(json.includes('"token"'), false);
+    assert.equal(diagnosticsFilename(new Date(2026, 11, 30, 20, 15, 1)), 'stmd-gen-diagnostics-2026-12-30-201501.json');
+    // 纯函数合并：非法事件被丢弃、时间正序
+    const merged = mergeDiagnosticEvents(
+        [{ at: '2026-12-30T10:00:05.000Z', kind: 'a' }, { at: 'bad', kind: 'a' }, { at: '2026-12-30T10:00:01.000Z', kind: 'b' }],
+        [{ at: '2026-12-30T10:00:03.000Z', kind: 'c', source: 'server' }],
+    );
+    assert.deepEqual(merged.map((event) => event.kind), ['b', 'c', 'a']);
+});
+
+test('诊断日志：exportDiagnostics 合并服务端+本地事件、调用 diagnostics 接口并下载 JSON', async () => {
+    resetDiagnosticsForTests();
+    setDiagnosticsReportingForTests(false);
+    const storage = fakeStorage({
+        'stmd.backend.v2': readyBackendState(),
+        'stmd.gen.pending': JSON.stringify({ id: 'cap-live', chatId: 'SECRET_CHAT_ID', type: 'normal', startedAt: 1700000000000 }),
+    });
+    const calls = [];
+    const ctx = {
+        chatId: 'SECRET_CHAT_ID',
+        getRequestHeaders: () => ({ 'x-csrf-token': 'SECRET_CSRF' }),
+        getCurrentLocale: () => 'zh-cn',
+    };
+    const downloads = [];
+    const fakeDocument = {
+        visibilityState: 'visible',
+        body: { dataset: { generating: 'true' }, appendChild: (el) => { downloads.push(el); } },
+        createElement: () => ({ href: '', download: '', click() { this.clicked = true; }, remove() {} }),
+        getElementById: () => null,
+        querySelector: () => null,
+    };
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            navigator: {
+                userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1',
+                language: 'zh-CN', maxTouchPoints: 5, onLine: true,
+            },
+            window: {
+                __STMD_VERSION__: '1.19.154', innerWidth: 390, innerHeight: 844, devicePixelRatio: 3,
+                screen: { width: 390, height: 844 }, matchMedia: () => ({ matches: false }), addEventListener: () => {},
+            },
+            document: fakeDocument,
+            setTimeout: () => 0,
+            fetch: async (url, init) => {
+                calls.push({ url: String(url), init });
+                return jsonReply({
+                    ok: true,
+                    generatedAt: new Date().toISOString(),
+                    backend: { version: '0.8.131' },
+                    events: [{
+                        at: new Date().toISOString(), source: 'server', kind: 'commit', id: 'cap-live',
+                        decision: 'commit', reason: 'ok', ok: true, text: 'SECRET_SERVER_TEXT',
+                    }],
+                    captures: [{
+                        id: 'cap-live', status: 'ok', type: 'normal', textLength: 10, reasoningLength: 2,
+                        metaType: 'normal', index: 1, backendCommitted: false, text: 'SECRET_CAPTURE',
+                    }],
+                });
+            },
+        }, async () => {
+            recordDiagnostic('recover', {
+                id: 'cap-live', decision: 'ack', reason: 'backend-committed', ok: true, text: 'SECRET_LOCAL_TEXT',
+            });
+            let capturedBlob = null;
+            URL.createObjectURL = (blob) => { capturedBlob = blob; return 'blob:diag'; };
+            URL.revokeObjectURL = () => {};
+            const result = await exportDiagnostics({ now: new Date(2026, 11, 30, 20, 15, 1) });
+            assert.equal(result.ok, true, '导出成功');
+            assert.equal(result.serverOk, true);
+            assert.equal(result.filename, 'stmd-gen-diagnostics-2026-12-30-201501.json');
+            assert.equal(calls.length, 1);
+            assert.match(calls[0].url, /\/generation\/diagnostics\?limit=300&chat=SECRET_CHAT_ID$/);
+            assert.equal(calls[0].init.headers['x-csrf-token'], 'SECRET_CSRF');
+            assert.ok(capturedBlob, '应生成 JSON blob');
+            assert.equal(downloads.length, 1);
+            assert.equal(downloads[0].download, result.filename);
+            assert.equal(downloads[0].clicked, true);
+            const saved = JSON.parse(await capturedBlob.text());
+            assert.equal(saved.schema, 'stmd-gen-diagnostics');
+            assert.equal(saved.extension.version, '1.19.154');
+            assert.equal(saved.state.pendingId, 'cap-live');
+            assert.equal(saved.state.pendingType, 'normal');
+            assert.equal(saved.state.backendVersion, '0.8.131');
+            assert.equal(saved.state.generating, true);
+            assert.equal(saved.state.visibility, 'visible');
+            assert.equal(saved.environment.browser, 'Safari');
+            assert.equal(saved.environment.os, 'iOS');
+            assert.equal(saved.environment.deviceModel, 'iPhone');
+            assert.equal(saved.captures.length, 1);
+            assert.equal(saved.captures[0].textLength, 10);
+            assert.ok(saved.events.some((event) => event.kind === 'session' && event.source === 'client'), '导出时会补 session 事件');
+            assert.ok(saved.events.some((event) => event.kind === 'recover' && event.decision === 'ack'));
+            assert.ok(saved.events.some((event) => event.kind === 'commit' && event.source === 'server'));
+            const raw = JSON.stringify(saved);
+            for (const secret of ['SECRET_CHAT_ID', 'SECRET_CSRF', 'SECRET_SERVER_TEXT', 'SECRET_CAPTURE', 'SECRET_LOCAL_TEXT']) {
+                assert.equal(raw.includes(secret), false, `导出 JSON 不能含 ${secret}`);
+            }
+            assert.equal(raw.includes('chatId'), false);
+            assert.equal(raw.includes('headers'), false);
+            const times = saved.events.map((event) => Date.parse(event.at));
+            assert.deepEqual(times, [...times].sort((a, b) => a - b));
+        });
+    } finally {
+        URL.createObjectURL = originalCreate;
+        URL.revokeObjectURL = originalRevoke;
+        setDiagnosticsReportingForTests(false);
+        resetDiagnosticsForTests();
+    }
+});
+
+test('诊断日志：无后端或诊断接口 404/网络错误时仍导出本地事件；不包含聊天正文/chatId', async () => {
+    resetDiagnosticsForTests();
+    setDiagnosticsReportingForTests(false);
+    const calls = [];
+    await withGlobals({
+        localStorage: fakeStorage(),
+        SillyTavern: { getContext: () => ({ chatId: 'chat-no-backend', getRequestHeaders: () => ({}) }) },
+        navigator: { userAgent: 'UA', language: 'en-US', maxTouchPoints: 0, onLine: false },
+        window: { innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, screen: { width: 800, height: 600 }, addEventListener: () => {} },
+        document: { visibilityState: 'visible', documentElement: { clientWidth: 800, clientHeight: 600 } },
+        setTimeout: () => 0,
+        fetch: async (url) => { calls.push(String(url)); return jsonReply({ ok: true }); },
+    }, async () => {
+        recordDiagnostic('recover', { id: 'cap-local', decision: 'conflict', reason: 'chat-length-changed', text: 'SECRET_LOCAL' });
+        const result = await ResumeGen.exportDiagnostics({ download: false });
+        assert.equal(result.ok, true);
+        assert.equal(result.serverOk, false);
+        assert.equal(calls.length, 0, '后端不可用时不去撞 diagnostics 接口');
+        assert.equal(result.payload.server.ok, false);
+        assert.equal(result.payload.server.error, 'backend-unavailable');
+        assert.deepEqual(result.payload.captures, []);
+        assert.equal(result.payload.state.online, false);
+        assert.ok(result.payload.events.some((event) => event.kind === 'recover' && event.id === 'cap-local'));
+        assert.ok(result.payload.events.some((event) => event.kind === 'session'));
+        assert.equal(JSON.stringify(result.payload).includes('SECRET_LOCAL'), false);
+        assert.equal(JSON.stringify(result.payload).includes('chat-no-backend'), false);
+    });
+
+    for (const mode of ['404', 'network']) {
+        resetDiagnosticsForTests();
+        const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+        const httpCalls = [];
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ({ chatId: 'chat-http-fail', getRequestHeaders: () => ({}), getCurrentLocale: () => 'zh-cn' }) },
+            navigator: { userAgent: 'UA', language: 'en-US', maxTouchPoints: 0, onLine: true },
+            window: { innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, screen: { width: 800, height: 600 }, addEventListener: () => {} },
+            document: { visibilityState: 'visible', documentElement: { clientWidth: 800, clientHeight: 600 } },
+            setTimeout: () => 0,
+            fetch: async (url) => {
+                httpCalls.push(String(url));
+                if (mode === 'network') throw new TypeError('Failed to fetch');
+                return new Response('{}', { status: 404 });
+            },
+        }, async () => {
+            recordDiagnostic('save', { id: 'cap-x', decision: 'failed', ok: false });
+            const result = await exportDiagnostics({ download: false });
+            assert.equal(result.ok, true, '导出本身仍成功');
+            assert.equal(result.serverOk, false);
+            assert.equal(result.payload.server.ok, false);
+            assert.equal(result.payload.server.error, mode === '404' ? 'http-404' : 'network');
+            assert.equal(httpCalls.length, 1);
+            assert.ok(result.payload.events.some((event) => event.kind === 'save' && event.id === 'cap-x'));
+            assert.equal(JSON.stringify(result.payload).includes('chat-http-fail'), false);
+        });
+    }
+    resetDiagnosticsForTests();
+    setDiagnosticsReportingForTests(false);
+});
+
+test('诊断导出 UI：恢复面板/PerfLog 始终有入口（不放进默认收起的 details），按钮点击后短暂显示已导出', async () => {
+    const recover = BETA_FEATURES.find((feature) => feature.id === 'resumeGen');
+    const noPatches = recover.renderPanel(recover, { stateOf: () => ({ body: {} }) });
+    assert.ok(noPatches.includes('id="stmd_resume_export_diag"'), '补丁还没加载也要渲染导出按钮');
+    assert.ok(noPatches.includes(messageT('resumeGen.exportDiagNote')), '要写清包含/不包含什么');
+    assert.equal(/<details/.test(noPatches), false, '补丁未加载时没有 details，按钮始终可见');
+    const withPatches = recover.renderPanel(recover, {
+        stateOf: () => ({
+            body: {
+                patches: [
+                    { id: 'chat-append-client', status: 'applied' },
+                    { id: 'chat-append-server', status: 'applied' },
+                ],
+            },
+        }),
+    });
+    assert.ok(withPatches.includes('<details class="stmd-patch-details">'));
+    assert.ok(withPatches.lastIndexOf('stmd_resume_export_diag') > withPatches.lastIndexOf('</details>'), '诊断按钮要在默认收起的 details 外面');
+    const perfHtml = PerfLogModule.renderHtml();
+    assert.ok(perfHtml.includes('id="stmd_perflog_gen_diag"'), 'PerfLog 面板也要有同一导出入口');
+    assert.ok(perfHtml.indexOf('stmd_perflog_gen_diag') < perfHtml.indexOf('<details'), 'PerfLog 诊断入口必须在始终可见区域');
+    assert.ok(perfHtml.includes(messageT('resumeGen.exportDiagNote')));
+
+    resetDiagnosticsForTests();
+    setDiagnosticsReportingForTests(false);
+    let handler = null;
+    const button = {
+        dataset: {}, textContent: messageT('resumeGen.exportDiag'), disabled: false,
+        addEventListener: (name, fn) => { if (name === 'click') handler = fn; },
+    };
+    const downloads = [];
+    try {
+        await withGlobals({
+            localStorage: fakeStorage(),
+            navigator: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', language: 'en-US', maxTouchPoints: 0, onLine: true },
+            window: { __STMD_VERSION__: '1.19.154', innerWidth: 1024, innerHeight: 768, devicePixelRatio: 1, screen: { width: 1024, height: 768 }, addEventListener: () => {} },
+            document: {
+                visibilityState: 'visible',
+                body: { dataset: {}, appendChild: (el) => downloads.push(el) },
+                createElement: () => ({ href: '', download: '', click() { this.clicked = true; }, remove() {} }),
+            },
+            setTimeout: () => 0,
+            fetch: async () => new Response('{}', { status: 404 }),
+        }, async () => {
+            assert.equal(bindDiagnosticsButton(button), true);
+            assert.equal(typeof handler, 'function');
+            handler();
+            for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(button.textContent, messageT('resumeGen.exportDiagDone'), '下载成功后按钮显示已导出');
+            assert.equal(button.disabled, false);
+            assert.equal(downloads.length, 1);
+            assert.match(downloads[0].download, /^stmd-gen-diagnostics-\d{4}-\d{2}-\d{2}-\d{6}\.json$/);
+        });
+    } finally {
+        resetDiagnosticsForTests();
+        setDiagnosticsReportingForTests(false);
+    }
+});
+
+test('诊断日志：恢复冲突与后端已提交 ack 路径会记录元数据事件（不带聊天正文）', async () => {
+    resetDiagnosticsForTests();
+    setDiagnosticsReportingForTests(false);
+    const now = Date.now();
+    // a) 后端已提交 + 本地已有完整格式化消息 → recover 决策 ack + ack 成功
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const user = { is_user: true, mes: '原问题正文', name: '我', send_date: new Date(now - 8000).toISOString() };
+    const formatted = {
+        is_user: false, mes: '格式化后的', name: '角色', send_date: new Date(now - 3000).toISOString(),
+        swipes: ['格式化后的'], swipe_id: 0,
+        swipe_info: [{ extra: { stmdGenId: 'cap-ack', stmdBackend: true, stmdBackendFormatted: true } }],
+        extra: { stmdGenId: 'cap-ack', stmdBackend: true, stmdBackendFormatted: true },
+    };
+    const ctx = {
+        chatId: 'chat-diag-ack', chat: [user, formatted], name2: '角色', characterId: 0,
+        characters: [{ avatar: 'a.png', name: '角色' }], getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old' }, saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const item = {
+        id: 'cap-ack', status: 'ok', text: '格式化后的完整原始回复正文', reasoning: '',
+        startedAt: now - 5000, finishedAt: now, backendCommitted: true, committedIntegrity: 'new',
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user) },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: {} } },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async (url) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/ack')) return jsonReply({ ok: true });
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        const events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+        assert.ok(events.some((event) => event.kind === 'recover' && event.id === 'cap-ack'
+            && event.decision === 'ack' && event.reason === 'backend-committed'
+            && event.type === 'normal' && event.index === 1 && event.complete === true
+            && event.backendCommitted === true), 'recover 的 ack 决策要记录（带元数据）');
+        assert.ok(events.some((event) => event.kind === 'ack' && event.id === 'cap-ack'
+            && event.decision === 'accepted' && event.reason === 'backend-committed'
+            && event.httpStatus === 200), 'ack 成功/被拒要有 httpStatus 记录');
+        const raw = JSON.stringify(events);
+        assert.equal(raw.includes('格式化后的'), false, '诊断事件不能记录聊天正文');
+        assert.equal(raw.includes('原问题正文'), false);
+        assert.equal(raw.includes('chat-diag-ack'), false, '诊断事件/导出都不能出现 chatId');
+    });
+
+    // b) 冲突：recover 决策 + 冲突弹出都记录
+    resetDiagnosticsForTests();
+    const conflictStorage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const now2 = Date.now();
+    const user2 = { is_user: true, mes: '原问题', name: '我', send_date: new Date(now2 - 9000).toISOString() };
+    const newUser = { is_user: true, mes: '新问题', name: '我', send_date: new Date(now2 - 2000).toISOString() };
+    const ctx2 = {
+        chatId: 'chat-diag-conflict', chat: [user2, newUser], name2: '角色', getRequestHeaders: () => ({}),
+        saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const item2 = {
+        id: 'cap-conflict-diag', status: 'ok', text: '冲突的回复正文', reasoning: '',
+        startedAt: now2 - 5000, finishedAt: now2 - 1000,
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user2) },
+    };
+    const documentStub = {
+        getElementById: () => null,
+        querySelector: () => null,
+        body: { dataset: {}, appendChild: () => {} },
+        createElement: () => ({
+            style: {}, children: [], textContent: '',
+            appendChild(child) { this.children.push(child); },
+            addEventListener() {},
+            remove() {},
+        }),
+    };
+    await withGlobals({
+        localStorage: conflictStorage,
+        SillyTavern: { getContext: () => ctx2 },
+        document: documentStub,
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async (url) => {
+            if (String(url).includes('/generation/sync')) return jsonReply({ ok: true, items: [item2] });
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        const events = JSON.parse(conflictStorage.getItem(DIAG_STORAGE_KEY) || '[]');
+        assert.ok(events.some((event) => event.kind === 'recover' && event.id === 'cap-conflict-diag'
+            && event.decision === 'conflict' && event.reason === 'chat-length-changed'), 'recover 冲突决策要记录');
+        assert.ok(events.some((event) => event.kind === 'conflict' && event.id === 'cap-conflict-diag'
+            && event.decision === 'prompt'), '冲突弹出也要记录');
+        const raw = JSON.stringify(events);
+        assert.equal(raw.includes('冲突的回复正文'), false, '事件不能带正文');
+        assert.equal(raw.includes('原问题'), false);
+        assert.equal(raw.includes('新问题'), false);
+        assert.equal(raw.includes('chat-diag-conflict'), false);
+    });
+    resetDiagnosticsForTests();
+    setDiagnosticsReportingForTests(false);
 });
 
 console.log('SettingsCache.js');

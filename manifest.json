@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.154",
+    "version": "1.19.155",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.154",
-    "css": "style.css?v=1.19.154",
+    "js": "bundle.js?v=1.19.155",
+    "css": "style.css?v=1.19.155",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.154：修代理超时/连接错误可能重复调用模型（只有后端确认请求未到达才直连）；正常结束打 stmdGenFinal，格式化后短正文不再被当半截；后端已写入时本地半截不再误 ack；冲突、404 看门狗与旧捕获并发生效。"
+        "message": "版本 1.19.155：后台生成恢复增加可导出的诊断日志（设备型号/系统版本/浏览器/版本与最近恢复事件，不含聊天正文或密钥）；服务重启后会续排未提交捕获。"
     }
 }

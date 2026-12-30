@@ -1,3 +1,15 @@
+## 1.19.155 — 2026-12-30
+
+### 恢复诊断日志与一键导出
+
+- 新增 `ResumeDiag.js`：本地环形缓冲（最多 120 条、7 天，刷新/切后台仍在）+ 批量上报（约 1 秒防抖、每批 30 条）到后端 `/generation/event`；后端不可用或接口 404/403 时静默降级，不阻塞恢复。
+- 记录恢复决策元数据：生成请求网络失败/代理错误/safe-retry、流续传、正常完成、ack 成功/被拒、保存失败、`recover` 的每条路径（ack / reformat-backend / incremental / reload / wait / conflict / claim-fail / write-fail / manual / expired / empty-clean / watchdog）、watchdog 404、冲突选择等；不记录聊天正文、聊天标题、chatId、消息对象、请求头或密钥。
+- 导出 JSON 合并本地事件和服务端事件（按 at+kind+id+decision+reason 去重、时间正序），包含扩展/后端版本、完整设备环境、当前 pending/运行状态、服务端脱敏捕获摘要；文件名 `stmd-gen-diagnostics-YYYY-MM-DD-HHMMSS.json`。**不含聊天正文、聊天标题、chatId、请求头或密钥。**
+- 设备信息采集（纯本地）：扩展版本、User-Agent、浏览器名称/版本（Chrome/Edge/Firefox/Safari/微信/Opera/三星等；Chromium 优先 UA-CH 的 fullVersionList）、系统名称/版本（Android 版本优先 UA-CH platformVersion，避免被 UA 冻结值误导）、设备型号（Android 优先 UA-CH `model`，iOS 记 iPhone/iPad；占位符 `K`/`wv` 不记成机型，并标注 `deviceModelSource: ua-ch/ua/unknown`）、平台/架构/位数、语言/时区、屏幕/视口/DPR、触控、移动端、独立窗口状态。
+- UI：后台生成恢复面板始终显示“导出诊断日志”按钮和说明（补丁未加载也显示，在折叠外）；性能页 PerfLog 面板也有同一入口（后端不可用、恢复卡被隐藏时仍可导出）。点击后按钮显示“导出中…/已导出/导出失败”。
+- 兼容：`MIN_BACKEND` 保持 0.8.131，不强制旧后端升级；诊断接口缺失时导出本地事件与环境（`server.ok=false` 说明原因），恢复不受影响。服务端诊断账本需后端 0.8.132。
+- 前端单测 220 项；新增覆盖设备解析（UA-CH / Android / iOS / Windows）、白名单与环形缓冲、上报、导出合并去重、无后端降级、按钮入口、恢复冲突/已提交 ack 事件。`verify:backend` 加入 `test-gen-diagnostics`（7 步）。
+
 ## 1.19.154 — 2026-12-30
 
 ### P0：只有确认请求没到酒馆才允许直连重发

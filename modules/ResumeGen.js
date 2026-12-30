@@ -19,6 +19,9 @@ import {
     readPending, writePending, consumePending, markRecovered, alreadyRecovered,
     genRuntime, pendingForChat, noteGenerationStarted, noteGenerationEnded,
 } from './GenState.js';
+import {
+    recordDiagnostic, initDiagnostics, exportDiagnostics as exportDiagnosticsFile,
+} from './ResumeDiag.js';
 import { t } from './shared/messages.js';
 
 const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
@@ -73,6 +76,19 @@ function noteStreamFinal(id) {
         const oldest = finalStreamIds.keys().next().value;
         finalStreamIds.delete(oldest);
     }
+    try {
+        const pending = readPending();
+        const meta = pending && String(pending.id) === String(id) ? (pending.meta || {}) : {};
+        recordDiagnostic('stream-final', {
+            id: String(id),
+            type: pending?.type || '',
+            index: Number.isInteger(Number(meta.index)) ? Number(meta.index) : undefined,
+            phase: 'stream',
+            decision: 'final',
+            reason: 'stream-complete',
+            ok: true,
+        });
+    } catch { /* 诊断失败不影响完成标记 */ }
 }
 
 function isStreamFinal(id) {
@@ -85,6 +101,42 @@ function isStreamFinal(id) {
         return false;
     }
     return true;
+}
+
+/**
+ * recover 决策诊断：同一条捕获反复走同一条等待分支（2s 轮询）时只记一次，
+ * 状态/决策变化（wait → ack / conflict / write-fail 等）才再记，避免日志风暴。
+ */
+const recoverLogSeen = new Map();
+function logRecoverDecision(item, decision, fields = {}) {
+    try {
+        const id = String(item?.id || '');
+        const signature = [
+            decision,
+            fields.reason || '',
+            fields.complete,
+            fields.hasLocal,
+            fields.generating,
+            fields.backendCommitted,
+            fields.ok,
+        ].join('|');
+        const at = Date.now();
+        const prev = recoverLogSeen.get(id);
+        if (prev && prev.signature === signature && at - prev.at < 60000) return;
+        if (recoverLogSeen.size > 200 && !recoverLogSeen.has(id)) {
+            const oldest = recoverLogSeen.keys().next().value;
+            recoverLogSeen.delete(oldest);
+        }
+        recoverLogSeen.set(id, { signature, at });
+        recordDiagnostic('recover', {
+            id,
+            type: item?.meta?.type || item?.type || '',
+            index: Number.isInteger(Number(item?.meta?.index)) ? Number(item.meta.index) : undefined,
+            backendCommitted: Boolean(item?.backendCommitted),
+            ...fields,
+            decision,
+        });
+    } catch { /* 诊断绝不能影响恢复 */ }
 }
 
 /**
@@ -327,6 +379,7 @@ function onChatSaveSettled(chatId, ok, startedAt) {
     if (ok) {
         // 只认「记下未保存之后才发起的保存」：更早的旧快照成功不算数
         if (startedAt < unsaved.at) return;
+        recordDiagnostic('save', { id: unsaved.id, phase: 'persist', decision: 'ok', reason: 'saved', ok: true });
         dropUnsaved();
         // pending 只用于生成中的看门狗；保存已确认，先清掉。是否标 recovered 还要等
         // 服务端核对磁盘并真的删掉捕获（ack 被拒时不能标，否则刷新后不会重试）。
@@ -343,6 +396,14 @@ function onChatSaveSettled(chatId, ok, startedAt) {
         });
         return;
     }
+    recordDiagnostic('save', {
+        id: unsaved.id,
+        phase: 'persist',
+        decision: 'failed',
+        reason: 'save-failed',
+        attempt: persistTries + 1,
+        ok: false,
+    });
     if (!persistBusy) schedulePersist(nextPersistDelay());
 }
 
@@ -369,7 +430,19 @@ async function flushPersist() {
             Promise.resolve(ctx.saveChat?.()),   // 酒馆的 saveChatConditional；成败只看 fetch 观察器
             new Promise((_, reject) => { saveTimeout = setTimeout(() => reject(new Error('save-timeout')), 15000); }),
         ]);
-    } catch { /* 超时/失败：下一轮再试 */ } finally {
+    } catch (error) {
+        // 超时/失败：下一轮再试；只记元数据（错误名/原因码），不记错误原文。
+        if (String(error?.message || '') === 'save-timeout') {
+            recordDiagnostic('save', {
+                id: unsaved.id,
+                phase: 'persist',
+                decision: 'timeout',
+                reason: 'save-timeout',
+                attempt: persistTries + 1,
+                ok: false,
+            });
+        }
+    } finally {
         clearTimeout(saveTimeout);
         persistBusy = false;
     }
@@ -389,11 +462,29 @@ async function ackCapture(id, reason = '') {
         }, 10000);
         if (!response.ok) {
             console.warn('[stmd-resume] ack rejected', id, reason, response.status);
+            recordDiagnostic('ack', {
+                id, httpStatus: response.status, phase: 'ack', decision: 'rejected',
+                reason: String(reason || ''), ok: false,
+            });
             return false;
         }
         const data = await response.json().catch(() => null);
-        return data?.ok !== false;
-    } catch { /* 网络问题留着让 TTL 清 */
+        if (data?.ok === false) {
+            recordDiagnostic('ack', {
+                id, httpStatus: response.status, phase: 'ack', decision: 'rejected',
+                reason: String(reason || ''), ok: false,
+            });
+            return false;
+        }
+        recordDiagnostic('ack', {
+            id, httpStatus: response.status, phase: 'ack', decision: 'accepted',
+            reason: String(reason || ''), ok: true,
+        });
+        return true;
+    } catch (error) { /* 网络问题留着让 TTL 清 */
+        recordDiagnostic('ack', {
+            id, phase: 'ack', decision: 'error', reason: 'network', errorName: String(error?.name || ''), ok: false,
+        });
         return false;
     }
 }
@@ -614,7 +705,13 @@ function createResumableResponse(response, id, signal, original, streamAbort, st
                     { headers, cache: 'no-store', signal },
                 );
                 if (!res.ok || !res.body) {
-                    if (res.status === 404 || res.status === 410) return false;
+                    if (res.status === 404 || res.status === 410) {
+                        recordDiagnostic('stream-resume', {
+                            id, httpStatus: res.status, delivered, attempt: attempt + 1, phase: 'resume',
+                            decision: 'raw-resume', reason: res.status === 404 ? 'not-found' : 'unavailable', ok: false,
+                        });
+                        return false;
+                    }
                     throw new Error(`raw resume HTTP ${res.status}`);
                 }
                 reader = res.body.getReader();
@@ -622,6 +719,10 @@ function createResumableResponse(response, id, signal, original, streamAbort, st
                 pendingRaw = [];
                 resumeEnded = false;
                 frameReader = createRawFrameReader((payload) => { pendingRaw.push(new Uint8Array(payload)); });
+                recordDiagnostic('stream-resume', {
+                    id, delivered, attempt: attempt + 1, phase: 'resume',
+                    decision: 'raw-resume', reason: 'connected', ok: true,
+                });
                 return true;
             } catch (error) {
                 if (closed || signal?.aborted) return false;
@@ -658,6 +759,9 @@ function createResumableResponse(response, id, signal, original, streamAbort, st
                     if (useFrames) {
                         if (done) {
                             // 原始字节流没收到结束哨兵就断了：从当前游标重连
+                            recordDiagnostic('stream-resume', {
+                                id, delivered, phase: 'resume', decision: 'raw-resume', reason: 'raw-ended', ok: false,
+                            });
                             reader = null;
                             const ok = await openResume();
                             if (!ok) {
@@ -691,9 +795,15 @@ function createResumableResponse(response, id, signal, original, streamAbort, st
                         return;
                     }
                     console.warn('[stmd-resume] stream interrupted; trying raw resume from byte', delivered);
+                    recordDiagnostic('stream-resume', {
+                        id, delivered, phase: 'resume', decision: 'raw-resume', reason: 'stream-interrupted', ok: false,
+                    });
                     const ok = await openResume();
                     if (!ok) {
                         markClosed();
+                        recordDiagnostic('stream-resume', {
+                            id, delivered, phase: 'resume', decision: 'raw-resume', reason: 'failed', ok: false,
+                        });
                         controller.error(error);
                         return;
                     }
@@ -715,6 +825,7 @@ function createResumableResponse(response, id, signal, original, streamAbort, st
 export function installFetchWrapper() {
     if (originalFetch) return;
     try { window.__stmdGenProxyMounted = true; } catch { /* ignore */ }
+    recordDiagnostic('wrapper', { phase: 'init', decision: 'mounted', reason: 'install', ok: true });
     const original = window.fetch.bind(window);
     originalFetch = original;
     window.fetch = async (input, init = {}) => {
@@ -780,6 +891,10 @@ export function installFetchWrapper() {
                     const text = await response.clone().text();
                     if (/^\s*<!doctype html/i.test(text) || /<html[\s>]/i.test(text.slice(0, 200))) {
                         Backend.noteAbsent();
+                        recordDiagnostic('proxy', {
+                            id, type: genType, httpStatus: 404, phase: 'proxy',
+                            decision: 'backend-absent', reason: 'html-404', safeRetry: false, ok: false,
+                        });
                         consumePending(id);
                         void ackCapture(id, 'fallback-absent');
                         return original(input, init);
@@ -793,6 +908,10 @@ export function installFetchWrapper() {
             const proxyError = response.headers?.get?.('x-tt-proxy-error') === '1';
             const safeRetry = proxyError && response.headers?.get?.('x-tt-proxy-safe-retry') === '1';
             if (safeRetry && !init?.signal?.aborted) {
+                recordDiagnostic('proxy', {
+                    id, type: genType, httpStatus: response.status, phase: 'proxy',
+                    decision: 'safe-retry', reason: 'direct-retry', safeRetry: true, ok: true,
+                });
                 consumePending(id);
                 void ackCapture(id, 'fallback-proxy-error');
                 return original(input, init);
@@ -801,9 +920,17 @@ export function installFetchWrapper() {
                 if (proxyError && !init?.signal?.aborted) {
                     // 代理错误但未确认可安全重试：不直连重发，返回错误响应让酒馆显示失败；
                     // 捕获与 pending 都保留，交给 recover 找回（或等这次生成在服务端跑完后写回）。
+                    recordDiagnostic('proxy', {
+                        id, type: genType, httpStatus: response.status, phase: 'proxy',
+                        decision: 'no-retry', reason: 'unsafe-proxy-error', safeRetry: false, ok: false,
+                    });
                     scheduleRecover(2000);
                 } else {
                     // 上游自己的错误（401/429/5xx…）：没有可恢复的服务端捕获，还是原来的处理。
+                    recordDiagnostic('proxy', {
+                        id, type: genType, httpStatus: response.status, phase: 'proxy',
+                        decision: 'return-error', reason: 'upstream-error', safeRetry: false, ok: false,
+                    });
                     consumePending(id);
                 }
                 return response;
@@ -825,6 +952,10 @@ export function installFetchWrapper() {
         } catch (error) {
             // 用户点停止 / 页面冻结导致的 AbortError：绝不能当代理失败去重发
             if (error?.name === 'AbortError' || init?.signal?.aborted) throw error;
+            recordDiagnostic('net-error', {
+                id, type: genType, phase: 'proxy', decision: 'net-error', reason: 'network-failure',
+                errorName: String(error?.name || ''), safeRetry: false, ok: false,
+            });
             // 网络层失败（切后台时浏览器抛的 Load failed / Failed to fetch 就属于这种）：
             // 请求很可能已经到了服务器，捕获正在跑或已经写完。绝不能当成「代理失败」去直连重发
             // （重复扣费/重复生成），更不能在这里 ack 删除捕获——那正是「切后台后前端没消息」的原因。
@@ -841,6 +972,7 @@ export function installFetchWrapper() {
 /** 摘掉包装，恢复原生 fetch（关功能 / 后端消失时调用）。 */
 export function unmountFetchWrapper() {
     if (!originalFetch) return;
+    recordDiagnostic('wrapper', { phase: 'init', decision: 'unmounted', reason: 'uninstall', ok: true });
     try { window.__stmdGenProxyMounted = false; } catch { /* ignore */ }
     try { window.fetch = originalFetch; } catch { /* ignore */ }
     originalFetch = null;
@@ -1239,6 +1371,10 @@ function handleManual(item) {
 async function discardCapture(item) {
     markRecovered(item.id);
     consumePending(item.id);
+    recordDiagnostic('conflict', {
+        id: item?.id || '', type: item?.meta?.type || '', phase: 'conflict',
+        decision: 'discard', reason: 'discarded', ok: true,
+    });
     await ackCapture(item.id, 'discarded');
 }
 
@@ -1249,15 +1385,30 @@ function promptConflict(item, ctx, chatId, reason) {
         [t('resumeGen.appendEnd'), () => {
             deferred.delete(item.id);
             conflictAsked.delete(item.id);
+            recordDiagnostic('conflict', {
+                id: item?.id || '', type: item?.meta?.type || '', phase: 'conflict',
+                decision: 'append', reason: String(reason || ''), ok: true,
+            });
             void finalizeCapture(item, ctx, chatId, { action: 'apply', mode: 'normal' }, { forceNormal: true })
                 .then((result) => { if (!result?.applied) console.warn('[stmd-resume] append failed', reason, result); });
         }],
-        [t('resumeGen.later'), () => { deferred.add(item.id); conflictAsked.delete(item.id); }],
+        [t('resumeGen.later'), () => {
+            deferred.add(item.id);
+            conflictAsked.delete(item.id);
+            recordDiagnostic('conflict', {
+                id: item?.id || '', type: item?.meta?.type || '', phase: 'conflict',
+                decision: 'later', reason: String(reason || ''), ok: true,
+            });
+        }],
         [t('resumeGen.discard'), () => { conflictAsked.delete(item.id); void discardCapture(item); }],
     ]);
     if (!shown) return false;
     // 提示确实弹出来了才记时间；没有 DOM（单测/无界面）不能留下 120 秒的空轮询。
     conflictAsked.set(item.id, Date.now());
+    recordDiagnostic('conflict', {
+        id: item?.id || '', type: item?.meta?.type || '', phase: 'conflict',
+        decision: 'prompt', reason: String(reason || ''), ok: true, generating: generatingNow(),
+    });
     console.warn('[stmd-resume] conflict, waiting for user', reason, item.id);
     return true;
 }
@@ -1340,6 +1491,8 @@ export const ResumeGen = {
     init() {
         if (installed) return;
         installed = true;
+        // 诊断：记录本次页面会话（设备/浏览器/版本字段）并接上切后台/离页上报；失败不影响恢复。
+        try { initDiagnostics(); } catch { /* ignore */ }
         try { window.__stmdResumeGen = true; window.__stmdGenProxyEnabled = enabled(); } catch { /* ignore */ }
         // 上线探针：服务端日志能确认「页面加载了哪个版本、代理开没开」
         try {
@@ -1507,6 +1660,20 @@ export const ResumeGen = {
             if (!(missing || genRuntime.stuck >= 2 || (force && genRuntime.stuck >= 1) || stale)) return;
 
             console.warn('[stmd-resume] 前端卡在生成中，按服务端状态强制恢复');
+            if (missing) {
+                recordDiagnostic('watchdog', {
+                    id: pending.id, type: pending.type || '', httpStatus: 404, phase: 'watchdog',
+                    decision: 'missing', reason: 'capture-not-found', ok: false, generating: true, stale,
+                    attempt: genRuntime.stuck,
+                });
+            }
+            recordDiagnostic('watchdog', {
+                id: pending.id, type: pending.type || '', phase: 'watchdog', decision: 'force-finish',
+                reason: missing ? 'capture-not-found' : (force ? 'forced' : (stale ? 'stale' : 'settled')),
+                ok: true, generating: true, stale, attempt: genRuntime.stuck,
+                waitMs: Math.max(0, Date.now() - Number(pending.startedAt || 0)),
+                ...(missing ? { httpStatus: 404 } : {}),
+            });
             genRuntime.stuck = 0;
             if (missing) {
                 // 捕获没了：pending 留着也没用，清掉免得后续看门狗/恢复反复查一条不存在的捕获。
@@ -1546,12 +1713,23 @@ export const ResumeGen = {
             const retry = (ms) => { retryPending = true; scheduleRecover(ms); };
             for (const item of items) {
                 if (!item?.id || alreadyRecovered(item.id)) continue;
-                if (item.status === 'running') { running = true; continue; }
+                const localForDiag = findCaptureMessage(ctx.chat, item);
+                const diagBase = {
+                    hasLocal: Boolean(localForDiag),
+                    complete: localForDiag ? localForDiag.complete : false,
+                    generating: generatingNow(),
+                };
+                if (item.status === 'running') {
+                    running = true;
+                    logRecoverDecision(item, 'wait', { ...diagBase, reason: 'running' });
+                    continue;
+                }
                 // 出错/被停止的生成只要已经收到正文或思维链，就绝不静默删除：
                 // 酒馆自己遇到停止/出错也会保留已经生成的部分。完全空的捕获才直接清掉。
                 if (item.status === 'error' || item.status === 'stopped') {
                     const hasContent = Boolean(String(item.text || '').trim() || String(item.reasoning || '').trim());
                     if (!hasContent) {
+                        logRecoverDecision(item, 'empty-clean', { ...diagBase, reason: 'empty-' + item.status, ok: true });
                         markRecovered(item.id);
                         consumePending(item.id);
                         void ackCapture(item.id, 'empty-' + item.status);
@@ -1562,6 +1740,7 @@ export const ResumeGen = {
                 if (!['ok', 'error', 'stopped'].includes(item.status)) continue;
                 if (!String(item.text || '').trim() && !String(item.reasoning || '').trim()) continue;
                 if (item.finishedAt && Date.now() - Number(item.finishedAt) > RECOVER_WINDOW_MS) {
+                    logRecoverDecision(item, 'expired', { ...diagBase, reason: 'older-than-7d', ok: true });
                     markRecovered(item.id);
                     consumePending(item.id);
                     void ackCapture(item.id, 'expired');
@@ -1571,7 +1750,11 @@ export const ResumeGen = {
                 // 然后对后端写入的原文补跑酒馆自己的 cleanUpMessage / 正则，再保存、ack。
                 if (item.backendCommitted) {
                     // 刚在本页补写完、还没确认落盘时，先让保存重试跑，不能凭本页内存直接 ack。
-                    if (genRuntime.unsaved && genRuntime.unsaved.id === String(item.id)) { void flushPersist(); continue; }
+                    if (genRuntime.unsaved && genRuntime.unsaved.id === String(item.id)) {
+                        logRecoverDecision(item, 'wait', { ...diagBase, reason: 'unsaved-save-retry' });
+                        void flushPersist();
+                        continue;
+                    }
                     let local = findCaptureMessage(ctx.chat, item);
                     if (local?.complete) {
                         // 本地已经有这条捕获的完整消息（带完成标记，或正文已经是完整版）：
@@ -1579,8 +1762,24 @@ export const ResumeGen = {
                         const message = ctx.chat[local.index];
                         const needsFormat = message?.extra?.stmdBackend === true && message?.extra?.stmdBackendFormatted !== true;
                         // 需要改消息时，酒馆还在流式写 / 有生成在跑就先等；纯 ack 不碰聊天，可以直接做。
-                        if (needsFormat && generatingNow()) { retry(2000); continue; }
-                        if (await settleCommittedMessage(item, ctx, chatId, local) === 'retry') retry(2000);
+                        if (needsFormat && generatingNow()) {
+                            logRecoverDecision(item, 'wait', { ...diagBase, complete: true, reason: 'generating-format' });
+                            retry(2000);
+                            continue;
+                        }
+                        const settled = await settleCommittedMessage(item, ctx, chatId, local);
+                        if (settled === 'acked') {
+                            logRecoverDecision(item, needsFormat ? 'reformat-backend' : 'ack', {
+                                ...diagBase, complete: true,
+                                reason: needsFormat ? 'backend-formatted' : 'backend-committed', ok: true,
+                            });
+                        } else {
+                            logRecoverDecision(item, 'wait', {
+                                ...diagBase, complete: true,
+                                reason: needsFormat ? 'format-retry' : 'ack-retry', ok: false,
+                            });
+                            retry(2000);
+                        }
                         continue;
                     }
                     const generating = generatingNow();
@@ -1612,9 +1811,16 @@ export const ResumeGen = {
                     if (incrementalPlan) {
                         // 后端已提交的增量写回不能在酒馆仍流式写同一消息时执行（会跟 ST 抢同一条）；
                         // 有生成在跑就先等它自己收尾，绝不在这里停当前生成。
-                        if (generating) { retry(2000); continue; }
+                        if (generating) {
+                            logRecoverDecision(item, 'wait', { ...diagBase, reason: 'generating-incremental' });
+                            retry(2000);
+                            continue;
+                        }
                         const claim = await claimCapture(item.id);
                         if (!claim.ok) {
+                            logRecoverDecision(item, 'claim-fail', {
+                                ...diagBase, reason: claim.reason || 'failed', ok: false,
+                            });
                             if (claim.reason === 'not-found') {
                                 markRecovered(item.id);
                                 consumePending(item.id);
@@ -1632,10 +1838,17 @@ export const ResumeGen = {
                             stopLeaseTimer();
                             await releaseLease(item.id);
                             resetRecoverBackoff();
+                            logRecoverDecision(item, 'write-fail', {
+                                ...diagBase, reason: result?.reason || 'apply-failed', mode: incrementalPlan.mode, ok: false,
+                            });
                             promptConflict(item, ctx, chatId, result?.reason || 'apply-failed');
                             continue;
                         }
                         resetRecoverBackoff();
+                        logRecoverDecision(item, 'incremental', {
+                            ...diagBase, reason: 'applied', mode: incrementalPlan.mode,
+                            saved: Boolean(result.saved), complete: true, ok: true,
+                        });
                         retry(1200);
                         return;
                     }
@@ -1644,6 +1857,11 @@ export const ResumeGen = {
                         // 才允许停掉本地这条卡死的生成并从文件重载；否则先等，不能误杀新生成。
                         if (generating && (pendingIsThis || pendingIsOther || newerGeneration || newUserAtTail
                             || local?.complete === false)) {
+                            const waitReason = pendingIsOther ? 'pending-other'
+                                : pendingIsThis ? 'pending-this'
+                                    : newerGeneration ? 'newer-generation'
+                                        : newUserAtTail ? 'new-user-tail' : 'local-partial';
+                            logRecoverDecision(item, 'wait', { ...diagBase, reason: waitReason });
                             retry(2000);
                             continue;
                         }
@@ -1655,12 +1873,31 @@ export const ResumeGen = {
                         alignCommittedIntegrity(ctx, item);
                         const reloaded = await reloadAfterBackendCommit(ctx, item);
                         if (reloaded) {
+                            logRecoverDecision(item, 'reload', { ...diagBase, reason: 'backend-committed', ok: true });
                             try { ctx = SillyTavern.getContext(); } catch { /* ignore */ }
                             local = findCaptureMessage(ctx.chat, item);
                             if (local?.complete) {
-                                if (await settleCommittedMessage(item, ctx, chatId, local) === 'retry') retry(2000);
+                                const reloadedMessage = ctx.chat?.[local.index];
+                                const needsFormat = reloadedMessage?.extra?.stmdBackend === true
+                                    && reloadedMessage?.extra?.stmdBackendFormatted !== true;
+                                const settled = await settleCommittedMessage(item, ctx, chatId, local);
+                                if (settled === 'acked') {
+                                    logRecoverDecision(item, needsFormat ? 'reformat-backend' : 'ack', {
+                                        hasLocal: true, complete: true, generating: false,
+                                        reason: needsFormat ? 'backend-formatted' : 'backend-committed', ok: true,
+                                    });
+                                } else {
+                                    logRecoverDecision(item, 'wait', {
+                                        hasLocal: true, complete: true, generating: false,
+                                        reason: needsFormat ? 'format-retry' : 'ack-retry', ok: false,
+                                    });
+                                    retry(2000);
+                                }
                                 continue;
                             }
+                            logRecoverDecision(item, 'wait', {
+                                ...diagBase, reason: 'reload-incomplete', ok: false,
+                            });
                             retry(2000);
                             continue;
                         }
@@ -1670,6 +1907,7 @@ export const ResumeGen = {
                         // 重载不可用 / 失败：不能 ack，交给冲突提示，别让这条捕获卡住后面的捕获。
                         if (deferred.has(item.id)) continue;
                         resetRecoverBackoff();
+                        logRecoverDecision(item, 'write-fail', { ...diagBase, reason: 'reload-failed', ok: false });
                         promptConflict(item, ctx, chatId, 'reload-failed');
                         continue;
                     }
@@ -1677,15 +1915,25 @@ export const ResumeGen = {
                     // 让用户选择（追加到末尾 / 以后再说 / 丢弃），同时继续处理后面的捕获。
                     if (deferred.has(item.id)) continue;
                     resetRecoverBackoff();
+                    logRecoverDecision(item, 'conflict', {
+                        ...diagBase, reason: local?.complete === false ? 'local-partial' : 'chat-length-changed',
+                    });
                     promptConflict(item, ctx, chatId, local?.complete === false ? 'local-partial' : 'chat-length-changed');
                     continue;
                 }
                 // 这条回复还在等保存确认：先让保存重试跑，别急着算「已写进聊天」
-                if (genRuntime.unsaved && genRuntime.unsaved.id === String(item.id)) { void flushPersist(); continue; }
+                if (genRuntime.unsaved && genRuntime.unsaved.id === String(item.id)) {
+                    logRecoverDecision(item, 'wait', { ...diagBase, reason: 'unsaved-save-retry' });
+                    void flushPersist();
+                    continue;
+                }
                 if (chatHasCapture(ctx.chat, item)) {
                     // 内存里已经有这条消息 ≠ 磁盘已经保存成功。以前这里直接 ack，结果
                     // 页面刷新后聊天文件还是旧的、新回复彻底丢失。现在重新保存，
                     // 由保存观察器（onChatSaveSettled）在确认落盘后再 ack。
+                    logRecoverDecision(item, 'save', {
+                        ...diagBase, hasLocal: true, reason: 'already-in-chat', ok: true,
+                    });
                     noteUnsaved(item.id, chatId);
                     void flushPersist();
                     continue;
@@ -1696,22 +1944,39 @@ export const ResumeGen = {
                     const stale = Boolean(item.finishedAt && Date.now() - Number(item.finishedAt) > STUCK_AFTER_MS);
                     const pending = readPending();
                     const sameCapture = Boolean(pending?.id && String(pending.id) === String(item.id));
-                    if (!stale || !sameCapture) { retry(2000); continue; }
+                    if (!stale || !sameCapture) {
+                        logRecoverDecision(item, 'wait', {
+                            ...diagBase, reason: sameCapture ? 'generating' : 'pending-other',
+                        });
+                        retry(2000);
+                        continue;
+                    }
+                    logRecoverDecision(item, 'watchdog', {
+                        ...diagBase, reason: 'stale-local', ok: true,
+                    });
                     try { ctx.stopGeneration?.(); } catch { /* ignore */ }
                     try { ctx.activateSendButtons?.(); } catch { /* ignore */ }
                 }
                 if (deferred.has(item.id)) continue;
                 const plan = reconcileCapture(item, ctx);
-                if (plan.action === 'manual') { handleManual(item); continue; }
+                if (plan.action === 'manual') {
+                    logRecoverDecision(item, 'manual', { ...diagBase, reason: plan.reason || 'legacy', ok: true });
+                    handleManual(item);
+                    continue;
+                }
                 // 冲突只提示用户，不能 return 阻塞后面已经完成的捕获。
                 if (plan.action === 'conflict') {
                     resetRecoverBackoff();
+                    logRecoverDecision(item, 'conflict', { ...diagBase, reason: plan.reason || 'conflict' });
                     promptConflict(item, ctx, chatId, plan.reason);
                     continue;
                 }
                 // 写之前先向服务端认领：多设备/多标签页同时看到同一条捕获时只有一个能写
                 const claim = await claimCapture(item.id);
                 if (!claim.ok) {
+                    logRecoverDecision(item, 'claim-fail', {
+                        ...diagBase, reason: claim.reason || 'failed', ok: false,
+                    });
                     if (claim.reason === 'not-found') {
                         markRecovered(item.id);
                         consumePending(item.id);
@@ -1727,10 +1992,16 @@ export const ResumeGen = {
                     stopLeaseTimer();
                     await releaseLease(item.id);
                     resetRecoverBackoff();
+                    logRecoverDecision(item, 'write-fail', {
+                        ...diagBase, reason: result?.reason || 'apply-failed', mode: plan.mode, ok: false,
+                    });
                     promptConflict(item, ctx, chatId, result?.reason || 'apply-failed');
                     continue;
                 }
                 resetRecoverBackoff();
+                logRecoverDecision(item, 'write-back', {
+                    ...diagBase, reason: 'applied', mode: plan.mode, saved: Boolean(result.saved), ok: true,
+                });
                 retry(1200);
                 return;
             }
@@ -1759,6 +2030,11 @@ export const ResumeGen = {
         } finally {
             genRuntime.recovering = false;
         }
+    },
+
+    /** 导出诊断日志（与恢复面板、PerfLog 面板的导出按钮共用 ResumeDiag.exportDiagnostics）。 */
+    exportDiagnostics(options) {
+        return exportDiagnosticsFile(options);
     },
 };
 

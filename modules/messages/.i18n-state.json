@@ -6033,6 +6033,26 @@
           "s": "ea4899468caefcf8",
           "t": "36fff63ccbcd7bf9"
         },
+        "resumeGen.exportDiag": {
+          "s": "5c37f0c6360f7b32",
+          "t": "3e5cd8223600c048"
+        },
+        "resumeGen.exportDiagBusy": {
+          "s": "5f413182198514d7",
+          "t": "583cccdcd165f0e4"
+        },
+        "resumeGen.exportDiagDone": {
+          "s": "35f670828a53723b",
+          "t": "d591ef7fb250784f"
+        },
+        "resumeGen.exportDiagFailed": {
+          "s": "675338126127c5ff",
+          "t": "d6c17e9bd70b6f0d"
+        },
+        "resumeGen.exportDiagNote": {
+          "s": "81770cd7b9a2eb8a",
+          "t": "09be48662960738c"
+        },
         "resumeGen.filled": {
           "s": "082ef7a83ba6233c",
           "t": "f2b12cdf68570d95"

@@ -8,6 +8,7 @@
  */
 import { eventSource, event_types } from '../../../../../script.js';
 import { Backend } from './Backend.js';
+import { bindDiagnosticsButton } from './ResumeDiag.js';
 import { t, MESSAGES } from './shared/messages.js';
 import { PERF_LOG_LEGACY_IDS } from './shared/legacy-ui-ids.js';
 import { escapeHtml } from './util.js';
@@ -290,6 +291,10 @@ export const PerfLog = {
                                     <input type="checkbox" id="stmd_perflog_toggle" checked>
                                     <span>${t('perfLog.toggle')}</span>
                                 </label>
+                                <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
+                                    <button type="button" id="stmd_perflog_gen_diag">${t('resumeGen.exportDiag')}</button>
+                                    <span class="stmd-beta-line" style="margin: 0;">${t('resumeGen.exportDiagNote')}</span>
+                                </div>
                                 <details class="stmd-perflog-details" id="stmd_perflog_details">
                                     <summary>${t('perfLog.details')}</summary>
                                     <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
@@ -340,6 +345,8 @@ export const PerfLog = {
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');
         const copyRaw = root.querySelector('#stmd_perflog_copy_raw');
         const exportBtn = root.querySelector('#stmd_perflog_export');
+        const genDiagBtn = root.querySelector('#stmd_perflog_gen_diag');
+        if (genDiagBtn) bindDiagnosticsButton(genDiagBtn);
         if (copyRank) copyRank.addEventListener('click', async () => {
             const data = await getJson(`/api/plugins/tavern-tools/telemetry/rank?days=${encodeURIComponent(days?.value || 30)}&limit=50`);
             const ok = await copyText(rankToText(data));

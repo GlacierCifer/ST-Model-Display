@@ -2,6 +2,7 @@
 import { AvatarOptimize } from '../AvatarOptimize.js';
 import { Backend } from '../Backend.js';
 import { FeatureHost } from '../FeatureHost.js';
+import { bindDiagnosticsButton } from '../ResumeDiag.js';
 import { isLocalPage } from '../shared/net.js';
 import { requestHeaders } from '../shared/request-headers.js';
 import { t } from '../shared/messages.js';
@@ -23,22 +24,34 @@ function resumeGenEnabled() {
     try { return localStorage.getItem('stmd.genproxy.enabled') !== '0'; } catch { return true; }
 }
 
+/** 恢复面板里始终渲染的诊断导出区（不放进默认收起的 details，补丁还没加载时也要有）。 */
+function resumeGenDiagHtml() {
+    return `<div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
+                                <button type="button" id="stmd_resume_export_diag">${t('resumeGen.exportDiag')}</button>
+                                <span class="stmd-beta-line" style="margin: 0;">${t('resumeGen.exportDiagNote')}</span>
+                            </div>`;
+}
+
 function renderResumeGenPanel(feature, module) {
     const perf = BETA_FEATURES.find((item) => item.id === 'perfPatches');
     const body = perf ? (module.stateOf(perf.id).body || {}) : {};
     const patches = (body.patches || []).filter((item) => RECOVERY_PATCH_IDS.includes(item.id));
-    if (!patches.length) return `<div class="stmd-beta-line">${t('perfLog.recover.patchesLoading')}</div>`;
+    const diag = resumeGenDiagHtml();
+    if (!patches.length) return `<div class="stmd-beta-line">${t('perfLog.recover.patchesLoading')}</div>${diag}`;
     return `<div class="stmd-beta-line">${t('perfLog.recover.patchesNote')}</div>
                             <details class="stmd-patch-details">
                                 <summary>${t('perfLog.recover.patchesTitle', { count: patches.length })}</summary>
                                 ${renderPatchRows(patches, { runtime: body.runtime === true })}
                                 <div class="stmd-beta-line" id="stmd_recover_patch_line"></div>
-                            </details>`;
+                            </details>${diag}`;
 }
 
 function bindResumeGenPanel(feature, module, panel) {
     const perf = BETA_FEATURES.find((item) => item.id === 'perfPatches');
     if (perf) bindPatchesPanel(perf, module, panel);
+    const diagButton = panel?.querySelector?.('#stmd_resume_export_diag')
+        || (typeof document !== 'undefined' ? document.getElementById?.('stmd_resume_export_diag') : null);
+    if (diagButton) bindDiagnosticsButton(diagButton);
 }
 
 /**

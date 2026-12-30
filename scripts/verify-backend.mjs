@@ -4,7 +4,7 @@
  *   npm run verify:backend
  *   node scripts/verify-backend.mjs --backend D:/path/to/stmd-server --st D:/path/to/SillyTavern
  *
- * 依次跑：路由测试、补丁支持版本审计、补丁物化/还原测试、生成捕获测试、生成提交测试、生成代理安全重试测试。
+ * 依次跑：路由测试、补丁支持版本审计、补丁物化/还原测试、生成捕获测试、生成提交测试、生成代理安全重试测试、生成诊断测试。
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -33,6 +33,7 @@ const steps = [
     ['生成捕获测试', 'tools/test-gen-capture.mjs', []],
     ['生成提交测试', 'tools/test-gen-commit.mjs', []],
     ['生成代理安全重试测试', 'tools/test-gen-proxy.mjs', []],
+    ['生成诊断测试', 'tools/test-gen-diagnostics.mjs', []],
 ];
 let failed = 0;
 for (const [label, script, args] of steps) {
