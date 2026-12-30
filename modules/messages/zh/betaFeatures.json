@@ -256,5 +256,7 @@
   "betaFeatures.wiQuickPick.title": "世界书：激活世界快捷选择",
   "betaFeatures.wiToolbar.benefit": "书级 / 条目级只留最常用的入口，导入导出、改名复制删除、展开收起等收进「⋯」",
   "betaFeatures.wiToolbar.note": "挪的是原按钮节点，事件绑定不动；关掉开关会把按钮按原位置放回去。",
+  "betaFeatures.resumeGen.noCap": "这台服务器上的后端没有开启后台生成能力。",
+    "betaFeatures.resumeGen.oldBackend": "后台生成恢复需要后端 0.8.131 或更高版本（当前 {version}）。",
   "betaFeatures.wiToolbar.title": "世界书：工具栏收纳"
 }

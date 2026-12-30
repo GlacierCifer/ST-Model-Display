@@ -287,16 +287,19 @@ ${pinnedRows}
      */
     pageHtml(page) {
         if (page === 'perf') {
-            // 性能优化页：先看启动测速，下面是启动加速补丁（按需应用/还原）
-            const perfRows = BETA_FEATURES
-                .filter((feature) => feature.page === 'perf' && !feature.inFold)
+            // 性能优化页：启动速度固定在顶端（默认只露完全稳定时间一行，其余与卡顿排行折叠）；
+            // 下面是主打「后台生成恢复」与启动加速补丁
+            const perfFeatures = BETA_FEATURES
+                .filter((feature) => feature.page === 'perf' && !feature.inFold);
+            const recoveryFeature = perfFeatures.find((feature) => feature.id === 'resumeGen');
+            const perfRows = perfFeatures
+                .filter((feature) => feature.id !== 'resumeGen')
                 .map((feature) => featureRowHtml(feature))
                 .join('');
             return `
                             <div class="stmd-tab-panel" data-page="perf" hidden>
-                                ${BootModule.renderHtml()}
-${PerfLog.renderHtml()}
-${PerfLog.renderRecoverHtml()}
+                                ${BootModule.renderHtml(PerfLog.renderHtml())}
+                                ${recoveryFeature ? featureRowHtml(recoveryFeature) : ''}
 ${perfRows}
                             </div>`;
         }
@@ -326,13 +329,30 @@ ${features.map((feature) => featureRowHtml(feature)).join('')}
 ${displayGroupsHtml}
                             </div>`;
         }
-        const rows = BETA_FEATURES
-            .filter((feature) => feature.page === 'memory' && !feature.inFold)
+        const memoryFeatures = BETA_FEATURES
+            .filter((feature) => feature.page === 'memory' && !feature.inFold);
+        const rows = memoryFeatures
+            .filter((feature) => !feature.memoryGroup)
             .map((feature) => featureRowHtml(feature))
             .join('');
+        const groupsHtml = [
+            { key: 'image', title: t('beta.memoryGroup.image') },
+            { key: 'storage', title: t('beta.memoryGroup.storage') },
+        ].map(({ key, title }) => {
+            const list = memoryFeatures.filter((feature) => feature.memoryGroup === key);
+            if (!list.length) return '';
+            const enabled = list.filter((feature) => this.featureEnabled(feature)).length;
+            return `
+                            <details class="stmd-memory-group" data-memory-group="${key}">
+                                <summary class="stmd-memory-group-head"><span>${escapeHtml(title)}</span><small id="stmd_memory_group_${key}_count">${t('beta.memoryGroup.count', { enabled, total: list.length })}</small></summary>
+                                <div class="stmd-memory-group-body">
+${list.map((feature) => featureRowHtml(feature)).join('')}
+                                </div>
+                            </details>`;
+        }).join('');
         return `
                             <div class="stmd-tab-panel" data-page="memory">
-${rows}
+${rows}${groupsHtml}
                             </div>`;
     },
 
@@ -745,6 +765,7 @@ ${rows}
                 if (current) this.mount(feature);
                 else this.unmount(feature);
             }
+            if (feature.memoryGroup) this.updateMemoryGroupCounts();
             // 开关直接驱动后端的功能（比如补丁总开关）：点开关就执行，执行完再按服务端实际状态回正
             if (toggleAction) {
                 const done = await this.runAction(feature, { ...toggleAction, confirm: '' });
@@ -1263,6 +1284,30 @@ ${rows}
         }
     },
 
+    /** 一个功能当前是否算「已启用」（和后端可用性、直接开关型模块保持一致）。 */
+    featureEnabled(feature) {
+        if (!feature) return false;
+        try {
+            if (this.stateOf(feature.id).state !== 'ready') return false;
+            return typeof feature.isEnabled === 'function'
+                ? Boolean(feature.isEnabled())
+                : Boolean(this.getSettings()[feature.id]?.enabled);
+        } catch {
+            return false;
+        }
+    },
+
+    /** 内存优化页的分组折叠摘要：外面显示当前开了几个。 */
+    updateMemoryGroupCounts() {
+        for (const group of ['image', 'storage']) {
+            const el = document.getElementById(`stmd_memory_group_${group}_count`);
+            if (!el) continue;
+            const list = BETA_FEATURES.filter((feature) => feature.page === 'memory' && !feature.inFold && feature.memoryGroup === group);
+            const enabled = list.filter((feature) => this.featureEnabled(feature)).length;
+            el.textContent = t('beta.memoryGroup.count', { enabled, total: list.length });
+        }
+    },
+
     /** 更新一行：标签档位 + 开关可用性 + 已开功能的挂载状态。 */
     setState(feature, state) {
         const prev = this._state[feature.id];
@@ -1273,6 +1318,7 @@ ${rows}
         // 行状态挂到 DOM：样式据此决定「可用时不灰、不可用才灰」
         const row = document.querySelector(`.stmd-beta-row[data-beta="${feature.id}"], .stmd-patch[data-beta="${feature.id}"]`);
         if (row) row.dataset.state = state.state;
+        if (feature.memoryGroup) this.updateMemoryGroupCounts();
 
         // 更新没有自己的开关 / 卡片了：探测结果直接决定「这台机器装了后端」标题下的新版本横条。
         if (feature.id === 'selfUpdate') {
@@ -1354,6 +1400,11 @@ ${rows}
             this.renderDetail(feature, state.detail || '');
         }
         if (feature.inFold) this.updateFoldSummary(feature.inFold);
+        // 配套的「后台生成恢复」面板依赖 perfPatches 的探测结果：它回来后重画一次
+        if (feature.id === 'perfPatches') {
+            const recovery = BETA_FEATURES.find((item) => item.id === 'resumeGen');
+            if (recovery && this.stateOf(recovery.id).state === 'ready') this.mount(recovery, true);
+        }
     },
 
     // ── 功能面板（只在探测通过且用户开启后渲染）────────────

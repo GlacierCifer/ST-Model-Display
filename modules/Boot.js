@@ -405,20 +405,28 @@ export const BootModule = {
 
     // ── 界面 ──────────────────────────────────────────────
 
-    renderHtml() {
+    renderHtml(extraHtml = '') {
         return `
                             <div class="stmd-boot" id="stmd_boot_panel">
-                                <div class="stmd-boot-top">
-                                    <div class="stmd-boot-total" id="stmd_boot_total">${msg('boot.measuring')}</div>
+                                <details class="stmd-boot-fold" id="stmd_boot_fold">
+                                    <summary class="stmd-boot-summary">
+                                        <span class="stmd-boot-total" id="stmd_boot_total">${msg('boot.measuring')}</span>
+                                        <span class="stmd-boot-more" aria-hidden="true">
+                                            <svg class="stmd-boot-more-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5"/><path d="M9.5 2.5h5"/><path d="M12 2.5v3"/><path d="M18.6 6.2l1.3-1.3"/></svg>
+                                            <span class="stmd-boot-more-text stmd-more-closed">${msg('boot.more')}</span>
+                                            <span class="stmd-boot-more-text stmd-more-open">${msg('boot.less')}</span>
+                                        </span>
+                                    </summary>
                                     <div class="stmd-boot-actions">
                                         <button type="button" data-boot-action="copy">${msg('boot.copyLog')}</button>
                                         <button type="button" data-boot-action="clear">${msg('boot.clearRecords')}</button>
                                     </div>
-                                </div>
-                                <div class="stmd-boot-sub" id="stmd_boot_sub"></div>
-                                <div class="stmd-boot-timeline" id="stmd_boot_timeline"></div>
-                                <div class="stmd-boot-history" id="stmd_boot_history"></div>
-                                <p class="stmd-boot-note">${msg('boot.note')}</p>
+                                    <div class="stmd-boot-sub" id="stmd_boot_sub"></div>
+                                    <div class="stmd-boot-timeline" id="stmd_boot_timeline"></div>
+                                    <div class="stmd-boot-history" id="stmd_boot_history"></div>
+                                    <p class="stmd-boot-note">${msg('boot.note')}</p>
+                                    ${extraHtml}
+                                </details>
                             </div>`;
     },
 

@@ -159,6 +159,9 @@
   "beta.upgradeStepProgress": "Upgrade step {index}/{total}: {label}… (waited {seconds} s)",
   "beta.versionSeparator": ", ",
   "beta.viewUpdateNotes": "View update notes",
+  "beta.memoryGroup.count": "{enabled}/{total} enabled",
+  "beta.memoryGroup.image": "Image optimization",
+  "beta.memoryGroup.storage": "Size optimization",
   "beta.whatsNew": "What's new in this version",
   "beta.withdrawing": "Withdrawing automatically (restoring source, stopping auxiliary services)…"
 }

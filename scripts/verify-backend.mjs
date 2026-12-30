@@ -4,7 +4,7 @@
  *   npm run verify:backend
  *   node scripts/verify-backend.mjs --backend D:/path/to/stmd-server --st D:/path/to/SillyTavern
  *
- * 依次跑：路由测试、补丁支持版本审计、补丁物化/还原测试。
+ * 依次跑：路由测试、补丁支持版本审计、补丁物化/还原测试、生成捕获测试、生成提交测试、生成代理安全重试测试。
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -30,6 +30,9 @@ const steps = [
     ['后端路由测试', 'tools/test-routes.mjs', []],
     ['补丁支持版本审计', 'tools/audit-originals.mjs', []],
     ['补丁物化/还原测试', 'tools/test-materialize.mjs', ['--st', ST_SANDBOX]],
+    ['生成捕获测试', 'tools/test-gen-capture.mjs', []],
+    ['生成提交测试', 'tools/test-gen-commit.mjs', []],
+    ['生成代理安全重试测试', 'tools/test-gen-proxy.mjs', []],
 ];
 let failed = 0;
 for (const [label, script, args] of steps) {
@@ -44,4 +47,4 @@ if (failed) {
     console.error(`\n后端验证未通过：${failed} 项。`);
     process.exit(1);
 }
-console.log('\n后端验证通过：3 项。');
+console.log(`\n后端验证通过：${steps.length} 项。`);

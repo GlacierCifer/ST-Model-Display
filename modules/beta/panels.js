@@ -29,13 +29,8 @@ export const PATCH_STATUS = {
  * 前端补丁刷新页面生效，服务端补丁标「需重启」。
  * 旧的文件模式后端退回「应用 / 还原」按钮，保证兼容。
  */
-export function renderPatchesPanel(feature, module) {
-    const body = module.stateOf(feature.id).body || {};
-    const patches = body.patches || [];
-    const runtime = body.runtime === true;
-    const materialized = body.materialized === true;
-    if (!patches.length) return `<div class="stmd-beta-line">${t('betaPanels.patches.none')}</div>`;
-    const rows = patches.map((item) => {
+export function renderPatchRows(patches, { runtime = false } = {}) {
+    return (patches || []).map((item) => {
         const status = PATCH_STATUS[item.status] || { text: item.status, tone: 'idle' };
         const enabled = item.status === 'applied';
         const upstreamFixed = item.status === 'official-fixed';
@@ -69,6 +64,16 @@ export function renderPatchesPanel(feature, module) {
 ${actions}
                             </div>`;
     }).join('');
+}
+
+export function renderPatchesPanel(feature, module) {
+    const body = module.stateOf(feature.id).body || {};
+    const excluded = Array.isArray(feature.excludePatches) ? feature.excludePatches.map(String) : [];
+    const patches = (body.patches || []).filter((item) => !excluded.includes(String(item.id)));
+    const runtime = body.runtime === true;
+    const materialized = body.materialized === true;
+    if (!patches.length) return `<div class="stmd-beta-line">${t('betaPanels.patches.none')}</div>`;
+    const rows = renderPatchRows(patches, { runtime });
     const hint = runtime
         ? t('betaPanels.patches.hint.runtime')
         : (materialized
@@ -110,7 +115,7 @@ ${actions}
 }
 
 export function bindPatchesPanel(feature, module, panel) {
-    const line = panel.querySelector('#stmd_patch_line');
+    const line = panel.querySelector('#stmd_patch_line') || panel.querySelector('#stmd_recover_patch_line');
     const body = module.stateOf(feature.id).body || {};
     const runtime = body.runtime === true;
     let message = '';

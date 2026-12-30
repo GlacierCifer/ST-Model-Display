@@ -1,6 +1,7 @@
 /** 「测试中」的功能清单。新增一个后端功能：只需在这里加一条。 */
 import { AvatarOptimize } from '../AvatarOptimize.js';
 import { Backend } from '../Backend.js';
+import { FeatureHost } from '../FeatureHost.js';
 import { isLocalPage } from '../shared/net.js';
 import { requestHeaders } from '../shared/request-headers.js';
 import { t } from '../shared/messages.js';
@@ -8,11 +9,37 @@ import { SaveGzip } from '../SaveGzip.js';
 import { SettingsPersist } from '../SettingsPersist.js';
 import {
     renderPatchesPanel, bindPatchesPanel,
+    renderPatchRows,
     renderLogoPanel, bindLogoPanel,
     renderDedupePanel, bindDedupePanel,
     renderTavernUpdatePanel, bindTavernUpdatePanel,
     renderExtPanel, bindExtPanel,
 } from './panels.js';
+
+/** 归属于「后台生成恢复」的配套补丁：从「启动加速」总开关里拆出来，收进恢复面板下方。 */
+const RECOVERY_PATCH_IDS = ['chat-append-client', 'chat-append-server'];
+
+function resumeGenEnabled() {
+    try { return localStorage.getItem('stmd.genproxy.enabled') !== '0'; } catch { return true; }
+}
+
+function renderResumeGenPanel(feature, module) {
+    const perf = BETA_FEATURES.find((item) => item.id === 'perfPatches');
+    const body = perf ? (module.stateOf(perf.id).body || {}) : {};
+    const patches = (body.patches || []).filter((item) => RECOVERY_PATCH_IDS.includes(item.id));
+    if (!patches.length) return `<div class="stmd-beta-line">${t('perfLog.recover.patchesLoading')}</div>`;
+    return `<div class="stmd-beta-line">${t('perfLog.recover.patchesNote')}</div>
+                            <details class="stmd-patch-details">
+                                <summary>${t('perfLog.recover.patchesTitle', { count: patches.length })}</summary>
+                                ${renderPatchRows(patches, { runtime: body.runtime === true })}
+                                <div class="stmd-beta-line" id="stmd_recover_patch_line"></div>
+                            </details>`;
+}
+
+function bindResumeGenPanel(feature, module, panel) {
+    const perf = BETA_FEATURES.find((item) => item.id === 'perfPatches');
+    if (perf) bindPatchesPanel(perf, module, panel);
+}
 
 /**
  * 测试中的功能清单。新增一个后端功能就加一条：
@@ -114,6 +141,7 @@ export const BETA_FEATURES = [
         backend: true,
         capability: 'dedupe',
         page: 'memory',
+        memoryGroup: 'storage',
         get title() { return t('betaFeatures.dedupe.title'); },
         get note() { return t('betaFeatures.dedupe.note'); },
         probePath: '/api/plugins/tavern-tools/maintenance/status',
@@ -156,6 +184,7 @@ export const BETA_FEATURES = [
         backend: true,
         capability: 'avatar',
         page: 'memory',
+        memoryGroup: 'image',
         get title() { return t('betaFeatures.avatar.title'); },
         get note() { return t('betaFeatures.avatar.note'); },
         probePath: '/api/plugins/tavern-tools/status',
@@ -232,6 +261,7 @@ export const BETA_FEATURES = [
         capability: 'personaAvatar',
         directToggle: true,
         page: 'memory',
+        memoryGroup: 'image',
         get title() { return t('betaFeatures.avatarOptimize.title'); },
         get benefit() { return t('betaFeatures.avatarOptimize.benefit'); },
         get note() { return t('betaFeatures.avatarOptimize.note'); },
@@ -273,6 +303,7 @@ export const BETA_FEATURES = [
         backend: true,
         capability: 'bgShrink',
         page: 'memory',
+        memoryGroup: 'image',
         get title() { return t('betaFeatures.bgShrink.title'); },
         get note() { return t('betaFeatures.bgShrink.note'); },
         probePath: '/api/plugins/tavern-tools/bg-shrink/status',
@@ -311,6 +342,7 @@ export const BETA_FEATURES = [
         backend: true,
         capability: 'backupPrune',
         page: 'memory',
+        memoryGroup: 'storage',
         get title() { return t('betaFeatures.backupPrune.title'); },
         get note() { return t('betaFeatures.backupPrune.note'); },
         probePath: '/api/plugins/tavern-tools/backups/status',
@@ -362,6 +394,7 @@ export const BETA_FEATURES = [
         backend: true,
         capability: 'extClean',
         page: 'memory',
+        memoryGroup: 'storage',
         get title() { return t('betaFeatures.extClean.title'); },
         get note() { return t('betaFeatures.extClean.note'); },
         probePath: '/api/plugins/tavern-tools/extensions',
@@ -529,6 +562,39 @@ export const BETA_FEATURES = [
         needsBackend: 'tavern-tools',
     },
     {
+        // 主打功能：后台生成恢复（服务端代理 / 缓存 / 续流）+ 它的两个聊天保存增量补丁。
+        // 放在性能页最上面；开关状态仍在 localStorage（ResumeGen 用同一个键）。
+        id: 'resumeGen',
+        backend: true,
+        capability: 'generation',
+        page: 'perf',
+        alwaysMount: true,
+        get title() { return t('perfLog.recover.title'); },
+        get note() { return t('perfLog.recover.desc'); },
+        probePath: '/api/plugins/tavern-tools/health',
+        interpret: () => {
+            if (!Backend.available('0.8.131')) {
+                return {
+                    state: 'unavailable',
+                    detail: t('betaFeatures.resumeGen.oldBackend', { version: Backend.version() || t('betaFeatures.unknown') }),
+                };
+            }
+            if (!Backend.cap('generation')) return { state: 'unavailable', detail: t('betaFeatures.resumeGen.noCap') };
+            return {
+                state: 'ready',
+                detail: resumeGenEnabled() ? t('perfLog.note.recoverOn') : t('perfLog.note.recoverOff'),
+            };
+        },
+        isEnabled: resumeGenEnabled,
+        onToggle: (on) => {
+            try { localStorage.setItem('stmd.genproxy.enabled', on ? '1' : '0'); } catch { /* ignore */ }
+            void FeatureHost.applyFeatures();
+        },
+        renderPanel: (feature, module) => renderResumeGenPanel(feature, module),
+        bindPanel: (feature, module, panel) => bindResumeGenPanel(feature, module, panel),
+        needsBackend: 'tavern-tools',
+    },
+    {
         // 酒馆本体性能补丁：跟 iOS 那两个 bug 修复分开列，放在「性能优化」页签里。
         // 每一项都是改酒馆自己源码的补丁；按「应用 / 还原」单独开关，关掉 = 从源码里去掉这段改动。
         id: 'perfPatches',
@@ -536,12 +602,13 @@ export const BETA_FEATURES = [
         capability: 'perfPatches',
         group: 'perf',
         page: 'perf',
+        excludePatches: RECOVERY_PATCH_IDS,
         get title() { return t('betaFeatures.perfPatches.title'); },
         get note() { return t('betaFeatures.perfPatches.note'); },
         probePath: '/api/plugins/tavern-tools/patches?group=perf',
         interpret: (body) => {
             if (!body || body.ok !== true) return { state: 'bad' };
-            const list = body.patches || [];
+            const list = (body.patches || []).filter((item) => !RECOVERY_PATCH_IDS.includes(item.id));
             const applied = list.filter((item) => item.status === 'applied').length;
             const unsupported = list.filter((item) => item.status === 'unsupported').length;
             const compatible = list.length - unsupported;
@@ -570,7 +637,7 @@ export const BETA_FEATURES = [
             label: enabled ? t('betaFeatures.perfPatches.toggleOn') : t('betaFeatures.perfPatches.toggleOff'),
             path: '/api/plugins/tavern-tools/patches/group',
             method: 'POST',
-            body: { group: 'perf', enabled },
+            body: { group: 'perf', enabled, exclude: RECOVERY_PATCH_IDS },
             refresh: true,
         }),
         renderPanel: (feature, module) => renderPatchesPanel(feature, module),

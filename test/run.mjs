@@ -18,7 +18,10 @@ import { classifyProbe, classifyHttp, versionAtLeast, BETA_FEATURES, BetaModule,
 import { renderTavernUpdatePanel } from '../modules/beta/panels.js';
 import { featureRowHtml } from '../modules/beta/render.js';
 import { BootModule, extensionDir } from '../modules/Boot.js';
-import { ResumeGen, installFetchWrapper, unmountFetchWrapper } from '../modules/ResumeGen.js';
+import {
+    ResumeGen, installFetchWrapper, unmountFetchWrapper,
+    buildRequestMeta, messageFingerprint, reconcileCapture, nudgeResumeStreams, chatHasCapture,
+} from '../modules/ResumeGen.js';
 import {
     pendingForChat, noteGenerationStarted, noteGenerationEnded, genRuntime,
     writePending, readPending, consumePending,
@@ -810,8 +813,8 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     // 启动加速补丁归性能页，iOS 修复归显示优化
     assert.deepEqual(
         BETA_FEATURES.filter((feature) => feature.page === 'perf').map((feature) => feature.id),
-        ['perfPatches', 'saveGzip', 'settingsPersist'],
-        '性能页逐项开关顺序：启动加速补丁 → 保存设置压缩 → 设置跨会话复用',
+        ['resumeGen', 'perfPatches', 'saveGzip', 'settingsPersist'],
+        '性能页逐项开关顺序：后台生成恢复 → 启动加速补丁 → 保存设置压缩 → 设置跨会话复用',
     );
     // 保存压缩 / 设置复用：只保留一个开关，真实状态来自模块本身
     for (const id of ['saveGzip', 'settingsPersist', 'avatarOptimize']) {
@@ -831,11 +834,114 @@ test('测试中的页签：更新归 pinned 声明但嵌入后端模式块，启
     assert.equal(ios.page, 'display', 'iOS 修复应在显示优化页');
     assert.ok(ios.probePath.includes('group=ios'), 'iOS 修复应只取 ios 组');
     assert.ok(perf.probePath.includes('group=perf'), '启动加速应只取 perf 组');
+    assert.deepEqual(perf.excludePatches, ['chat-append-client', 'chat-append-server'], '聊天保存增量补丁应归到后台生成恢复下面，不跟随启动加速总开关');
+    assert.equal(perf.toggleAction(false).body.exclude.length, 2, '启动加速总开关要把这两个补丁排除在外');
+    const recover = BETA_FEATURES.find((feature) => feature.id === 'resumeGen');
+    assert.equal(recover.page, 'perf');
+    assert.equal(recover.alwaysMount, true, '关闭恢复开关时配套补丁面板也要可见');
+    assert.equal(typeof recover.renderPanel, 'function');
+    assert.equal(typeof recover.bindPanel, 'function');
+    assert.equal(typeof recover.onToggle, 'function');
     for (const feature of BETA_FEATURES) {
         if (['selfUpdate', 'perfPatches', 'saveGzip', 'settingsPersist', 'patchMode', 'tavernUpdate'].includes(feature.id)) continue;
         if (feature.page === 'display' || feature.page === 'perf') continue;
         assert.equal(feature.page, 'memory', `${feature.id} 应在内存优化页`);
     }
+});
+
+test('后台生成恢复：配套补丁折叠默认收起（和其他折叠一致，不单独记忆状态）', () => {
+    const recover = BETA_FEATURES.find((feature) => feature.id === 'resumeGen');
+    const module = {
+        stateOf: () => ({
+            body: {
+                runtime: true,
+                patches: [
+                    { id: 'chat-append-client', status: 'applied' },
+                    { id: 'chat-append-server', status: 'applied' },
+                ],
+            },
+        }),
+    };
+    const html = recover.renderPanel(recover, module);
+    assert.ok(html.includes('<details class="stmd-patch-details">'));
+    assert.ok(!/<details class="stmd-patch-details"[^>]*\bopen\b/.test(html), '配套补丁默认收起');
+});
+
+test('后台生成恢复：最低后端版本 0.8.131（面板门槛与中英文提示同步）', async () => {
+    const recover = BETA_FEATURES.find((feature) => feature.id === 'resumeGen');
+    await withGlobals({
+        localStorage: fakeStorage(),
+        SillyTavern: { getContext: () => ({ getCurrentLocale: () => 'zh-cn' }) },
+    }, () => {
+        Backend.note('0.8.130', { generation: { available: true } });
+        const old = recover.interpret({});
+        assert.equal(old.state, 'unavailable', '低于 0.8.131 要提示后端过旧');
+        assert.match(old.detail, /0\.8\.131/, '提示文案要写清新门槛');
+        Backend.note('0.8.131', { generation: { available: true } });
+        assert.equal(recover.interpret({}).state, 'ready', '0.8.131 起才可用');
+    });
+    const zh = JSON.parse(readFileSync(new URL('../modules/messages/zh/betaFeatures.json', import.meta.url), 'utf8'));
+    const en = JSON.parse(readFileSync(new URL('../modules/messages/en/betaFeatures.json', import.meta.url), 'utf8'));
+    assert.match(zh['betaFeatures.resumeGen.oldBackend'], /0\.8\.131/);
+    assert.match(en['betaFeatures.resumeGen.oldBackend'], /0\.8\.131/);
+});
+
+test('后台生成恢复：低于 0.8.131 的后端即使能力表说可用也不接管生成请求', async () => {
+    const storage = fakeStorage({
+        'stmd.backend.v2': JSON.stringify({
+            version: '0.8.130', caps: { generation: { available: true } },
+            checkedAt: Date.now(), absentUntil: 0, result: 'ok',
+        }),
+    });
+    const calls = [];
+    const original = async (url) => { calls.push(String(url)); return new Response('{}', { status: 200 }); };
+    const ctx = { chatId: 'chat-old', chat: [], name2: '', getRequestHeaders: () => ({}), saveChat: async () => {} };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: original },
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        noteGenerationStarted('normal', false);
+        installFetchWrapper();
+        try {
+            await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
+            assert.deepEqual(calls, ['/api/backends/chat-completions/generate'], '不接管，直接走原地址（避免旧后端协议不匹配）');
+            assert.equal(storage.getItem('stmd.gen.pending'), null, '不写 pending');
+        } finally {
+            unmountFetchWrapper();
+        }
+    });
+});
+
+test('内存优化分组：三个图像优化、三个体积优化（含去重）各收进一个折叠', () => {
+    const memory = BETA_FEATURES.filter((feature) => feature.page === 'memory');
+    assert.deepEqual(
+        memory.filter((feature) => feature.memoryGroup === 'image').map((feature) => feature.id),
+        ['avatar', 'avatarOptimize', 'bgShrink'],
+    );
+    assert.deepEqual(
+        memory.filter((feature) => feature.memoryGroup === 'storage').map((feature) => feature.id),
+        ['dedupe', 'backupPrune', 'extClean'],
+    );
+    assert.equal(memory.find((feature) => feature.id === 'dedupe').memoryGroup, 'storage', '去重并入体积优化');
+});
+
+test('启动测速默认只露完全稳定时间一行，其余内容与卡顿排行收进同一个折叠', () => {
+    const html = BootModule.renderHtml('<div id="stmd_perflog"></div>');
+    assert.ok(html.includes('id="stmd_boot_fold"'), '要有折叠容器');
+    assert.ok(html.includes('<span class="stmd-boot-total" id="stmd_boot_total">'), '总时间在 summary 里');
+    assert.ok(html.indexOf('stmd_boot_total') < html.indexOf('stmd-boot-actions'), '总时间在折叠内容之前');
+    assert.ok(html.includes('id="stmd_boot_timeline"'));
+    assert.ok(html.includes('id="stmd_perflog"'), '传入的卡顿排行要放进同一个折叠');
+    assert.ok(html.indexOf('stmd_perflog') < html.indexOf('</details>'), '卡顿排行必须在折叠内部');
+    assert.ok(!/<details[^>]*id="stmd_boot_fold"[^>]*\bopen\b/.test(html), '默认收起');
+    // 右侧展开提示是一个带秒表图标的小徽章，不用箭头
+    assert.ok(html.includes('class="stmd-boot-more"'), '折叠摘要右侧要有图标徽章');
+    assert.ok(html.includes('class="stmd-boot-more-icon"'), '徽章内要有独立的小图标');
+    assert.ok(html.includes('stmd-more-closed') && html.includes('stmd-more-open'), '展开/收起两种文字都预留，由 CSS 切换');
+    assert.ok(!/stmd_boot_fold[\s\S]{0,600}▸/.test(html), '启动速度折叠不再用箭头');
 });
 
 test('酒馆本体升级说明：写明只支持 git checkout 的酒馆（zip / 手动拷贝不行，Docker 走镜像）', () => {
@@ -1051,7 +1157,7 @@ test('停止通知：不清 pending（清掉看门狗就查不到服务端状态
 
 /** 让 Backend.available('0.8.2') 为真（recover / watchdog 的第一步）。 */
 const readyBackendState = () => JSON.stringify({
-    version: '0.8.70', caps: { generation: { available: true } },
+    version: '0.8.131', caps: { generation: { available: true } },
     checkedAt: Date.now(), absentUntil: 0, result: 'ok',
 });
 
@@ -1082,6 +1188,7 @@ test('后台生成恢复：正常读完后消费 pending，不会把旧捕获留
         window: { fetch: originalFetch },
         fetch: fetchStub,
     }, async () => {
+        noteGenerationStarted('normal', false);
         installFetchWrapper();
         try {
             const response = await window.fetch('/api/backends/chat-completions/generate', {
@@ -1093,6 +1200,10 @@ test('后台生成恢复：正常读完后消费 pending，不会把旧捕获留
             const sent = calls.find((call) => call.url.includes('/gen-proxy'));
             assert.ok(sent, '生成请求应转给插件代理');
             assert.equal(sent.init.headers['x-tt-chat'], 'chat-1');
+            const requestMeta = JSON.parse(decodeURIComponent(sent.init.headers['x-tt-meta']));
+            assert.equal(requestMeta.type, 'normal', '生成类型要随锚点发给服务端');
+            assert.equal(requestMeta.index, 0, '普通生成锚点是回复将落入的位置');
+            assert.equal(pending.meta?.type, 'normal', 'pending 里也要留锚点，页面被杀后能按它放回原位');
 
             await response.text(); // 模拟酒馆正常把这次响应读完
             await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1103,6 +1214,7 @@ test('后台生成恢复：正常读完后消费 pending，不会把旧捕获留
             const saved = await window.fetch('/api/chats/save', { method: 'POST', body: '{}' });
             assert.equal(saved.ok, true);
             assert.equal(storage.getItem('stmd.gen.pending'), null, '保存成功后才清 pending');
+            await new Promise((resolve) => setTimeout(resolve, 10)); // 等 ack 确认
             assert.equal(storage.getItem('stmd.gen.recovered'), pending.id, '保存成功才标为已处理');
 
             // text-completions 的流也是 SSE：必须标成 chat 让捕获器解析 choices[0].text。
@@ -1113,6 +1225,47 @@ test('后台生成恢复：正常读完后消费 pending，不会把旧捕获留
             await second.text();
             await new Promise((resolve) => setTimeout(resolve, 10));
             await window.fetch('/api/chats/save', { method: 'POST', body: '{}' });
+        } finally {
+            unmountFetchWrapper();
+        }
+    });
+});
+
+test('后台生成恢复：切后台时代理请求网络失败，不能 ack 捕获，也不能直连重发', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-net', chat: [], name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const originalCalls = [];
+    const ackCalls = [];
+    const originalFetch = async (url) => {
+        originalCalls.push(String(url));
+        if (String(url).includes('/gen-proxy')) throw new TypeError('Load failed');
+        return new Response('{}', { status: 200 });
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: originalFetch },
+        setTimeout: () => 0,
+        fetch: async (url) => {
+            if (String(url).includes('/generation/ack')) ackCalls.push(String(url));
+            return new Response('{}', { status: 200 });
+        },
+    }, async () => {
+        noteGenerationStarted('normal', false);
+        installFetchWrapper();
+        try {
+            await assert.rejects(
+                () => window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' }),
+                /Load failed/,
+            );
+            assert.equal(originalCalls.filter((u) => u.includes('/gen-proxy')).length, 1, '代理请求只发一次');
+            assert.equal(originalCalls.filter((u) => u.includes('/api/backends/')).length, 0, '不得回退直连重发（会二次调用模型）');
+            assert.equal(ackCalls.length, 0, '不得删掉捕获');
+            assert.ok(storage.getItem('stmd.gen.pending'), 'pending 要保留，等页面恢复后找回');
         } finally {
             unmountFetchWrapper();
         }
@@ -1143,6 +1296,7 @@ test('后台生成恢复：聊天增量保存 /api/chats/append 成功也算落�
         window: { fetch: originalFetch },
         fetch: async () => new Response('{}', { status: 200 }),
     }, async () => {
+        noteGenerationStarted('normal', false);
         installFetchWrapper();
         try {
             const response = await window.fetch('/api/backends/chat-completions/generate', {
@@ -1158,6 +1312,7 @@ test('后台生成恢复：聊天增量保存 /api/chats/append 成功也算落�
             const saved = await window.fetch('/api/chats/append', { method: 'POST', body: '{}' });
             assert.equal(saved.ok, true);
             assert.equal(storage.getItem('stmd.gen.pending'), null, 'append 成功也要清 pending');
+            await new Promise((resolve) => setTimeout(resolve, 10)); // 等 ack 确认
             assert.equal(storage.getItem('stmd.gen.recovered'), pending.id, 'append 成功也要标为已恢复');
         } finally {
             unmountFetchWrapper();
@@ -1200,6 +1355,7 @@ test('后台生成恢复：收尾保存失败（断网被 saveChat 吞掉）时�
         document: { body: { dataset: {} } },
         fetch: async () => new Response('{}', { status: 200 }),
     }, async () => {
+        noteGenerationStarted('normal', false);
         installFetchWrapper();
         try {
             const response = await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
@@ -1252,8 +1408,13 @@ test('后台生成恢复：旧 pending（早于最后一条 user 消息）不能
         document: { getElementById: () => null, querySelector: () => null },
         fetch: async (url) => {
             calls.push(String(url));
-            if (String(url).includes('/generation/get')) {
-                return jsonReply({ ok: true, id: 'old-capture', status: 'ok', text: '旧回复', finishedAt: Date.now() });
+            if (String(url).includes('/generation/sync')) {
+                return jsonReply({
+                    ok: true, items: [{
+                        id: 'old-capture', status: 'ok', text: '旧回复', finishedAt: Date.now(),
+                        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(chat[0]) },
+                    }],
+                });
             }
             return new Response('{}', { status: 404 });
         },
@@ -1261,7 +1422,7 @@ test('后台生成恢复：旧 pending（早于最后一条 user 消息）不能
         await ResumeGen.recover();
         assert.equal(chat.length, before, '旧捕获不能被追加成新的 assistant 消息');
         assert.equal(chat[chat.length - 1].mes, '刚发的新问题');
-        assert.equal(calls.some((url) => url.includes('/generation/get')), false, '早于新消息的旧 pending 不能拿去查恢复');
+        assert.equal(calls.some((url) => url.includes('/generation/sync')), true, '回来先按聊天拉取捕获列表');
     });
 });
 
@@ -1363,7 +1524,7 @@ test('后台生成恢复：quiet 辅助生成不接管、不写 pending', async 
     });
 });
 
-test('后台生成恢复：上游 502 不重发；代理自己的错误（带 x-tt-proxy-error）才回退原地址', async () => {
+test('后台生成恢复：上游 502 不重发；只有带 safe-retry 的代理错误才回退原地址，504 无 safe-retry 保留捕获/pending', async () => {
     const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
     const ctx = {
         chatId: 'chat-1', chat: [], name2: '角色', groupId: null,
@@ -1371,11 +1532,15 @@ test('后台生成恢复：上游 502 不重发；代理自己的错误（带 x-
     };
     let mode = 'upstream-502';
     const calls = [];
+    const ackCalls = [];
     const original = async (url) => {
         calls.push(String(url));
         const viaProxy = String(url).includes('/gen-proxy');
         if (viaProxy && mode === 'upstream-502') return new Response('{"error":{"message":"bad gateway"}}', { status: 502 });
-        if (viaProxy && mode === 'proxy-error') return new Response('{}', { status: 504, headers: { 'x-tt-proxy-error': '1' } });
+        if (viaProxy && mode === 'proxy-error') {
+            return new Response('{}', { status: 504, headers: { 'x-tt-proxy-error': '1', 'x-tt-proxy-safe-retry': '1' } });
+        }
+        if (viaProxy && mode === 'proxy-unsafe') return new Response('{}', { status: 504, headers: { 'x-tt-proxy-error': '1' } });
         return new Response('{}', { status: 200 });
     };
     await withGlobals({
@@ -1383,8 +1548,13 @@ test('后台生成恢复：上游 502 不重发；代理自己的错误（带 x-
         SillyTavern: { getContext: () => ctx },
         location: { href: 'http://localhost/' },
         window: { fetch: original },
-        fetch: async () => new Response('{}', { status: 200 }),
+        setTimeout: () => 0,
+        fetch: async (url) => {
+            if (String(url).includes('/generation/ack')) ackCalls.push(String(url));
+            return new Response('{}', { status: 200 });
+        },
     }, async () => {
+        noteGenerationStarted('normal', false);
         installFetchWrapper();
         try {
             const first = await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
@@ -1397,8 +1567,316 @@ test('后台生成恢复：上游 502 不重发；代理自己的错误（带 x-
             assert.equal(calls.length, 3);
             assert.match(calls[1], /\/gen-proxy\?/);
             assert.equal(calls[2], '/api/backends/chat-completions/generate', '代理自己的错才回退原地址');
+
+            // 504 代理错误但没有 x-tt-proxy-safe-retry：不能直连重发（可能模型已经在上游生成），
+            // 错误响应原样交给酒馆显示失败；捕获和 pending 都要保留给恢复。
+            const acksBefore = ackCalls.length;
+            mode = 'proxy-unsafe';
+            const third = await window.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: '{}' });
+            assert.equal(third.status, 504);
+            assert.equal(calls.length, 4, '没有 safe-retry 头的代理错误不能直连重发');
+            assert.match(calls[3], /\/gen-proxy\?/);
+            assert.ok(storage.getItem('stmd.gen.pending'), '捕获与 pending 要保留，等页面恢复后找回');
+            assert.equal(ackCalls.length, acksBefore, '不能 ack 删掉捕获');
         } finally {
             unmountFetchWrapper();
+        }
+    });
+});
+
+test('后台生成恢复：流式正常读完时 MESSAGE_RECEIVED 给消息打 stmdGenFinal（保存前写入）', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-final', chat: [{ is_user: true, mes: '问题', send_date: new Date(Date.now() - 5000).toISOString() }],
+        name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const sse = 'data: {"choices":[{"delta":{"content":"正常读完"}}]}\n\ndata: [DONE]\n\n';
+    const original = async () => new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: original },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        noteGenerationStarted('normal', false);
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"stream":true}',
+            });
+            const pending = JSON.parse(storage.getItem('stmd.gen.pending') || 'null');
+            assert.ok(pending?.id, '请求发出后应写入 pending');
+            assert.equal(await response.text(), sse);
+            await new Promise((resolve) => setImmediate(resolve));
+            // 酒馆流式收尾：先 syncMesToSwipe，再 emit MESSAGE_RECEIVED，最后才 saveChatConditional。
+            const message = {
+                is_user: false, name: '角色', mes: '正常读完', extra: { reasoning: '' },
+                swipes: ['正常读完'], swipe_id: 0, swipe_info: [{ extra: {} }],
+            };
+            ctx.chat.push(message);
+            resumeGenHandlers['message_received'](ctx.chat.length - 1);
+            assert.equal(message.extra.stmdGenId, pending.id);
+            assert.equal(message.extra.stmdGenFinal, true, '正常读完要在保存前打完成标记');
+            assert.equal(message.swipe_info[0].extra.stmdGenId, pending.id, '当前滑动槽也要带捕获 id');
+            assert.equal(message.swipe_info[0].extra.stmdGenFinal, true, '当前滑动槽也要同步完成标记');
+        } finally {
+            unmountFetchWrapper();
+            genRuntime.unsaved = null;
+        }
+    });
+});
+
+test('后台生成恢复：流中断没正常结束，MESSAGE_RECEIVED 不能打 stmdGenFinal', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-broken', chat: [{ is_user: true, mes: '问题', send_date: new Date(Date.now() - 5000).toISOString() }],
+        name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const enc = new TextEncoder();
+    let firstSent = false;
+    const original = async (url) => {
+        if (String(url).includes('/generation/raw')) return new Response('{}', { status: 404 });
+        return new Response(new ReadableStream({
+            pull(controller) {
+                if (!firstSent) {
+                    firstSent = true;
+                    controller.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"半截"}}]}\n\n'));
+                } else {
+                    controller.error(new Error('network down'));
+                }
+            },
+        }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: original },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        noteGenerationStarted('normal', false);
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"stream":true}',
+            });
+            await assert.rejects(() => response.text(), /network down|raw resume/);
+            const pending = JSON.parse(storage.getItem('stmd.gen.pending') || 'null');
+            assert.ok(pending?.id, '中断时 pending 要保留给恢复');
+            const message = {
+                is_user: false, name: '角色', mes: '半截', extra: {},
+                swipes: ['半截'], swipe_id: 0, swipe_info: [{ extra: {} }],
+            };
+            ctx.chat.push(message);
+            resumeGenHandlers['message_received'](ctx.chat.length - 1);
+            assert.equal(message.extra.stmdGenId, pending.id);
+            assert.notEqual(message.extra.stmdGenFinal, true, '中断/半截不能打完成标记');
+            assert.notEqual(message.swipe_info[0].extra.stmdGenFinal, true);
+        } finally {
+            unmountFetchWrapper();
+            genRuntime.unsaved = null;
+        }
+    });
+});
+
+test('后台生成恢复：非流式 JSON 成功响应也给消息打 stmdGenFinal', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-json', chat: [{ is_user: true, mes: '问题', send_date: new Date(Date.now() - 5000).toISOString() }],
+        name2: '角色', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const body = '{"choices":[{"message":{"content":"非流式回复"}}]}';
+    const original = async () => new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: original },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        noteGenerationStarted('normal', false);
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"stream":false}',
+            });
+            const pending = JSON.parse(storage.getItem('stmd.gen.pending') || 'null');
+            assert.ok(pending?.id, '请求发出后应写入 pending');
+            assert.equal(await response.text(), body);
+            await new Promise((resolve) => setImmediate(resolve));
+            const message = {
+                is_user: false, name: '角色', mes: '非流式回复', extra: {},
+                swipes: ['非流式回复'], swipe_id: 0, swipe_info: [{ extra: {} }],
+            };
+            ctx.chat.push(message);
+            resumeGenHandlers['message_received'](ctx.chat.length - 1);
+            assert.equal(message.extra.stmdGenId, pending.id);
+            assert.equal(message.extra.stmdGenFinal, true, '非流式成功响应也要有等效完成标记');
+            assert.equal(message.swipe_info[0].extra.stmdGenFinal, true);
+        } finally {
+            unmountFetchWrapper();
+            genRuntime.unsaved = null;
+        }
+    });
+});
+
+test('后台生成恢复：原流断掉时从已交付字节续读原始 SSE，拼回同一条响应流', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const enc = new TextEncoder();
+    const first = 'data: {"choices":[{"delta":{"content":"前"}}]}\n\n';
+    const rest = 'data: {"choices":[{"delta":{"content":"后"}}]}\n\ndata: [DONE]\n\n';
+    const firstBytes = enc.encode(first);
+    const restBytes = enc.encode(rest);
+    const frame = (bytes) => {
+        const out = new Uint8Array(4 + bytes.length);
+        new DataView(out.buffer).setUint32(0, bytes.length);
+        out.set(bytes, 4);
+        return out;
+    };
+    const endFrame = new Uint8Array([0xff, 0xff, 0xff, 0xff]);
+    const rawBody = new Uint8Array(frame(restBytes).length + endFrame.length);
+    rawBody.set(frame(restBytes), 0);
+    rawBody.set(endFrame, frame(restBytes).length);
+    let firstSent = false;
+    const upstream = new Response(new ReadableStream({
+        pull(controller) {
+            if (!firstSent) {
+                firstSent = true;
+                controller.enqueue(firstBytes);
+            } else {
+                controller.error(new Error('network down'));
+            }
+        },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    const rawRequests = [];
+    const originalFetchStub = async (url) => {
+        const target = String(url);
+        if (target.includes('/generation/raw')) {
+            rawRequests.push(target);
+            return new Response(rawBody, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+        }
+        return upstream;
+    };
+    const ctx = {
+        chatId: 'chat-raw', chat: [], name2: '角色',
+        getRequestHeaders: () => ({}), saveChat: async () => {},
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: originalFetchStub },
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        noteGenerationStarted('normal', false);
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            const text = await response.text();
+            assert.equal(text, first + rest, '原流 + 续读原始字节要拼成完整响应');
+            assert.ok(rawRequests.length >= 1, '断流后应请求 /generation/raw');
+            const offset = Number(new URL(rawRequests[0], 'http://localhost').searchParams.get('offset'));
+            assert.equal(offset, firstBytes.length, '续读 offset 必须是已经交付给酒馆的字节数');
+        } finally {
+            unmountFetchWrapper();
+            genRuntime.unsaved = null;
+        }
+    });
+});
+
+test('后台生成恢复：切回前台主动中止挂起的旧流，从已交付字节续上（不等读流报错）', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const enc = new TextEncoder();
+    const first = 'data: {"choices":[{"delta":{"content":"前"}}]}\n\n';
+    const rest = 'data: {"choices":[{"delta":{"content":"后"}}]}\n\ndata: [DONE]\n\n';
+    const firstBytes = enc.encode(first);
+    const restBytes = enc.encode(rest);
+    const frame = (bytes) => {
+        const out = new Uint8Array(4 + bytes.length);
+        new DataView(out.buffer).setUint32(0, bytes.length);
+        out.set(bytes, 4);
+        return out;
+    };
+    const rawBody = new Uint8Array(frame(restBytes).length + 4);
+    rawBody.set(frame(restBytes), 0);
+    rawBody.set([0xff, 0xff, 0xff, 0xff], frame(restBytes).length);
+    let firstSent = false;
+    const originalFetchStub = async (url, init = {}) => {
+        const target = String(url);
+        if (target.includes('/generation/raw')) {
+            return new Response(rawBody, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+        }
+        return new Response(new ReadableStream({
+            start(controller) {
+                init.signal?.addEventListener?.('abort', () => {
+                    try { controller.error(new DOMException('Aborted', 'AbortError')); } catch { /* ignore */ }
+                }, { once: true });
+            },
+            pull(controller) {
+                if (!firstSent) {
+                    firstSent = true;
+                    controller.enqueue(firstBytes);
+                    return undefined;
+                }
+                // 模拟切后台：旧连接既不结束也不报错，一直挂着
+                return new Promise(() => {});
+            },
+            cancel() { /* ignore */ },
+        }, { highWaterMark: 0 }), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+        });
+    };
+    const ctx = {
+        chatId: 'chat-nudge', chat: [], name2: '角色',
+        getRequestHeaders: () => ({}), saveChat: async () => {},
+    };
+    const wrappedFetch = async (url, init = {}) => originalFetchStub(url, init);
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        location: { href: 'http://localhost/' },
+        window: { fetch: wrappedFetch },
+        AbortController: globalThis.AbortController,
+        fetch: async () => new Response('{}', { status: 200 }),
+    }, async () => {
+        noteGenerationStarted('normal', false);
+        installFetchWrapper();
+        try {
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            const reader = response.body.getReader();
+            const firstRead = await reader.read();
+            assert.equal(new TextDecoder().decode(firstRead.value), first);
+            // 这里旧流会一直挂着：切回前台时主动 nudge，应中止旧流并从 offset 续上
+            nudgeResumeStreams();
+            let text = '';
+            const decoder = new TextDecoder();
+            for (;;) {
+                const { done, value } = await Promise.race([
+                    reader.read(),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('nudge 后仍挂起')), 2000)),
+                ]);
+                if (done) break;
+                text += decoder.decode(value, { stream: true });
+            }
+            assert.equal(text, rest, 'nudge 后应续上剩余字节');
+        } finally {
+            unmountFetchWrapper();
+            genRuntime.unsaved = null;
         }
     });
 });
@@ -1423,6 +1901,7 @@ test('后台生成恢复：群聊也带 x-tt-chat（generation/latest 索引不�
         window: { fetch: original },
         fetch: async () => new Response('{}', { status: 200 }),
     }, async () => {
+        noteGenerationStarted('normal', false);
         installFetchWrapper();
         try {
             const response = await window.fetch('/api/backends/chat-completions/generate', {
@@ -1439,49 +1918,890 @@ test('后台生成恢复：群聊也带 x-tt-chat（generation/latest 索引不�
     });
 });
 
-test('后台生成恢复：占位消息 "..." 回来也能补上，swipes 同步更新', async () => {
-    const storage = fakeStorage({
-        'stmd.backend.v2': readyBackendState(),
-        'stmd.gen.pending': JSON.stringify({ id: 'cap-placeholder', chatId: 'chat-1', startedAt: Date.now() - 1000 }),
-    });
-    const chat = [{
-        is_user: false, is_system: false, name: '角色', mes: '...',
-        swipes: ['...'], swipe_id: 0, swipe_info: [{}], extra: {},
-    }];
-    let saved = 0;
+test('后台生成恢复：按锚点用酒馆自己的 saveReply 写回普通回复并打捕获标记', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(Date.now() - 5000).toISOString() };
+    const chat = [user];
     const ctx = {
-        chatId: 'chat-1', chat, name2: '角色',
+        chatId: 'chat-1', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
         getRequestHeaders: () => ({}),
+        saveReply: async (params) => {
+            savedParams.push(params);
+            chat.push({
+                is_user: false, name: ctx.name2, mes: params.getMessage, extra: {},
+                swipes: [params.getMessage], swipe_id: 0, swipe_info: [{}],
+                send_date: new Date().toISOString(),
+            });
+        },
         saveChat: async () => { saved += 1; },
         stopGeneration: () => { throw new Error('不应打断'); },
     };
-    const fakeEl = () => ({ style: {}, appendChild() {}, addEventListener() {}, remove() {} });
-    const documentStub = {
-        getElementById: () => null,
-        querySelector: () => null,
-        createElement: fakeEl,
-        body: { appendChild() {}, dataset: {} },
+    let saved = 0;
+    const savedParams = [];
+    const meta = buildRequestMeta(ctx, 'normal');
+    const item = {
+        id: 'cap-normal', status: 'ok', text: '新的回复正文', reasoning: '想一下',
+        startedAt: Date.now() - 4000, finishedAt: Date.now(), meta,
     };
     await withGlobals({
         localStorage: storage,
         SillyTavern: { getContext: () => ctx },
-        document: documentStub,
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: {} } },
         setTimeout: () => 0,
         fetch: async (url) => {
-            if (String(url).includes('/generation/get')) {
-                return jsonReply({
-                    ok: true, id: 'cap-placeholder', status: 'ok',
-                    text: '后台补全的一段正文', finishedAt: Date.now(),
-                });
-            }
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) return jsonReply({ ok: true, id: item.id, expiresAt: Date.now() + 30000 });
+            if (u.includes('/generation/release')) return jsonReply({ ok: true });
+            if (u.includes('/generation/ack')) return jsonReply({ ok: true });
             return new Response('{}', { status: 404 });
         },
     }, async () => {
         await ResumeGen.recover();
-        assert.equal(chat[0].mes, '后台补全的一段正文', '占位 "..." 也应自动补上');
-        assert.equal(chat[0].swipes[0], '后台补全的一段正文', 'swipes 要一起更新，不能还留着 "..."');
-        assert.equal(saved, 1, '补全后要保存聊天');
-        genRuntime.unsaved = null; // 这个用例没有 fetch 观察器确认，清掉状态免得漏到后面的用例
+        assert.equal(chat.length, 2, '应在 user 后追加一条回复');
+        assert.equal(chat[1].mes, '新的回复正文');
+        assert.equal(chat[1].extra.stmdGenId, 'cap-normal', '要打捕获 id 标记，换设备也不重复补');
+        assert.equal(savedParams.length, 1);
+        assert.equal(savedParams[0].type, 'normal', '普通回复走酒馆 saveReply 的 normal 流程');
+        assert.equal(savedParams[0].reasoning, '想一下');
+        assert.ok(saved >= 1, '写回后要保存聊天');
+        genRuntime.unsaved = null;
+    });
+});
+
+test('后台生成恢复：重新生成/swipe/继续只放回原位，聊天变了就报冲突', () => {
+    const user = { is_user: true, mes: '问', name: '我', send_date: '2026-12-30T09:00:00.000Z' };
+    const oldReply = { is_user: false, mes: '旧回复', name: '角色', swipes: ['旧回复'], swipe_id: 0, extra: {} };
+    const metaRegen = {
+        type: 'regenerate', index: 1,
+        prevFp: messageFingerprint(user), replacedFp: messageFingerprint(oldReply),
+    };
+    const regen = reconcileCapture({ meta: metaRegen }, { chat: [user, oldReply] });
+    assert.equal(regen.action, 'apply');
+    assert.equal(regen.mode, 'normal');
+    assert.equal(regen.removeOld, true, '重新生成要先删掉被替换的旧回复');
+    assert.equal(reconcileCapture({ meta: metaRegen }, { chat: [user, { ...oldReply, mes: '被我改过' }] }).action, 'conflict');
+
+    const target = { is_user: false, mes: '原文', name: '角色', swipes: ['原文'], swipe_id: 0, extra: {} };
+    const metaSwipe = { type: 'swipe', index: 0, targetFp: messageFingerprint(target), swipeCount: 1 };
+    assert.equal(reconcileCapture({ meta: metaSwipe }, { chat: [target] }).mode, 'swipe');
+    assert.equal(reconcileCapture({ meta: metaSwipe }, { chat: [{ ...target, swipes: ['原文', '另一个'] }] }).action, 'conflict');
+
+    const metaContinue = { type: 'continue', index: 0, targetFp: messageFingerprint(target) };
+    assert.equal(reconcileCapture({ meta: metaContinue }, { chat: [target] }).mode, 'continue');
+    assert.equal(reconcileCapture({ meta: { ...metaContinue, targetFp: 'nope' } }, { chat: [target] }).action, 'conflict');
+
+    const metaNormal = { type: 'normal', index: 1, prevFp: messageFingerprint(user) };
+    assert.equal(reconcileCapture({ meta: metaNormal }, { chat: [user] }).mode, 'normal');
+    assert.equal(reconcileCapture({ meta: metaNormal }, { chat: [user, { is_user: true, mes: '新问题' }] }).action, 'conflict');
+
+    // 半截/占位自愈：页面没被杀但流断了，酒馆已经把占位或半截回复放进聊天
+    const placeholder = { is_user: false, mes: '...', name: '角色', swipes: ['...'], swipe_id: 0, extra: {} };
+    const normalPartial = reconcileCapture(
+        { text: '完整的新回复正文', meta: metaNormal },
+        { chat: [user, placeholder] },
+    );
+    assert.equal(normalPartial.action, 'apply');
+    assert.equal(normalPartial.removeOld, true, '占位回复应被替换');
+    const half = { is_user: false, mes: '完整的新', name: '角色', swipes: ['完整的新'], swipe_id: 0, extra: {} };
+    assert.equal(reconcileCapture({ text: '完整的新回复正文', meta: metaNormal }, { chat: [user, half] }).removeOld, true, '半截前缀应被替换');
+    assert.equal(reconcileCapture(
+        { text: '完整的新回复正文', meta: metaNormal },
+        { chat: [user, { ...half, mes: '被用户改过的半截' }] },
+    ).action, 'conflict', '被改过的半截不能静默覆盖');
+
+    const swipesHash = (arr) => { let h = 2166136261 >>> 0; const s = JSON.stringify(arr.map((x) => String(x ?? ''))); for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+    const partialSwipe = {
+        is_user: false, mes: '半截滑动', name: '角色',
+        swipes: ['原文', '半截滑动'], swipe_id: 1, extra: {},
+    };
+    const swipeMeta = {
+        type: 'swipe', index: 0, targetFp: 'old-target-fp', swipeCount: 1,
+        swipesHash: swipesHash(['原文']),
+    };
+    const swipePartial = reconcileCapture(
+        { text: '半截滑动后面的完整内容', meta: swipeMeta },
+        { chat: [partialSwipe] },
+    );
+    assert.equal(swipePartial.action, 'apply');
+    assert.equal(swipePartial.replacePartial, true, '已保存的半截 swipe 应原地替换而不是再加一条');
+    assert.equal(swipePartial.swipeCount, 1);
+
+    const continueMeta = {
+        type: 'continue', index: 0, targetFp: 'old-target-fp',
+        continueBaseLen: 2, continueBaseFp: (() => { let h = 2166136261 >>> 0; for (const ch of '原文') { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); })(),
+    };
+    const continuePartial = { is_user: false, mes: '原文半截续写', name: '角色', swipes: ['原文半截续写'], swipe_id: 0, extra: {} };
+    const cont = reconcileCapture({ text: '半截续写完成', meta: continueMeta }, { chat: [continuePartial] });
+    assert.equal(cont.action, 'apply');
+    assert.equal(cont.baseLen, 2, 'continue 要按原文长度剥离半截，再重写完整版');
+    assert.equal(reconcileCapture(
+        { text: '半截续写完成', meta: continueMeta },
+        { chat: [{ ...continuePartial, mes: '原文不是这个' }] },
+    ).action, 'conflict');
+});
+
+test('后台生成恢复：内容相同但属于旧回复或另一次捕获时，不算已经写进聊天', () => {
+    const user = { is_user: true, mes: '问', name: '我', send_date: '2026-12-30T09:00:00.000Z' };
+    const oldReply = {
+        is_user: false, mes: '同样的回复', name: '角色', send_date: '2026-12-30T09:00:05.000Z',
+        swipes: ['同样的回复'], swipe_id: 0, extra: { stmdGenId: 'old-id' },
+    };
+    const metaRegen = { type: 'regenerate', replacedFp: messageFingerprint(oldReply) };
+    const item = { id: 'new-id', text: '同样的回复', meta: metaRegen };
+    assert.equal(chatHasCapture([user, oldReply], item), false, '旧回复带着另一次捕获的 id，不能因为文字一样就当成本次已写回');
+
+    const legacyOld = { ...oldReply, extra: {} };
+    assert.equal(
+        chatHasCapture([user, legacyOld], { ...item, meta: { type: 'regenerate', replacedFp: messageFingerprint(legacyOld) } }),
+        false,
+        '旧版本生成的旧回复没有 id，但指纹正是这次要替换的旧回复，也不能当成本次已写回',
+    );
+    assert.equal(
+        chatHasCapture([user, { ...legacyOld, extra: { stmdGenId: 'new-id' } }], item),
+        true,
+        '新回复带本次捕获 id 时才算已写进聊天',
+    );
+    const normalItem = { id: 'new-id', text: '同样的回复', meta: { type: 'normal' } };
+    assert.equal(
+        chatHasCapture([{ is_user: false, mes: '同样的回复', extra: {} }], normalItem),
+        true,
+        '旧版本写回、没有 id 也没有旧回复锚点的消息，保留内容兜底',
+    );
+    const partialWithId = {
+        is_user: false, mes: '新的', name: '角色', send_date: '2026-12-30T09:00:06.000Z',
+        swipes: ['新的'], swipe_id: 0, swipe_info: [{ extra: { stmdGenId: 'new-id' } }], extra: { stmdGenId: 'new-id' },
+    };
+    assert.equal(
+        chatHasCapture([user, partialWithId], { id: 'new-id', text: '新的完整回复正文', meta: { type: 'regenerate' } }),
+        false,
+        '带本次 id 的半截回复也不能算已经写完，要恢复成完整版',
+    );
+});
+
+test('后台生成恢复：带完成标记（stmdGenFinal / stmdBackend / stmdBackendFormatted）的消息即使正文是原文前缀也算完整', () => {
+    const user = { is_user: true, mes: '问', name: '我', send_date: '2026-12-30T09:00:00.000Z' };
+    // 格式化后正文变短，恰好是捕获原文的严格前缀：以前会被误判成半截，带完成标记后按完整处理。
+    for (const mark of [{ stmdGenFinal: true }, { stmdBackend: true }, { stmdBackendFormatted: true }]) {
+        const message = {
+            is_user: false, mes: '格式化后', name: '角色', send_date: '2026-12-30T09:00:05.000Z',
+            swipes: ['格式化后'], swipe_id: 0,
+            swipe_info: [{ extra: { stmdGenId: 'cap-short', ...mark } }],
+            extra: { stmdGenId: 'cap-short', ...mark },
+        };
+        assert.equal(
+            chatHasCapture([user, message], { id: 'cap-short', text: '格式化后的完整原始回复', meta: { type: 'normal' } }),
+            true,
+            `${Object.keys(mark)[0]} 应按完整处理，不能回退成半截`,
+        );
+    }
+    // 完成标记必须带本次 id：别的捕获的标记不能算到这条头上。
+    const otherMarked = {
+        is_user: false, mes: '格式化后', name: '角色', send_date: '2026-12-30T09:00:05.000Z',
+        swipes: ['格式化后'], swipe_id: 0,
+        swipe_info: [{ extra: { stmdGenId: 'other-id', stmdGenFinal: true } }],
+        extra: { stmdGenId: 'other-id', stmdGenFinal: true },
+    };
+    assert.equal(
+        chatHasCapture([user, otherMarked], { id: 'cap-short', text: '格式化后的完整原始回复', meta: { type: 'normal' } }),
+        false,
+        '别的捕获的完成标记不能算成这条已写完',
+    );
+    // 只有 swipe_info 当前槽带标记、message.extra 只有 id 时同样按完整处理。
+    const swipeOnlyMark = {
+        is_user: false, mes: '格式化后', name: '角色', send_date: '2026-12-30T09:00:05.000Z',
+        swipes: ['格式化后'], swipe_id: 0,
+        swipe_info: [{ extra: { stmdGenId: 'cap-short', stmdGenFinal: true } }],
+        extra: { stmdGenId: 'cap-short' },
+    };
+    assert.equal(
+        chatHasCapture([user, swipeOnlyMark], { id: 'cap-short', text: '格式化后的完整原始回复', meta: { type: 'normal' } }),
+        true,
+        '当前滑动槽带完成标记也要认',
+    );
+});
+
+test('后台生成恢复：出错/停止但已有正文或思维链时，写回而不是 ack 删除', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(Date.now() - 5000).toISOString() };
+    const chat = [user];
+    const savedParams = [];
+    const acked = [];
+    const ctx = {
+        chatId: 'chat-stopped', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        saveReply: async (params) => {
+            savedParams.push(params);
+            chat.push({
+                is_user: false, name: ctx.name2, mes: params.getMessage, extra: {},
+                swipes: [params.getMessage], swipe_id: 0, swipe_info: [{}],
+                send_date: new Date().toISOString(),
+            });
+        },
+        saveChat: async () => {},
+        stopGeneration: () => { throw new Error('不应打断'); },
+    };
+    const meta = buildRequestMeta(ctx, 'normal');
+    const item = {
+        id: 'cap-stopped', status: 'stopped', text: '停止前的半截正文', reasoning: '想到一半',
+        startedAt: Date.now() - 4000, finishedAt: Date.now(), meta,
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: {
+            getElementById: () => null, querySelector: () => null, body: { dataset: {} },
+        },
+        setTimeout: () => 0,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) return jsonReply({ ok: true, id: item.id, expiresAt: Date.now() + 30000 });
+            if (u.includes('/generation/release')) return jsonReply({ ok: true });
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(savedParams.length, 1, '有正文就应写回');
+        assert.equal(chat[1].mes, '停止前的半截正文');
+        assert.equal(chat[1].extra.stmdGenId, 'cap-stopped');
+        assert.equal(acked.length, 0, '有内容时绝不能 ack 删除');
+        genRuntime.unsaved = null;
+    });
+});
+
+test('后台生成恢复：本地锚点对不上且未更新时，后端已写入仍从文件重载并 ack', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(Date.now() - 8000).toISOString() };
+    const oldReply = { is_user: false, mes: '旧回复', name: '角色', send_date: new Date(Date.now() - 6000).toISOString(), swipes: ['旧回复'], swipe_id: 0, swipe_info: [{}], extra: {} };
+    const newReply = { is_user: false, mes: '后端写入的完整回复', name: '角色', send_date: new Date().toISOString(), swipes: ['后端写入的完整回复'], swipe_id: 0, swipe_info: [{}], extra: { stmdGenId: 'cap-backend' } };
+    // 本地旧回复被改过（锚点对不上），不是「重新生成时旧回复已被 pop」的中间态
+    const chat = [user, { ...oldReply, mes: '被我改过', swipes: ['被我改过'] }];
+    const savedParams = [];
+    const acked = [];
+    let reloads = 0;
+    let stopped = 0;
+    let claims = 0;
+    const document = {
+        getElementById: () => null,
+        querySelector: () => null,
+        body: { dataset: { generating: 'true' } },
+    };
+    const ctx = {
+        chatId: 'chat-backend', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        stopGeneration: () => { stopped += 1; },
+        activateSendButtons: () => { delete document.body.dataset.generating; },
+        reloadCurrentChat: async () => {
+            reloads += 1;
+            chat.splice(0, chat.length, user, newReply);
+            delete document.body.dataset.generating;
+        },
+        saveReply: async (params) => { savedParams.push(params); },
+        saveChat: async () => {},
+    };
+    const meta = {
+        type: 'regenerate', index: 1,
+        prevFp: messageFingerprint(user), replacedFp: messageFingerprint(oldReply),
+    };
+    const item = {
+        id: 'cap-backend', status: 'ok', text: newReply.mes, reasoning: '后端思维链',
+        startedAt: Date.now() - 5000, finishedAt: Date.now(), meta, backendCommitted: true,
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) { claims += 1; return jsonReply({ ok: true }); }
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(reloads, 1, '应从聊天文件重载一次');
+        assert.equal(stopped, 1, '本地还卡在生成中时应先停掉');
+        assert.equal(claims, 0, '后端已经写入，前端不应再认领写回');
+        assert.equal(savedParams.length, 0, '不应再 saveReply');
+        assert.equal(chat[1].mes, '后端写入的完整回复');
+        assert.equal(acked.length, 1, '重载确认后要 ack 删除捕获');
+        assert.match(String(acked[0]), /backend-committed/);
+        genRuntime.unsaved = null;
+    });
+});
+
+test('后台生成恢复：重新生成把旧回复从内存删掉后，后端已写入要增量补回而不是整页重载', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(Date.now() - 8000).toISOString() };
+    const oldReply = { is_user: false, mes: '旧回复', name: '角色', send_date: new Date(Date.now() - 6000).toISOString(), swipes: ['旧回复'], swipe_id: 0, swipe_info: [{}], extra: {} };
+    // 模拟 ST 重新生成时先把旧回复从 ctx.chat 里 pop 掉、随后流失败/切后台的状态。
+    const chat = [user];
+    const savedParams = [];
+    const acked = [];
+    let reloads = 0;
+    let claimed = 0;
+    const document = {
+        getElementById: () => null,
+        querySelector: () => null,
+        body: { dataset: {} },
+    };
+    const ctx = {
+        chatId: 'chat-missing', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old-integrity' },
+        cleanUpMessage: ({ getMessage }) => getMessage,
+        reloadCurrentChat: async () => { reloads += 1; },
+        saveReply: async (params) => {
+            savedParams.push(params);
+            chat.push({
+                is_user: false, name: ctx.name2, mes: params.getMessage, extra: {},
+                swipes: [params.getMessage], swipe_id: 0, swipe_info: [{}],
+                send_date: new Date().toISOString(),
+            });
+            return { type: 'normal', getMessage: params.getMessage };
+        },
+        saveChat: async () => {},
+        stopGeneration: () => { throw new Error('不应打断'); },
+    };
+    const meta = {
+        type: 'regenerate', index: 1,
+        prevFp: messageFingerprint(user), replacedFp: messageFingerprint(oldReply),
+    };
+    const item = {
+        id: 'cap-missing', status: 'ok', text: '后端写入的完整回复', reasoning: '后端思维链',
+        startedAt: Date.now() - 5000, finishedAt: Date.now(), meta, backendCommitted: true,
+        committedIntegrity: 'new-integrity',
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document,
+        setTimeout: () => 0,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) { claimed += 1; return jsonReply({ ok: true }); }
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(reloads, 0, '不应整页 reload，只增量补回这一条');
+        assert.equal(claimed, 1);
+        assert.equal(savedParams.length, 1, '用酒馆自己的 saveReply 增量补回');
+        assert.equal(savedParams[0].type, 'normal');
+        assert.equal(chat.length, 2);
+        assert.equal(chat[1].mes, '后端写入的完整回复');
+        assert.equal(chat[1].extra.stmdGenId, 'cap-missing');
+        assert.equal(ctx.chatMetadata.integrity, 'new-integrity', '保存前要把 integrity 对齐后端写入后的值');
+        genRuntime.unsaved = null;
+    });
+});
+
+test('后台生成恢复：后端写入的原文要由前端补跑 cleanUpMessage/正则后再保存', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(Date.now() - 8000).toISOString() };
+    const rawBackend = {
+        is_user: false, mes: '原始回复', name: '角色', send_date: new Date().toISOString(),
+        swipes: ['原始回复'], swipe_id: 0, swipe_info: [{ extra: {} }],
+        extra: { stmdGenId: 'cap-format', stmdBackend: true },
+    };
+    const chat = [user, rawBackend];
+    let saved = 0;
+    const acked = [];
+    let cleaned = '';
+    const ctx = {
+        chatId: 'chat-format', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        cleanUpMessage: ({ getMessage }) => { cleaned = getMessage; return `【格式化】${getMessage}`; },
+        updateMessageBlock: () => {},
+        saveChat: async () => { saved += 1; genRuntime.unsaved = null; },
+        stopGeneration: () => { throw new Error('不应打断'); },
+    };
+    const item = {
+        id: 'cap-format', status: 'ok', text: '原始回复', reasoning: '原始思维链',
+        startedAt: Date.now() - 5000, finishedAt: Date.now(),
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user) },
+        backendCommitted: true,
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: {} } },
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(cleaned, '原始回复', '前端补跑的是模型原始正文，不是再调用模型');
+        assert.equal(chat[1].mes, '【格式化】原始回复');
+        assert.equal(chat[1].swipes[0], '【格式化】原始回复');
+        assert.equal(chat[1].extra.stmdBackendFormatted, true);
+        assert.ok(saved >= 1, '格式化后要通过酒馆保存');
+        assert.equal(acked.length, 1);
+        assert.match(String(acked[0]), /backend-formatted/);
+        genRuntime.unsaved = null;
+    });
+});
+
+test('后台生成恢复：后端已提交但本地同 id 只是半截 → 不 ack，增量替换成完整版并打 stmdGenFinal', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const now = Date.now();
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(now - 8000).toISOString() };
+    const partial = {
+        is_user: false, mes: '完整的', name: '角色', send_date: new Date(now - 4000).toISOString(),
+        swipes: ['完整的'], swipe_id: 0, swipe_info: [{ extra: { stmdGenId: 'cap-partial' } }],
+        extra: { stmdGenId: 'cap-partial' },
+    };
+    const chat = [user, partial];
+    const savedParams = [];
+    const acked = [];
+    let claimed = 0;
+    let savedChat = 0;
+    const ctx = {
+        chatId: 'chat-partial', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old-integrity' },
+        cleanUpMessage: ({ getMessage }) => `【格式化】${getMessage}`,
+        deleteLastMessage: async () => { chat.pop(); },
+        saveReply: async (params) => {
+            savedParams.push(params);
+            chat.push({
+                is_user: false, name: ctx.name2, mes: params.getMessage, extra: {},
+                swipes: [params.getMessage], swipe_id: 0, swipe_info: [{}],
+                send_date: new Date().toISOString(),
+            });
+        },
+        saveChat: async () => { savedChat += 1; },
+        stopGeneration: () => { throw new Error('不应打断'); },
+    };
+    const item = {
+        id: 'cap-partial', status: 'ok', text: '完整的后端回复正文', reasoning: '想一下',
+        startedAt: now - 5000, finishedAt: now, backendCommitted: true,
+        committedIntegrity: 'new-integrity',
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user) },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: {} } },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) { claimed += 1; return jsonReply({ ok: true }); }
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(claimed, 1, '本地只有半截时要接管：先认领');
+        assert.equal(savedParams.length, 1, '用酒馆自己的 saveReply 替换半截');
+        assert.equal(savedParams[0].type, 'normal');
+        assert.equal(chat.length, 2, '半截要被替换掉，不能多出一条');
+        assert.equal(chat[1].mes, '【格式化】完整的后端回复正文');
+        assert.equal(chat[1].extra.stmdGenId, 'cap-partial');
+        assert.equal(chat[1].extra.stmdGenFinal, true, '前端写回完整回复要打完成标记');
+        assert.equal(chat[1].swipe_info[0].extra.stmdGenFinal, true);
+        assert.equal(ctx.chatMetadata.integrity, 'new-integrity', '真正接管（增量写回）前才对齐 integrity');
+        assert.equal(acked.length, 0, '本地只有半截时不能 ack 删除捕获');
+        assert.ok(savedChat >= 1, '写回后要保存聊天');
+        genRuntime.unsaved = null;
+    });
+});
+
+test('后台生成恢复：后端已提交的增量写回遇到酒馆仍在生成 → 先等待，不写回、不 ack、不打断当前生成', async () => {
+    const storage = fakeStorage({
+        'stmd.backend.v2': readyBackendState(),
+        'stmd.gen.pending': JSON.stringify({ id: 'cap-busy', chatId: 'chat-busy', startedAt: Date.now() - 4000 }),
+    });
+    const now = Date.now();
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(now - 8000).toISOString() };
+    const partial = {
+        is_user: false, mes: '流式半截', name: '角色', send_date: new Date(now - 2000).toISOString(),
+        swipes: ['流式半截'], swipe_id: 0, swipe_info: [{ extra: { stmdGenId: 'cap-busy' } }],
+        extra: { stmdGenId: 'cap-busy' },
+    };
+    const chat = [user, partial];
+    const savedParams = [];
+    const acked = [];
+    let stopped = 0;
+    let claimed = 0;
+    const ctx = {
+        chatId: 'chat-busy', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old-integrity' },
+        cleanUpMessage: ({ getMessage }) => getMessage,
+        saveReply: async (params) => { savedParams.push(params); },
+        saveChat: async () => {},
+        stopGeneration: () => { stopped += 1; },
+    };
+    const item = {
+        id: 'cap-busy', status: 'ok', text: '流式半截后面的完整正文', reasoning: '',
+        startedAt: now - 5000, finishedAt: now, backendCommitted: true,
+        committedIntegrity: 'new-integrity',
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user) },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: { generating: 'true' } } },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) { claimed += 1; return jsonReply({ ok: true }); }
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(stopped, 0, '酒馆还在流式写同一消息时不能停当前生成');
+        assert.equal(claimed, 0, '生成中不能抢写同一条消息');
+        assert.equal(savedParams.length, 0, '生成中不能执行增量 finalize');
+        assert.equal(acked.length, 0, '不能 ack 删除捕获');
+        assert.equal(chat.length, 2);
+        assert.equal(chat[1].mes, '流式半截', '本地半截先保持原样，等生成收尾');
+        assert.equal(ctx.chatMetadata.integrity, 'old-integrity', '还没接管时不能对齐 integrity');
+        assert.ok(storage.getItem('stmd.gen.pending'), 'pending 要保留');
+    });
+});
+
+test('后台生成恢复：旧 backendCommitted 捕获不能停掉当前新生成（pending 是另一条捕获）', async () => {
+    const storage = fakeStorage({
+        'stmd.backend.v2': readyBackendState(),
+        'stmd.gen.pending': JSON.stringify({ id: 'new-capture', chatId: 'chat-newgen', startedAt: Date.now() - 1000 }),
+    });
+    const now = Date.now();
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(now - 9000).toISOString() };
+    const oldReply = { is_user: false, mes: '旧回复', name: '角色', send_date: new Date(now - 7000).toISOString(), swipes: ['旧回复'], swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} };
+    const chat = [user, { ...oldReply, mes: '被我改过', swipes: ['被我改过'] }];
+    const acked = [];
+    let stopped = 0;
+    let reloads = 0;
+    let claimed = 0;
+    const ctx = {
+        chatId: 'chat-newgen', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old-integrity' },
+        stopGeneration: () => { stopped += 1; },
+        activateSendButtons: () => {},
+        reloadCurrentChat: async () => { reloads += 1; },
+        saveReply: async () => {},
+        saveChat: async () => {},
+    };
+    const item = {
+        id: 'old-committed', status: 'ok', text: '新的后端回复', reasoning: '',
+        startedAt: now - 6000, finishedAt: now - 2000, backendCommitted: true,
+        committedIntegrity: 'new-integrity',
+        meta: { type: 'regenerate', index: 1, prevFp: messageFingerprint(user), replacedFp: messageFingerprint(oldReply) },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: { generating: 'true' } } },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) { claimed += 1; return jsonReply({ ok: true }); }
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(stopped, 0, 'pending 是另一条捕获时绝不能停当前新生成');
+        assert.equal(reloads, 0, '生成中不能整页重载（会冲掉正在生成的内容）');
+        assert.equal(claimed, 0, '不能抢写');
+        assert.equal(acked.length, 0, '不能 ack 删除旧捕获');
+        assert.equal(ctx.chatMetadata.integrity, 'old-integrity', '还没接管时不能对齐 integrity');
+        assert.equal(chat[1].mes, '被我改过', '本地聊天不能被旧捕获动到');
+    });
+});
+
+test('后台生成恢复：本地已有完整格式化消息（正文比原文短）→ 只 ack，不回退、不对齐 integrity', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const now = Date.now();
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(now - 8000).toISOString() };
+    const formatted = {
+        is_user: false, mes: '格式化后的', name: '角色', send_date: new Date(now - 3000).toISOString(),
+        swipes: ['格式化后的'], swipe_id: 0,
+        swipe_info: [{ extra: { stmdGenId: 'cap-formatted', stmdBackend: true, stmdBackendFormatted: true } }],
+        extra: { stmdGenId: 'cap-formatted', stmdBackend: true, stmdBackendFormatted: true },
+    };
+    const chat = [user, formatted];
+    const acked = [];
+    let claimed = 0;
+    let savedReply = 0;
+    let cleaned = 0;
+    const ctx = {
+        chatId: 'chat-formatted', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old-integrity' },
+        cleanUpMessage: ({ getMessage }) => { cleaned += 1; return getMessage; },
+        saveReply: async () => { savedReply += 1; },
+        saveChat: async () => {},
+        stopGeneration: () => { throw new Error('不应打断'); },
+    };
+    const item = {
+        id: 'cap-formatted', status: 'ok', text: '格式化后的完整原始回复', reasoning: '',
+        startedAt: now - 5000, finishedAt: now, backendCommitted: true,
+        committedIntegrity: 'new-integrity',
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user) },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: {} } },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) { claimed += 1; return jsonReply({ ok: true }); }
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(claimed, 0, '完整消息不需要再认领写回');
+        assert.equal(savedReply, 0, '不能重写/覆盖已格式化的消息');
+        assert.equal(cleaned, 0, '不能重复补跑格式化');
+        assert.equal(chat.length, 2);
+        assert.equal(chat[1].mes, '格式化后的', '完整格式化消息不能被回退成原文/半截');
+        assert.equal(chat[1].extra.stmdBackendFormatted, true);
+        assert.equal(acked.length, 1);
+        assert.match(String(acked[0]), /backend-committed/);
+        assert.equal(ctx.chatMetadata.integrity, 'old-integrity', '只是 ack，不是接管，不能无条件对齐 integrity');
+    });
+});
+
+test('后台生成恢复：本地带 stmdGenFinal 的完整消息即使正文是原文前缀也不回退', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const now = Date.now();
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(now - 8000).toISOString() };
+    const finished = {
+        is_user: false, mes: '格式化后的', name: '角色', send_date: new Date(now - 3000).toISOString(),
+        swipes: ['格式化后的'], swipe_id: 0,
+        swipe_info: [{ extra: { stmdGenId: 'cap-final', stmdGenFinal: true } }],
+        extra: { stmdGenId: 'cap-final', stmdGenFinal: true },
+    };
+    const chat = [user, finished];
+    const acked = [];
+    let claimed = 0;
+    let savedReply = 0;
+    const ctx = {
+        chatId: 'chat-final-local', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old-integrity' },
+        cleanUpMessage: ({ getMessage }) => getMessage,
+        saveReply: async () => { savedReply += 1; },
+        saveChat: async () => {},
+        stopGeneration: () => { throw new Error('不应打断'); },
+    };
+    const item = {
+        id: 'cap-final', status: 'ok', text: '格式化后的完整原始回复', reasoning: '',
+        startedAt: now - 5000, finishedAt: now, backendCommitted: true,
+        committedIntegrity: 'new-integrity',
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user) },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: {} } },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [item] });
+            if (u.includes('/generation/claim')) { claimed += 1; return jsonReply({ ok: true }); }
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(claimed, 0);
+        assert.equal(savedReply, 0, '带 stmdGenFinal 的完整消息不能再写一遍');
+        assert.equal(chat[1].mes, '格式化后的', '正文是原文前缀也不能被回退');
+        assert.equal(acked.length, 1);
+        assert.match(String(acked[0]), /backend-committed/);
+        assert.equal(ctx.chatMetadata.integrity, 'old-integrity', '只 ack 不接管，不对齐 integrity');
+    });
+});
+
+test('后台生成恢复：本地比后端新时不对齐 integrity/不 ack；冲突不阻塞后续捕获', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const now = Date.now();
+    const user1 = { is_user: true, mes: '第一问', name: '我', send_date: new Date(now - 9000).toISOString() };
+    const reply1 = { is_user: false, mes: '被改过的旧回复', name: '角色', send_date: new Date(now - 7000).toISOString(), swipes: ['被改过的旧回复'], swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} };
+    const user2 = { is_user: true, mes: '第二问', name: '我', send_date: new Date(now - 3000).toISOString() };
+    const chat = [user1, reply1, user2];
+    const conflictItem = {
+        id: 'cap-conflict', status: 'ok', text: '后端写好的回复', reasoning: '',
+        startedAt: now - 6000, finishedAt: now - 2000, backendCommitted: true,
+        committedIntegrity: 'new-integrity',
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user1) },
+    };
+    const secondItem = {
+        id: 'cap-second', status: 'ok', text: '第二条回复', reasoning: '',
+        startedAt: now - 1500, finishedAt: now - 500,
+        meta: { type: 'normal', index: 3, prevFp: messageFingerprint(user2) },
+    };
+    const savedParams = [];
+    const acked = [];
+    let claimed = 0;
+    const ctx = {
+        chatId: 'chat-conflict', chat, name2: '角色', characterId: 0, characters: [{ avatar: 'a.png', name: '角色' }],
+        getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old-integrity' },
+        cleanUpMessage: ({ getMessage }) => getMessage,
+        saveReply: async (params) => {
+            savedParams.push(params);
+            chat.push({
+                is_user: false, name: ctx.name2, mes: params.getMessage, extra: {},
+                swipes: [params.getMessage], swipe_id: 0, swipe_info: [{}],
+                send_date: new Date().toISOString(),
+            });
+        },
+        saveChat: async () => {},
+        stopGeneration: () => { throw new Error('不应打断'); },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: { getElementById: () => null, querySelector: () => null, body: { dataset: {} } },
+        setTimeout: () => 0,
+        setInterval: () => 0,
+        fetch: async (url, init) => {
+            const u = String(url);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [conflictItem, secondItem] });
+            if (u.includes('/generation/claim')) { claimed += 1; return jsonReply({ ok: true }); }
+            if (u.includes('/generation/ack')) { acked.push(init?.body); return jsonReply({ ok: true }); }
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        await ResumeGen.recover();
+        assert.equal(claimed, 1, '冲突的捕获不应认领写回；后面那条照常处理');
+        assert.equal(savedParams.length, 1, '冲突不能阻塞后面的捕获');
+        assert.equal(savedParams[0].getMessage, '第二条回复');
+        assert.equal(chat.length, 4);
+        assert.equal(chat[3].extra.stmdGenId, 'cap-second');
+        assert.equal(chat[3].extra.stmdGenFinal, true);
+        assert.equal(chat[3].swipe_info[0].extra.stmdGenFinal, true);
+        assert.equal(ctx.chatMetadata.integrity, 'old-integrity', '本地比后端新且未接管时不能无条件对齐 integrity');
+        assert.equal(acked.length, 0, '冲突那条不能被 ack 删除');
+        genRuntime.unsaved = null;
+    });
+});
+
+test('后台生成恢复：冲突提示消失后到点自动再提示，未到时间不刷屏', async () => {
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const now = Date.now();
+    const user1 = { is_user: true, mes: '第一问', name: '我', send_date: new Date(now - 9000).toISOString() };
+    const reply1 = { is_user: false, mes: '被改过的旧回复', name: '角色', send_date: new Date(now - 7000).toISOString(), swipes: ['被改过的旧回复'], swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} };
+    const user2 = { is_user: true, mes: '第二问', name: '我', send_date: new Date(now - 3000).toISOString() };
+    const chat = [user1, reply1, user2];
+    const conflictItem = {
+        id: 'cap-reask', status: 'ok', text: '后端写好的回复', reasoning: '',
+        startedAt: now - 6000, finishedAt: now - 2000, backendCommitted: true,
+        committedIntegrity: 'new-integrity',
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(user1) },
+    };
+    const ctx = {
+        chatId: 'chat-reask', chat, name2: '角色',
+        getRequestHeaders: () => ({}),
+        chatMetadata: { integrity: 'old-integrity' },
+        saveChat: async () => {},
+    };
+    const toasts = [];
+    const timers = [];
+    const fakeDocument = {
+        getElementById: () => null,
+        querySelector: () => null,
+        createElement: () => ({
+            style: {},
+            children: [],
+            appendChild(child) { this.children.push(child); },
+            addEventListener() {},
+            remove() {},
+        }),
+        body: { dataset: {}, appendChild(box) { toasts.push(box); } },
+        visibilityState: 'visible',
+    };
+    const realNow = Date.now;
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: fakeDocument,
+        setTimeout: (fn, ms) => { timers.push(Number(ms) || 0); return timers.length; },
+        clearTimeout: () => {},
+        setInterval: () => 0,
+        fetch: async (url) => {
+            if (String(url).includes('/generation/sync')) return jsonReply({ ok: true, items: [conflictItem] });
+            return new Response('{}', { status: 404 });
+        },
+    }, async () => {
+        try {
+            await ResumeGen.recover();
+            assert.equal(toasts.length, 1, '首次遇到冲突要弹一次处理入口');
+            assert.ok(timers.includes(120000), '冲突要有 120 秒后再提示/复查的定时');
+            await ResumeGen.recover();
+            assert.equal(toasts.length, 1, '120 秒内重复 recover 不能反复刷提示');
+            Date.now = () => realNow() + 130000;
+            await ResumeGen.recover();
+            assert.equal(toasts.length, 2, '提示自动消失后到点要重新给处理入口');
+        } finally {
+            Date.now = realNow;
+        }
+    });
+});
+
+test('后台生成恢复：watchdog 遇到 generation/get 404（捕获已不存在）立即强制收尾并清 pending', async () => {
+    const storage = fakeStorage({
+        'stmd.backend.v2': readyBackendState(),
+        'stmd.gen.pending': JSON.stringify({ id: 'gone-cap', chatId: 'chat-watch', startedAt: Date.now() - 11000 }),
+    });
+    const chat = [{ is_user: true, mes: '问题', send_date: new Date(Date.now() - 30000).toISOString() }];
+    let stopped = 0;
+    let activated = 0;
+    const calls = [];
+    const ctx = {
+        chatId: 'chat-watch', chat, name2: '',
+        getRequestHeaders: () => ({}),
+        stopGeneration: () => { stopped += 1; },
+        activateSendButtons: () => { activated += 1; },
+    };
+    await withGlobals({
+        localStorage: storage,
+        SillyTavern: { getContext: () => ctx },
+        document: {
+            getElementById: () => null, querySelector: () => null,
+            body: { dataset: { generating: 'true' } }, visibilityState: 'visible',
+        },
+        fetch: async (url) => {
+            const u = String(url);
+            calls.push(u);
+            if (u.includes('/generation/get')) return jsonReply({ ok: false, reason: 'not-found' }, 404);
+            if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: [] });
+            return jsonReply({});
+        },
+    }, async () => {
+        await ResumeGen.watchdog();
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(calls.some((u) => u.includes('/generation/get')), true, '看门狗要查服务端状态');
+        assert.equal(stopped, 1, '捕获已不存在时要强制收尾，不能永远停在生成中');
+        assert.equal(activated, 1, '要把发送按钮恢复出来');
+        assert.equal(storage.getItem('stmd.gen.pending'), null, 'pending 要清掉，避免反复查一条不存在的捕获');
     });
 });
 

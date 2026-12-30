@@ -643,6 +643,18 @@
           "s": "ed782a9d198c5aa0",
           "t": "ce33ce6d09cf5d4c"
         },
+        "beta.memoryGroup.count": {
+          "s": "9e83e6ed67a9e6e8",
+          "t": "df9f6ad6d6747f9f"
+        },
+        "beta.memoryGroup.image": {
+          "s": "13e5bc4d3e800ad7",
+          "t": "98b8f2c6d942bfb7"
+        },
+        "beta.memoryGroup.storage": {
+          "s": "5c88d6a97d60f4c7",
+          "t": "cfe21b5c8802a1f7"
+        },
         "beta.whatsNew": {
           "s": "183ad4063630336c",
           "t": "469aeabeae312f57"
@@ -2036,6 +2048,14 @@
         "betaFeatures.wiToolbar.note": {
           "s": "fc9d2f9721e932ed",
           "t": "17f71b57162ab7ee"
+        },
+        "betaFeatures.resumeGen.noCap": {
+          "s": "cc87639a01a4f333",
+          "t": "adaca0a7fe319e7b"
+        },
+        "betaFeatures.resumeGen.oldBackend": {
+          "s": "6ba8f0050b3ea505",
+          "t": "db8b7cb6635624c8"
         },
         "betaFeatures.wiToolbar.title": {
           "s": "42d6f66ad69c3ad0",
@@ -3697,9 +3717,17 @@
           "s": "be78b2058534fa3a",
           "t": "90ccd6497400b557"
         },
+        "boot.less": {
+          "s": "5d5815647c76e193",
+          "t": "34d8b60fe25332f7"
+        },
         "boot.logCopied": {
           "s": "69360e2fc82cf319",
           "t": "7089d53372c98d39"
+        },
+        "boot.more": {
+          "s": "4f55ee1e687ff9bc",
+          "t": "dc3decbb93847518"
         },
         "boot.logPrompt": {
           "s": "01519b765eaaedc7",
@@ -4794,6 +4822,18 @@
         "perfLog.refresh": {
           "s": "ddc0df8590ae5478",
           "t": "3f646af6c0808924"
+        },
+        "perfLog.recover.patchesLoading": {
+          "s": "3ac330ee9c69a579",
+          "t": "20a1a2127f266ccf"
+        },
+        "perfLog.recover.patchesNote": {
+          "s": "d816273de7762594",
+          "t": "148e6c5fe4555822"
+        },
+        "perfLog.recover.patchesTitle": {
+          "s": "cb243c5aa861af0c",
+          "t": "59750f708e7cdaf1"
         },
         "perfLog.state.off": {
           "s": "f628761bf56a0b13",
@@ -5969,9 +6009,29 @@
           "s": "a977fa26ba86f86a",
           "t": "09df3ce9b1f79323"
         },
+        "resumeGen.conflict": {
+          "s": "ad732dc550878137",
+          "t": "1f8645b7a624b11e"
+        },
+        "resumeGen.conflict.one": {
+          "s": "ad732dc550878137",
+          "t": "a1cecf8950035c34"
+        },
         "resumeGen.copy": {
           "s": "4edd1d00875d8ede",
           "t": "af74f7c5362aaee9"
+        },
+        "resumeGen.appendEnd": {
+          "s": "5a06d6fff884a81f",
+          "t": "6aef8adb65575431"
+        },
+        "resumeGen.later": {
+          "s": "6aa652ccb593ca67",
+          "t": "56e2f5d3634ea4aa"
+        },
+        "resumeGen.discard": {
+          "s": "ea4899468caefcf8",
+          "t": "36fff63ccbcd7bf9"
         },
         "resumeGen.filled": {
           "s": "082ef7a83ba6233c",
@@ -5992,6 +6052,22 @@
         "resumeGen.putIntoInput": {
           "s": "879c07fbdf7bdbfd",
           "t": "89d978a18bf3d019"
+        },
+        "resumeGen.restored": {
+          "s": "2ad4179f0b16ea7b",
+          "t": "bc1c6b8bb6129162"
+        },
+        "resumeGen.restored.one": {
+          "s": "2ad4179f0b16ea7b",
+          "t": "20cf1d5fbb1a5863"
+        },
+        "resumeGen.restoredSaveFailed": {
+          "s": "065d0188bfefec80",
+          "t": "1c3a764eaa32a4a6"
+        },
+        "resumeGen.restoredSaveFailed.one": {
+          "s": "065d0188bfefec80",
+          "t": "4d163228639d7544"
         },
         "resumeGen.syncedFromChat": {
           "s": "b7044fed3cf6d198",

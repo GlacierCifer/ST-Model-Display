@@ -1,9 +1,17 @@
 /**
- * 后台生成恢复：把生成请求转到插件代理（服务端同时存一份文本），
- * 页面被切后台/被系统冻结、连接被拆掉后，回来时按 id 取回这段时间生成的内容。
+ * 后台生成恢复：把生成请求转到插件代理（服务端同时存一份缓存），
+ * 页面被切后台/被系统冻结/连接被拆掉后，回来时按 id 取回这段时间生成的内容。
  *
- * 参考 ChatGPT / AI SDK resumable streams 的做法：不依赖连接不断，依赖服务端存下来的数据。
- * 代理失败会自动回退到原地址，生成不受影响。
+ * 架构（和 AI-HUB 那类「服务端持有记录、客户端只是连接端」的做法一致）：
+ *   - 服务端只负责让生成跑完并把结果缓存下来（落盘，默认 7 天）；**绝不写聊天文件**。
+ *   - 聊天文件仍然只由酒馆（浏览器）写：回来时用酒馆自己的收尾流程
+ *     cleanUpMessage → saveReply → MESSAGE_RECEIVED / CHARACTER_MESSAGE_RENDERED → 保存。
+ *   - 前端按捕获里的「生成类型 + 锚点」（锚定的是哪一轮、哪条消息）判断能不能放回原位；
+ *     放不回去就交给用户选（追加到末尾 / 以后再说 / 丢弃），不静默合并。
+ *   - 写成功、或用户丢弃后才通知服务端删掉捕获（ack）；没确认前保留。
+ *
+ * 支持：普通回复 / 重新生成 / 滑动（swipe）/ 继续（continue），文本补全与聊天补全都走这里；
+ * quiet（摘要等内部调用）与代拟（impersonate）保持原样，不接管。
  */
 import { Backend } from './Backend.js';
 import { FeatureHost } from './FeatureHost.js';
@@ -15,13 +23,69 @@ import { t } from './shared/messages.js';
 
 const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
 const ENABLED_KEY = 'stmd.genproxy.enabled';
-// 捕获保留 24 小时（服务端同期限）：服务端不再替我们写聊天文件，
-// 回来晚了也得能取回；超过这个窗口就当旧内容丢弃，避免重放上一轮的回复。
-const RECOVER_WINDOW_MS = 24 * 60 * 60 * 1000;
+const RECOVER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const PLUGIN_BASE = '/api/plugins/tavern-tools';
 const PROXY = `${PLUGIN_BASE}/gen-proxy`;
+/**
+ * 0.8.131 起后端支持 `x-tt-proxy-safe-retry` 安全重试头与 `stmdGenFinal` 完成标记；
+ * 更老的后端不接管（避免「代理错误就直连重发」的二次模型调用）。
+ */
+const MIN_BACKEND = '0.8.131';
+const MAIN_TYPES = new Set(['normal', 'regenerate', 'swipe', 'continue']);
 
 let installed = false;
+let recoverTimer = null;
+/** 连续「服务端还在生成 / 忙」的轮询次数：指数退避上限 2^2 倍，成功收尾后清零。 */
+let recoverMisses = 0;
+const RECOVER_BASE_MS = 2000;
+const RECOVER_MAX_MS = 10000;
+const RECOVER_BACKOFF_CAP = 2;
+const RECOVER_JITTER_MS = 500;
+/** 服务端已结束、前端却还停在“生成中”超过这么久，就不再等本地流，直接停掉并写回。 */
+const STUCK_AFTER_MS = 20000;
+/** 本页身份：写回认领（claim）用；只在本页有效，刷新后换新。 */
+const CLIENT_ID = (() => {
+    try {
+        if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+    } catch { /* 非安全上下文 */ }
+    return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+})();
+/** 用户选了「以后再说」的捕获：本次页面内不再自动追问（刷新/换设备会再问）。 */
+const deferred = new Set();
+/** 已经弹过冲突选择的捕获；id → 弹出时间。提示条 120 秒自动消失，之后要再给一次处理入口。 */
+const conflictAsked = new Map();
+const CONFLICT_REASK_MS = 120000;
+
+/**
+ * 已「正常读完」的生成 id：流式响应正常结束 / 原始字节续流读到结束哨兵时记录。
+ * MESSAGE_RECEIVED 时据此给消息打 `extra.stmdGenFinal = true`（在酒馆保存前写入），
+ * 后端据此把「格式化后正文变短」的消息也认成完整回复，不会误判成半截。
+ * 只保留最近几条并带 TTL，避免页面长时间开着一直积累。
+ */
+const finalStreamIds = new Map();
+const FINAL_ID_TTL_MS = 10 * 60 * 1000;
+const FINAL_ID_KEEP = 20;
+
+function noteStreamFinal(id) {
+    if (!id) return;
+    finalStreamIds.set(String(id), Date.now());
+    while (finalStreamIds.size > FINAL_ID_KEEP) {
+        const oldest = finalStreamIds.keys().next().value;
+        finalStreamIds.delete(oldest);
+    }
+}
+
+function isStreamFinal(id) {
+    if (!id) return false;
+    const key = String(id);
+    const at = finalStreamIds.get(key);
+    if (!at) return false;
+    if (Date.now() - at > FINAL_ID_TTL_MS) {
+        finalStreamIds.delete(key);
+        return false;
+    }
+    return true;
+}
 
 /**
  * 生成 id：必须真的唯一。`crypto.randomUUID` 只在安全上下文（https / localhost）有，
@@ -48,7 +112,23 @@ async function getHeaders() {
     return SillyTavern.getContext().getRequestHeaders();
 }
 
+/**
+ * 控制类请求（sync / get / claim / ack）必须有超时：切后台回来后浏览器的 fetch 可能
+ * 永远不 settle；以前这些请求一挂住，recovering / watchBusy 就永久为 true，界面永远停在“生成中”。
+ */
+function fetchWithTimeout(url, init = {}, timeoutMs = 12000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return fetch(url, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+    } catch (error) {
+        clearTimeout(timer);
+        throw error;
+    }
+}
+
 function toast(text, actions = []) {
+    if (typeof document?.createElement !== 'function' || !document.body) return false;
     document.getElementById('stmd_resume_toast')?.remove();
     const box = document.createElement('div');
     box.id = 'stmd_resume_toast';
@@ -73,6 +153,7 @@ function toast(text, actions = []) {
     box.appendChild(close);
     document.body.appendChild(box);
     setTimeout(() => box.remove(), 120000);
+    return true;
 }
 
 async function copyText(text) {
@@ -103,6 +184,11 @@ function isGenerating() {
     return style.display !== 'none' && style.visibility !== 'hidden' && stop.getClientRects().length > 0;
 }
 
+function generatingNow() {
+    if (isGenerating()) return true;
+    try { return Boolean(document.body?.dataset?.generating); } catch { return false; }
+}
+
 function putIntoInput(text) {
     const textarea = document.querySelector('#send_textarea');
     if (!textarea) return false;
@@ -112,19 +198,97 @@ function putIntoInput(text) {
     return true;
 }
 
-let originalFetch = null;
+// ---- 消息指纹：锚定「哪条消息、哪一轮」 ----
+// 只包含内容相关字段（不含 swipe_id，因为 swipe 开始时酒馆会先把 swipe_id 指到新槽位）。
+function hashString(text) {
+    let h = 2166136261 >>> 0;
+    const s = String(text || '');
+    for (let i = 0; i < s.length; i += 1) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h.toString(36);
+}
 
-// ---- 「流读完」不等于「聊天落盘」----
-//
-// 酒馆的 saveChat() 遇到网络错误会自己 catch 掉（只剩 console.error + toastr），
-// saveChatConditional() 在 isChatSaving 等超时后也只是静默 return：await ctx.saveChat()
-// 根本拿不到「到底写没写成」。断网 / 切后台时原流可能照常读完（e2e 实测：流在 offline
-// 期间结束，收尾保存 fetch 直接 ERR_INTERNET_DISCONNECTED），回复于是只活在内存里 ——
-// 刷新只剩 user，再点「重新生成」就被酒馆当成新发送。
-//
-// 所以保存结果只认 fetch('/api/chats/save')（以及聊天增量保存新增的 /api/chats/append）的真实响应：
-// 成功才 markRecovered + 清 pending；失败 / 没发出去就留在 genRuntime.unsaved 里退避重试（切回前台 / 网络恢复也立刻再试）。
-// 少写 append 的后果：增量保存成功也观察不到 → 只有「保存失败，稍后自动重试」的 toast，恢复流程得像被卡住一样等下一轮整包保存才收尾。
+/** 一条消息的内容指纹（导出给单测）。 */
+export function messageFingerprint(message) {
+    if (!message || typeof message !== 'object') return '';
+    const swipes = Array.isArray(message.swipes) ? message.swipes.map((x) => String(x ?? '')) : null;
+    return hashString(JSON.stringify({
+        u: message.is_user === true ? 1 : 0,
+        d: String(message.send_date || ''),
+        n: String(message.name || ''),
+        m: String(message.mes || ''),
+        s: swipes,
+    }));
+}
+
+/**
+ * 生成请求发出时，记下「这次生成锚定在哪」——只发小字段给服务端，跟着捕获落盘。
+ * 之后任意设备回来都能判断：聊天有没有变、还能不能放回原位。
+ */
+export function buildRequestMeta(ctx, type) {
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const index = (type === 'swipe' || type === 'continue') ? chat.length - 1 : chat.length;
+    const target = chat[index];
+    const prev = chat[index - 1];
+    const character = Array.isArray(ctx?.characters) ? ctx.characters[ctx.characterId] : null;
+    const targetSwipes = target && Array.isArray(target.swipes) ? target.swipes.map((x) => String(x ?? '')) : null;
+    return {
+        v: 1,
+        type,
+        index,
+        chatLen: chat.length,
+        prevFp: prev ? messageFingerprint(prev) : '',
+        prev2Fp: chat[index - 2] ? messageFingerprint(chat[index - 2]) : '',
+        targetFp: (type === 'swipe' || type === 'continue') && target ? messageFingerprint(target) : '',
+        swipeCount: type === 'swipe' && targetSwipes ? targetSwipes.length : null,
+        // 半截自愈用：saved partial swipe / continue 的原始前缀校验
+        swipesHash: (type === 'swipe' || type === 'continue') && targetSwipes ? hashString(JSON.stringify(targetSwipes)) : '',
+        continueBaseLen: type === 'continue' && target ? String(target.mes || '').length : null,
+        continueBaseFp: type === 'continue' && target ? hashString(String(target.mes || '')) : '',
+        replacedFp: type === 'regenerate' ? String(genRuntime.replacedFp || '') : '',
+        group: ctx?.groupId ? String(ctx.groupId) : '',
+        speaker: {
+            name: String(ctx?.name2 || ''),
+            avatar: String(character?.avatar || ''),
+            pos: Number.isInteger(ctx?.characterId) ? ctx.characterId : null,
+        },
+    };
+}
+
+// ---- 酒馆自己的收尾函数（cleanUpMessage / syncMesToSwipe 等不在 getContext 里，动态取） ----
+let stModulePromise = null;
+function loadSTModule() {
+    if (!stModulePromise) {
+        stModulePromise = (async () => {
+            try {
+                const url = new URL('../../../../script.js', import.meta.url).href;
+                return await import(url);
+            } catch {
+                return null;
+            }
+        })();
+    }
+    return stModulePromise;
+}
+
+let regexPromise = null;
+async function loadRegexModule() {
+    if (!regexPromise) {
+        regexPromise = (async () => {
+            try {
+                const url = new URL('../../regex/engine.js', import.meta.url).href;
+                return await import(url);
+            } catch {
+                return null;
+            }
+        })();
+    }
+    return regexPromise;
+}
+
+// ---- 酒馆自己的保存确认（和以前一样：saveChat 会吞掉失败，只能看 fetch 结果） ----
 const CHAT_SAVE_RE = /\/api\/chats\/(?:save|group\/save|append)(?:[?#]|$)/;
 let persistTimer = 0;
 let persistTries = 0;
@@ -139,9 +303,10 @@ function dropUnsaved() {
     genRuntime.unsaved = null;
     persistTries = 0;
     if (persistTimer) { clearTimeout(persistTimer); persistTimer = 0; }
+    stopLeaseTimer();
 }
 
-/** 记下「这份 chat（含刚补回的回复）还没确认写进文件」。同一条 capture 不重置起点。 */
+/** 记下「这份 chat（含刚补回/写回的回复）还没确认写进文件」。同一条捕获不重置起点。 */
 function noteUnsaved(id, chatId) {
     const cur = genRuntime.unsaved;
     if (cur && cur.id === String(id) && cur.chatId === String(chatId)) return;
@@ -162,9 +327,20 @@ function onChatSaveSettled(chatId, ok, startedAt) {
     if (ok) {
         // 只认「记下未保存之后才发起的保存」：更早的旧快照成功不算数
         if (startedAt < unsaved.at) return;
-        markRecovered(unsaved.id);
-        consumePending(unsaved.id);
         dropUnsaved();
+        // pending 只用于生成中的看门狗；保存已确认，先清掉。是否标 recovered 还要等
+        // 服务端核对磁盘并真的删掉捕获（ack 被拒时不能标，否则刷新后不会重试）。
+        consumePending(unsaved.id);
+        resetRecoverBackoff();
+        // 保存成功才请求删捕获；服务端会再核对聊天文件里确实有这条完整回复。
+        // ack 被拒（比如前端只是内存有、磁盘没写成功）时不标已处理，下一轮恢复再来。
+        void ackCapture(unsaved.id, 'saved').then((removed) => {
+            if (removed) {
+                markRecovered(unsaved.id);
+            } else {
+                scheduleRecover(2000);
+            }
+        });
         return;
     }
     if (!persistBusy) schedulePersist(nextPersistDelay());
@@ -178,7 +354,8 @@ async function flushPersist() {
     try { ctx = SillyTavern.getContext(); } catch { return; }
     if (String(ctx.chatId || '') !== unsaved.chatId) {
         // 切到别的聊天了：内存里已经不是这份内容，绝不能拿它去写旧文件。
-        // 不标 recovered、不清 pending —— 切回去时 recover() 还能再补一次。
+        // 不标已处理、不清 pending —— 切回去时 recover() 还能再补一次。
+        void releaseLease(unsaved.id);
         dropUnsaved();
         return;
     }
@@ -186,36 +363,128 @@ async function flushPersist() {
     try { generating = typeof document !== 'undefined' && Boolean(document.body?.dataset?.generating); } catch { /* ignore */ }
     if (generating) { schedulePersist(500); return; }
     persistBusy = true;
+    let saveTimeout = 0;
     try {
-        await ctx.saveChat?.();   // 酒馆的 saveChatConditional；成败只看 fetch 观察器
-    } catch { /* ignore */ }
-    persistBusy = false;
+        await Promise.race([
+            Promise.resolve(ctx.saveChat?.()),   // 酒馆的 saveChatConditional；成败只看 fetch 观察器
+            new Promise((_, reject) => { saveTimeout = setTimeout(() => reject(new Error('save-timeout')), 15000); }),
+        ]);
+    } catch { /* 超时/失败：下一轮再试 */ } finally {
+        clearTimeout(saveTimeout);
+        persistBusy = false;
+    }
     if (genRuntime.unsaved === unsaved) schedulePersist(nextPersistDelay());
 }
 
-/**
- * 恢复流程把回复合并进内存后调用：先记「未落盘」，立刻存一次。
- * 成功由观察器确认（并 markRecovered + consumePending），失败会自己退避重试。
- * @returns {Promise<boolean>} 是否已确认保存成功
- */
-async function persistChatAfterRecovery(ctx, id) {
-    noteUnsaved(id, String(ctx.chatId || ''));
-    await flushPersist();
-    return !genRuntime.unsaved;
+/** 服务端确认「这条捕获已经写进聊天 / 用户丢弃」后删除它。失败不提示：本地已记 recovered。 */
+async function ackCapture(id, reason = '') {
+    if (!id || !enabled() || !Backend.available(MIN_BACKEND)) return false;
+    try {
+        const headers = await getHeaders();
+        const response = await fetchWithTimeout(`${PLUGIN_BASE}/generation/ack`, {
+            method: 'POST',
+            headers,
+            // reason 只写进服务端日志，方便查「这条捕获为什么被删了」；不参与删除判断
+            body: JSON.stringify({ id, reason: String(reason || '') }),
+        }, 10000);
+        if (!response.ok) {
+            console.warn('[stmd-resume] ack rejected', id, reason, response.status);
+            return false;
+        }
+        const data = await response.json().catch(() => null);
+        return data?.ok !== false;
+    } catch { /* 网络问题留着让 TTL 清 */
+        return false;
+    }
+}
+
+// ---- 写回认领（租约）----
+// 同一捕获同一时刻只允许一个客户端写聊天；写成功由 ack 删捕获，放弃写回显式 release，
+// 客户端崩了等租约（60s）到期别的设备可接手。租约在写回期间每 20s 续一次。
+let leaseTimer = 0;
+let leaseId = '';
+
+function stopLeaseTimer() {
+    if (leaseTimer) clearInterval(leaseTimer);
+    leaseTimer = 0;
+    leaseId = '';
+}
+
+async function claimCapture(id, ttlMs = 30000) {
+    if (!id || !enabled() || !Backend.available(MIN_BACKEND)) return { ok: false, reason: 'unavailable' };
+    try {
+        const headers = await getHeaders();
+        const response = await fetchWithTimeout(`${PLUGIN_BASE}/generation/claim`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ id, client: CLIENT_ID, ttlMs }),
+        }, 12000);
+        const data = await response.json().catch(() => null);
+        if (response.ok && data?.ok) return data;
+        return { ok: false, reason: data?.reason || (response.status === 409 ? 'claimed' : 'failed') };
+    } catch {
+        return { ok: false, reason: 'error' };
+    }
+}
+
+async function releaseLease(id) {
+    if (!id) return;
+    try {
+        const headers = await getHeaders();
+        await fetchWithTimeout(`${PLUGIN_BASE}/generation/release`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ id, client: CLIENT_ID }),
+        }, 10000);
+    } catch { /* 租约到期自动释放 */ }
+}
+
+function startLeaseTimer(id) {
+    stopLeaseTimer();
+    leaseId = String(id);
+    leaseTimer = setInterval(() => {
+        // 已经确认落盘 / 切换到别的聊天后就不用再续：避免给已 ack 的捕获留租约
+        if (String(genRuntime.unsaved?.id || '') !== leaseId) { stopLeaseTimer(); return; }
+        void claimCapture(leaseId, 30000);
+    }, 10000);
 }
 
 /**
- * 酒馆正常把这次响应读完 → 接着等酒馆自己的收尾保存真的落盘。
- *
- * - 以前这里一读完就 markRecovered + 清 pending：可酒馆的收尾保存可能根本写不成
- *   （断网被 fetch 拒绝、或 isChatSaving 超时静默 return），recover() 却因为
- *   alreadyRecovered 提前 return —— 回复只剩在内存里，刷新就没了。
- * - 现在读完只 noteUnsaved；保存成功的响应由 fetch 观察器确认后才 markRecovered +
- *   consumePending，失败就留着 pending，之后 visibilitychange / online / 定时器都会再补。
- *
- * clone 的副本只用来等流结束，不影响酒馆自己读 response。
- * 读流断了（停止 / 切后台）不算正常收尾 —— 那正是后台恢复要处理的场景。
+ * 幂等轮询调度（借鉴 AI-HUB 的 reconnect-scheduler）：
+ * - 同一时刻只保留一个待触发的定时器，多个触发源不会排成一堆；
+ * - 连续等待时指数退避（2s → 4s → 8s，封顶 10s）并带随机抖动，避免多设备同一秒一起回来；
+ * - 到期后清空计数由调用方（recover 收尾 / 保存成功）重置；
+ * - 传 overrideMs 的是「刚补完一条，想很快再看一眼」这种固定间隔，不记入连续失败。
  */
+function scheduleRecover(overrideMs) {
+    if (recoverTimer !== null) return false;
+    let wait;
+    if (typeof overrideMs === 'number' && overrideMs >= 0) {
+        wait = overrideMs;
+    } else {
+        const backoff = recoverMisses === 0 ? 1 : 2 ** Math.min(recoverMisses, RECOVER_BACKOFF_CAP);
+        wait = Math.min(RECOVER_BASE_MS * backoff, RECOVER_MAX_MS) + Math.floor(Math.random() * RECOVER_JITTER_MS);
+        recoverMisses += 1;
+    }
+    recoverTimer = setTimeout(() => {
+        recoverTimer = null;
+        if (document.visibilityState === 'hidden') return;
+        void ResumeGen.recover();
+    }, Math.max(200, wait));
+    return true;
+}
+
+function cancelRecoverTimer() {
+    if (recoverTimer === null) return;
+    clearTimeout(recoverTimer);
+    recoverTimer = null;
+}
+
+function resetRecoverBackoff() {
+    recoverMisses = 0;
+}
+
+// ---- 「流读完」不等于「聊天落盘」 ----
 function watchGenerationEnd(response, id) {
     try {
         if (!response?.body) return;
@@ -229,6 +498,7 @@ function watchGenerationEnd(response, id) {
                     // 没开聊天的生成（理论上没有）：维持旧行为，否则永远等不到保存确认
                     markRecovered(id);
                     consumePending(id);
+                    void ackCapture(id, 'no-chat');
                     return;
                 }
                 noteUnsaved(id, chatId);
@@ -237,6 +507,205 @@ function watchGenerationEnd(response, id) {
             }
         })();
     } catch { /* 没有 clone 能力：退回旧路径 */ }
+}
+
+let originalFetch = null;
+/** 正在进行的可续流响应：切回前台/网络恢复时主动让它们从已交付字节续上（不等读流报错）。 */
+const activeStreams = new Set();
+
+/** 主动把当前所有「原连接还没断、但可能被系统冻结成挂起」的响应切到原始字节续流。 */
+export function nudgeResumeStreams() {
+    for (const entry of activeStreams) {
+        try { entry.nudge(); } catch { /* ignore */ }
+    }
+}
+
+// ---- 原始 SSE 字节续流：页面还活着但连接断了，把服务端缓存的剩余原始字节喂回酒馆自己的流式解析器 ----
+// 二进制帧：4 字节大端长度 + 字节；长度 0 = 保活，0xFFFFFFFF = 生成结束。
+function createRawFrameReader(onPayload) {
+    let pending = new Uint8Array(0);
+    let ended = false;
+    return {
+        get ended() { return ended; },
+        push(chunk) {
+            if (!chunk || !chunk.byteLength || ended) return;
+            if (pending.length) {
+                const merged = new Uint8Array(pending.length + chunk.byteLength);
+                merged.set(pending);
+                merged.set(chunk, pending.length);
+                pending = merged;
+            } else {
+                pending = chunk.slice();
+            }
+            let offset = 0;
+            while (pending.length - offset >= 4) {
+                const length = ((pending[offset] << 24) | (pending[offset + 1] << 16)
+                    | (pending[offset + 2] << 8) | pending[offset + 3]) >>> 0;
+                if (length === 0xFFFFFFFF) {
+                    ended = true;
+                    offset += 4;
+                    break;
+                }
+                if (pending.length - offset - 4 < length) break;
+                if (length > 0) onPayload(pending.subarray(offset + 4, offset + 4 + length));
+                offset += 4 + length;
+            }
+            if (offset > 0) pending = pending.slice(offset);
+        },
+    };
+}
+
+/**
+ * 把代理响应包一层可续流的 ReadableStream：
+ * - 正常时零额外解析，只按消费节奏逐块透传给酒馆；
+ * - 读流报错（不是用户点停止）时，从已交付字节数打开服务端 /generation/raw 续读原始 SSE，
+ *   继续喂给酒馆的流式解析器；服务端原始缓存不可用（410）才报错，交给「等结束再写回」兜底。
+ * 用 pull 驱动 + highWaterMark:0：只有酒馆真正读取时才计数，避免预取字节在出错时被丢掉导致游标偏大。
+ */
+function createResumableResponse(response, id, signal, original, streamAbort, streamRequested = false) {
+    if (!response?.body) return response;
+    // 酒馆的 forwardFetchResponse 不设置 Content-Type，所以流式响应的头可能缺失 / 是 text/plain，
+    // 不能只看 text/event-stream。请求体里带了 stream:true 且响应不是 JSON，就按流式处理。
+    const contentType = String(response.headers?.get?.('content-type') || '');
+    const isEventStream = /text\/event-stream/i.test(contentType);
+    const isJson = /application\/json|\+json/i.test(contentType);
+    if (!isEventStream && !(streamRequested && !isJson)) return response;
+    if (typeof ReadableStream !== 'function' || typeof Response !== 'function') return response;
+    let delivered = 0;
+    let closed = false;
+    let reader = null;
+    let useFrames = false;
+    let frameReader = null;
+    let pendingRaw = [];
+    let resumeEnded = false;
+    let lastActivityAt = Date.now();
+    let livenessTimer = 0;
+    const streamEntry = {
+        nudge() {
+            // 原流还挂着（切后台被冻结）时主动放弃它：abort 让挂起的 read 立刻 reject，
+            // 下面的 catch 会从 delivered 打开 /generation/raw 续上。已在原始字节模式则不用动。
+            if (closed || useFrames) return;
+            try { streamAbort?.abort?.(); } catch { /* ignore */ }
+        },
+    };
+    activeStreams.add(streamEntry);
+    const markClosed = () => {
+        closed = true;
+        activeStreams.delete(streamEntry);
+        if (livenessTimer) { clearInterval(livenessTimer); livenessTimer = 0; }
+    };
+    // 参考 AI-HUB 的流活性判定：超过 35s 没收到任何真实字节（且页面在前台），
+    // 不等旧连接报错，主动放弃它并从已交付字节续流。页面切前台时另有 nudge 立即处理。
+    if (typeof setInterval === 'function') {
+        livenessTimer = setInterval(() => {
+            if (closed || useFrames || signal?.aborted) return;
+            try { if (document.visibilityState === 'hidden') return; } catch { /* 非浏览器环境按前台处理 */ }
+            if (Date.now() - lastActivityAt >= 35000) streamEntry.nudge();
+        }, 5000);
+        try { /** @type {any} */ (livenessTimer).unref?.(); } catch { /* ignore */ }
+    }
+
+    const openResume = async () => {
+        for (let attempt = 0; attempt < 6 && !closed && !signal?.aborted; attempt += 1) {
+            try {
+                const headers = await getHeaders();
+                const res = await original(
+                    `${PLUGIN_BASE}/generation/raw?id=${encodeURIComponent(id)}&offset=${delivered}`,
+                    { headers, cache: 'no-store', signal },
+                );
+                if (!res.ok || !res.body) {
+                    if (res.status === 404 || res.status === 410) return false;
+                    throw new Error(`raw resume HTTP ${res.status}`);
+                }
+                reader = res.body.getReader();
+                useFrames = true;
+                pendingRaw = [];
+                resumeEnded = false;
+                frameReader = createRawFrameReader((payload) => { pendingRaw.push(new Uint8Array(payload)); });
+                return true;
+            } catch (error) {
+                if (closed || signal?.aborted) return false;
+                await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+            }
+        }
+        return false;
+    };
+
+    const stream = new ReadableStream({
+        async pull(controller) {
+            if (signal?.aborted) {
+                markClosed();
+                try { controller.error(new DOMException('Aborted', 'AbortError')); } catch { /* ignore */ }
+                return;
+            }
+            while (!closed) {
+                if (pendingRaw.length) {
+                    const chunk = pendingRaw.shift();
+                    delivered += chunk.byteLength;
+                    controller.enqueue(chunk);
+                    return;
+                }
+                if (resumeEnded) {
+                    markClosed();
+                    // 原始字节续流读到结束哨兵：这次生成是正常读完的。
+                    noteStreamFinal(id);
+                    controller.close();
+                    return;
+                }
+                if (!reader) reader = response.body.getReader();
+                try {
+                    const { done, value } = await reader.read();
+                    if (useFrames) {
+                        if (done) {
+                            // 原始字节流没收到结束哨兵就断了：从当前游标重连
+                            reader = null;
+                            const ok = await openResume();
+                            if (!ok) {
+                                markClosed();
+                                controller.error(new Error('raw resume ended unexpectedly'));
+                                return;
+                            }
+                            continue;
+                        }
+                        frameReader.push(value);
+                        resumeEnded = frameReader.ended;
+                        continue;
+                    }
+                    if (done) {
+                        markClosed();
+                        // 原流正常结束（不是中断/用户停止）：记录完成标记。
+                        noteStreamFinal(id);
+                        controller.close();
+                        return;
+                    }
+                    if (value && value.byteLength) {
+                        delivered += value.byteLength;
+                        lastActivityAt = Date.now();
+                        controller.enqueue(value);
+                        return;
+                    }
+                } catch (error) {
+                    if (closed || signal?.aborted) {
+                        markClosed();
+                        try { controller.error(error); } catch { /* ignore */ }
+                        return;
+                    }
+                    console.warn('[stmd-resume] stream interrupted; trying raw resume from byte', delivered);
+                    const ok = await openResume();
+                    if (!ok) {
+                        markClosed();
+                        controller.error(error);
+                        return;
+                    }
+                }
+            }
+        },
+        cancel() {
+            markClosed();
+            try { reader?.cancel?.(); } catch { /* ignore */ }
+        },
+    }, { highWaterMark: 0 });
+    return new Response(stream, { status: response.status, statusText: response.statusText, headers: new Headers(response.headers) });
 }
 
 /**
@@ -249,84 +718,123 @@ export function installFetchWrapper() {
     const original = window.fetch.bind(window);
     originalFetch = original;
     window.fetch = async (input, init = {}) => {
-            const url = typeof input === 'string' ? input : /** @type {Request} */ (input)?.url;
-            if (!url || !GEN_RE.test(url)) {
-                // 聊天保存：酒馆自己会吞掉失败，这里替它盯住真实结果
-                if (url && CHAT_SAVE_RE.test(url)) {
-                    const startedAt = Date.now();
-                    let chatId = '';
-                    try { chatId = String(SillyTavern.getContext().chatId || ''); } catch { /* ignore */ }
-                    try {
-                        const res = await original(input, init);
-                        onChatSaveSettled(chatId, Boolean(res.ok), startedAt);
-                        return res;
-                    } catch (error) {
-                        onChatSaveSettled(chatId, false, startedAt);
-                        throw error;
-                    }
-                }
-                return original(input, init);
-            }
-            // 已经确认过没有后端：直接走原地址，不再每次都撞一个 404
-            if (Backend.knownAbsent()) return original(input, init);
-            // 诊断：让服务端知道「包装器真的看到了生成请求」以及当时的开关状态
-            try { if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?hit=gen&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {}); } catch { /* ignore */ }
-            if (!enabled()) return original(input, init);
-
-            const path = new URL(url, location.href).pathname;
-            const id = uuid();
-            // chat-completions 与 text-completions 的流都是 SSE（choices[0].delta.content / choices[0].text）。
-            // 以前 text-completions 标成 text，捕获器会把 "data: {...}" 原文当正文。
-            const type = 'chat';
-            const target = `${PROXY}?target=${encodeURIComponent(path)}`;
-            // 酒馆的 quiet 生成（摘要 / 扩展的内部调用）也走同一个 URL，但它不是聊天回复：
-            // 不走代理、不写 pending、不捕获，免得冲掉主生成的 pending 或被当成回复补回聊天。
-            if (genRuntime.generationType === 'quiet') return original(input, init);
-            try {
-                const ctx = SillyTavern.getContext();
-                const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': type };
-                // 只带「存到哪个聊天文件」的索引；角色名等上下文 ST 的请求体里本来就有
-                // 必须 encodeURIComponent：HTTP 头只能是 ISO-8859-1，中文 chatId 直接塞进去
-                // 会让 fetch 抛 "String contains non ISO-8859-1 code point"，整个代理静默失效
-                // 群聊也要带：群聊的 chatId 是群聊文件名，generation/latest 靠它找回捕获。
-                if (ctx.chatId) {
-                    headers['x-tt-chat'] = encodeURIComponent(String(ctx.chatId));
-                }
-                // pending 记下所属聊天：恢复时发现不是当前聊天，就绝不自动合并（防跨聊补内容）
-                writePending({ id, chatId: String(ctx.chatId || ''), target: path, startedAt: Date.now() });
-                const response = await original(target, { ...init, headers });
-                // 没装后端时插件路由是 404（酒馆的 HTML 404 页）：退回原地址。
-                // 注意不能把所有 404 都当「没后端」——上游也可能返回 JSON 的 404（比如模型名不对），那种要原样交给酒馆。
-                if (response.status === 404) {
-                    try {
-                        const text = await response.clone().text();
-                        if (/^\s*<!doctype html/i.test(text) || /<html[\s>]/i.test(text.slice(0, 200))) {
-                            Backend.noteAbsent();
-                            consumePending(id);
-                            return original(input, init);
-                        }
-                    } catch { /* 读不到就按上游 404 处理 */ }
-                }
-                // 只有代理自己造的错误（后端带 x-tt-proxy-error 头）才回退原地址。
-                // 上游模型/酒馆回的状态码（包括 502）原样交给酒馆：之前按 502 就重发，可能重复生成、重复扣费。
-                const proxyError = response.headers?.get?.('x-tt-proxy-error') === '1';
-                if (proxyError && !init?.signal?.aborted) {
-                    consumePending(id);
-                    return original(input, init);
-                }
-                if (response.status >= 400) consumePending(id);
-                else watchGenerationEnd(response, id);
-                return response;
-            } catch (error) {
-                // 用户点停止 / 页面冻结导致的 AbortError：绝不能当代理失败去重发
-                if (error?.name === 'AbortError' || init?.signal?.aborted) throw error;
-                // 代理没走通：记一笔（服务端日志能看到原因），然后退回直连，生成不受影响
+        const url = typeof input === 'string' ? input : /** @type {Request} */ (input)?.url;
+        if (!url || !GEN_RE.test(url)) {
+            // 聊天保存：酒馆自己会吞掉失败，这里替它盯住真实结果
+            if (url && CHAT_SAVE_RE.test(url)) {
+                const startedAt = Date.now();
+                let chatId = '';
+                try { chatId = String(SillyTavern.getContext().chatId || ''); } catch { /* ignore */ }
                 try {
-                    if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?fallback=1&err=' + encodeURIComponent(String(error?.message || error)), { keepalive: true }).catch(() => {});
-                } catch { /* ignore */ }
+                    const res = await original(input, init);
+                    onChatSaveSettled(chatId, Boolean(res.ok), startedAt);
+                    return res;
+                } catch (error) {
+                    onChatSaveSettled(chatId, false, startedAt);
+                    throw error;
+                }
+            }
+            return original(input, init);
+        }
+        // 已经确认过没有后端：直接走原地址，不再每次都撞一个 404
+        if (Backend.knownAbsent()) return original(input, init);
+        // 诊断：让服务端知道「包装器真的看到了生成请求」以及当时的开关状态
+        try { if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?hit=gen&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {}); } catch { /* ignore */ }
+        if (!enabled()) return original(input, init);
+        // 低于 MIN_BACKEND 的后端没有安全重试头 / stmdGenFinal 协议：即使能力表说 generation 可用也不接管，
+        // 否则旧的「504 直连重发」「格式化后正文变短被当半截」问题会回来。后端升级后这里自动放行。
+        if (!Backend.available(MIN_BACKEND)) return original(input, init);
+        // 只接管聊天主生成；quiet（摘要/扩展内部调用）、impersonate 保持原样。
+        const genType = MAIN_TYPES.has(genRuntime.generationType) ? genRuntime.generationType : '';
+        if (!genType) return original(input, init);
+
+        const path = new URL(url, location.href).pathname;
+        const id = uuid();
+        const target = `${PROXY}?target=${encodeURIComponent(path)}`;
+        try {
+            const ctx = SillyTavern.getContext();
+            const headers = { ...(init.headers || {}), 'x-tt-gen-id': id, 'x-tt-capture-type': 'chat' };
+            // 必须 encodeURIComponent：HTTP 头只能是 ISO-8859-1，中文 chatId 直接塞进去
+            // 会让 fetch 抛 "String contains non ISO-8859-1 code point"，整个代理静默失效
+            if (ctx.chatId) headers['x-tt-chat'] = encodeURIComponent(String(ctx.chatId));
+            if (ctx.name2) headers['x-tt-char'] = encodeURIComponent(String(ctx.name2));
+            const meta = buildRequestMeta(ctx, genType);
+            headers['x-tt-meta'] = encodeURIComponent(JSON.stringify(meta));
+            // pending 记下所属聊天与锚点：恢复时发现不是当前聊天就绝不自动合并（防跨聊补内容）
+            writePending({
+                id, chatId: String(ctx.chatId || ''), target: path, startedAt: Date.now(), type: genType, meta,
+            });
+            // 给代理请求单独一个可中止的 controller：只是为了让「切回前台」能放弃挂起的旧连接，
+            // 不影响酒馆自己的 stop（外部 signal 中止时同步中止它）。
+            const streamAbort = new AbortController();
+            const outerSignal = init?.signal;
+            if (outerSignal) {
+                if (outerSignal.aborted) streamAbort.abort();
+                else outerSignal.addEventListener?.('abort', () => streamAbort.abort(), { once: true });
+            }
+            const response = await original(target, { ...init, headers, signal: streamAbort.signal });
+            // 没装后端时插件路由是 404（酒馆的 HTML 404 页）：退回原地址。
+            // 不能把所有 404 都当「没后端」——上游也可能返回 JSON 的 404（比如模型名不对），那种要原样交给酒馆。
+            if (response.status === 404) {
+                try {
+                    const text = await response.clone().text();
+                    if (/^\s*<!doctype html/i.test(text) || /<html[\s>]/i.test(text.slice(0, 200))) {
+                        Backend.noteAbsent();
+                        consumePending(id);
+                        void ackCapture(id, 'fallback-absent');
+                        return original(input, init);
+                    }
+                } catch { /* 读不到就按上游 404 处理 */ }
+            }
+            // 只有代理自己造的错误（后端带 x-tt-proxy-error 头）才可能回退原地址。
+            // 上游模型/酒馆回的状态码（包括 502）原样交给酒馆：之前按 502 就重发，可能重复生成、重复扣费。
+            // 而且代理错误只有在后端明确带 `x-tt-proxy-safe-retry: 1`（确认请求没到酒馆）时才允许直连重发；
+            // 超时/504 这类可能已经在上游生成中的错误绝不能重发。
+            const proxyError = response.headers?.get?.('x-tt-proxy-error') === '1';
+            const safeRetry = proxyError && response.headers?.get?.('x-tt-proxy-safe-retry') === '1';
+            if (safeRetry && !init?.signal?.aborted) {
                 consumePending(id);
+                void ackCapture(id, 'fallback-proxy-error');
                 return original(input, init);
             }
+            if (response.status >= 400) {
+                if (proxyError && !init?.signal?.aborted) {
+                    // 代理错误但未确认可安全重试：不直连重发，返回错误响应让酒馆显示失败；
+                    // 捕获与 pending 都保留，交给 recover 找回（或等这次生成在服务端跑完后写回）。
+                    scheduleRecover(2000);
+                } else {
+                    // 上游自己的错误（401/429/5xx…）：没有可恢复的服务端捕获，还是原来的处理。
+                    consumePending(id);
+                }
+                return response;
+            }
+            // 酒馆的 generate_data 里 stream 是显式字段；用它判断这次响应是不是流式，而不是只看响应头。
+            let streamRequested = false;
+            try {
+                if (typeof init.body === 'string') streamRequested = JSON.parse(init.body)?.stream === true;
+            } catch { /* 请求体可能被压缩/不是 JSON：退回只看响应头 */ }
+            const finalResponse = createResumableResponse(response, id, outerSignal, original, streamAbort, streamRequested);
+            // 非流式（JSON）成功响应拿到即算这次生成正常完成；流式响应在 createResumableResponse 正常读完时记录。
+            if (finalResponse === response) {
+                const contentType = String(response.headers?.get?.('content-type') || '');
+                const isJson = /application\/json|\+json/i.test(contentType);
+                if (isJson || !streamRequested) noteStreamFinal(id);
+            }
+            watchGenerationEnd(finalResponse, id);
+            return finalResponse;
+        } catch (error) {
+            // 用户点停止 / 页面冻结导致的 AbortError：绝不能当代理失败去重发
+            if (error?.name === 'AbortError' || init?.signal?.aborted) throw error;
+            // 网络层失败（切后台时浏览器抛的 Load failed / Failed to fetch 就属于这种）：
+            // 请求很可能已经到了服务器，捕获正在跑或已经写完。绝不能当成「代理失败」去直连重发
+            // （重复扣费/重复生成），更不能在这里 ack 删除捕获——那正是「切后台后前端没消息」的原因。
+            // 保留 pending 与捕获，等页面可见/网络恢复后由 recover 用 sync 找回来。
+            try {
+                if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?net-error=1&err=' + encodeURIComponent(String(error?.message || error)), { keepalive: true }).catch(() => {});
+            } catch { /* ignore */ }
+            scheduleRecover(2000);
+            throw error;
+        }
     };
 }
 
@@ -336,6 +844,496 @@ export function unmountFetchWrapper() {
     try { window.__stmdGenProxyMounted = false; } catch { /* ignore */ }
     try { window.fetch = originalFetch; } catch { /* ignore */ }
     originalFetch = null;
+}
+
+// ---- 判断「这条捕获是不是已经在聊天里了」 ----
+/** 消息正文只是捕获正文的严格前缀（且还剩非空白内容）= 生成到一半，不能算已经写完。 */
+function isPartialCaptureText(shownText, fullText) {
+    const shown = String(shownText || '');
+    const full = String(fullText || '');
+    if (!full) return false;
+    if (!shown || shown === '...') return true;
+    if (shown.length >= full.length) return false;
+    if (!full.startsWith(shown)) return false;
+    return full.slice(shown.length).trim().length > 0;
+}
+
+/**
+ * 消息 extra 上的「这条捕获已完成」标记：
+ * - stmdGenFinal：前端正常读完 / 写回时打的完成标记；
+ * - stmdBackend：后端把完整原文直接写进了聊天文件；
+ * - stmdBackendFormatted：前端已把后端原文补跑完格式化。
+ * 带这些标记的消息不能只看「正文是不是捕获原文的严格前缀」——格式化后正文可能更短。
+ */
+function hasCaptureFinalMark(extra) {
+    return extra?.stmdGenFinal === true || extra?.stmdBackend === true || extra?.stmdBackendFormatted === true;
+}
+
+export function chatHasCapture(chat, item) {
+    const text = String(item?.text || '');
+    const replacedFp = item?.meta?.type === 'regenerate' ? String(item.meta.replacedFp || '') : '';
+    for (const message of chat || []) {
+        if (!message || message.is_user === true) continue;
+        if (message.extra && message.extra.stmdGenId === item.id) {
+            const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+            const swipeExtra = Array.isArray(message.swipe_info) ? message.swipe_info[swipeId]?.extra : null;
+            if (hasCaptureFinalMark(message.extra)
+                || (swipeExtra?.stmdGenId === item.id && hasCaptureFinalMark(swipeExtra))) return true;
+            // 带着本次 id 也可能是流式中途保存的半截；半截不算写完，要让恢复补成完整版。
+            if (isPartialCaptureText(message.mes, text)) continue;
+            return true;
+        }
+        if (Array.isArray(message.swipe_info)) {
+            const idIndex = message.swipe_info.findIndex((si) => si?.extra?.stmdGenId === item.id);
+            if (idIndex >= 0) {
+                if (hasCaptureFinalMark(message.swipe_info[idIndex]?.extra)) return true;
+                const swipeText = Array.isArray(message.swipes) ? message.swipes[idIndex] : '';
+                if (isPartialCaptureText(swipeText, text)) continue;
+                return true;
+            }
+        }
+        if (!text) continue;
+        // 这条消息已经被另一次捕获写过：即使正文碰巧一样，也不是这一条。
+        const otherId = message.extra?.stmdGenId
+            || (Array.isArray(message.swipe_info) && message.swipe_info.find((si) => si?.extra?.stmdGenId)?.extra?.stmdGenId)
+            || '';
+        if (otherId) continue;
+        // regenerate：内容与被替换的旧回复完全一样时，不能算「本次已经写进去」。
+        if (replacedFp && messageFingerprint(message) === replacedFp) continue;
+        if (message.mes === text) return true;
+        if (Array.isArray(message.swipes) && message.swipes.includes(text)) return true;
+    }
+    return false;
+}
+
+/**
+ * 聊天里属于这条捕获的那条消息（只认 id，不做正文兜底），并判断它是否已完成。
+ * 返回 { index, swipeIndex, message, text, extra, complete } 或 null。
+ * 带 stmdGenFinal / stmdBackend / stmdBackendFormatted 的按完整处理；
+ * 没有完成标记的，再看正文是不是捕获原文的严格前缀（半截不算完整）。
+ */
+function findCaptureMessage(chat, item) {
+    for (let i = 0; i < (chat || []).length; i += 1) {
+        const message = chat[i];
+        if (!message || message.is_user === true) continue;
+        if (message.extra?.stmdGenId === item.id) {
+            const extra = message.extra || {};
+            const complete = hasCaptureFinalMark(extra) || !isPartialCaptureText(message.mes, item?.text);
+            return { index: i, swipeIndex: null, message, text: String(message.mes || ''), extra, complete };
+        }
+        if (Array.isArray(message.swipe_info)) {
+            const swipeIndex = message.swipe_info.findIndex((si) => si?.extra?.stmdGenId === item.id);
+            if (swipeIndex >= 0) {
+                const extra = message.swipe_info[swipeIndex]?.extra || {};
+                const swipeText = Array.isArray(message.swipes) ? message.swipes[swipeIndex] : '';
+                const complete = hasCaptureFinalMark(extra) || !isPartialCaptureText(swipeText, item?.text);
+                return { index: i, swipeIndex, message, text: String(swipeText || ''), extra, complete };
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * 根据当前聊天状态决定怎么把捕获放回去（导出给单测）。
+ * 返回 { action: 'apply' | 'conflict' | 'manual', mode, reason?, removeOld? }
+ */
+export function reconcileCapture(item, ctx) {
+    const meta = item?.meta;
+    const conflict = (reason) => ({ action: 'conflict', mode: 'normal', reason });
+    if (!meta || typeof meta !== 'object' || !meta.type) return { action: 'manual', reason: 'legacy' };
+    const type = String(meta.type);
+    if (!MAIN_TYPES.has(type)) return { action: 'manual', reason: 'type' };
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const index = Number(meta.index);
+    if (!Number.isInteger(index) || index < 0) return { action: 'manual', reason: 'index' };
+    const isPartialReply = (message) => {
+        const shown = String(message?.mes || '');
+        if (shown === '' || shown === '...') return true;
+        return Boolean(shown) && String(item?.text || '').startsWith(shown);
+    };
+    if (type === 'normal' || type === 'regenerate') {
+        let removeOld = false;
+        const last = chat[chat.length - 1];
+        if (type === 'regenerate') {
+            if (!last || last.is_user === true) return conflict('no-old-reply');
+            if (meta.replacedFp && messageFingerprint(last) === meta.replacedFp) removeOld = true;
+            else if (isPartialReply(last)) removeOld = true;
+            else return conflict('old-reply-changed');
+        } else if (chat.length === index + 1) {
+            // 原页面流断掉后留下了占位/半截回复（还没来得及保存完整版）：替换它，而不是报冲突。
+            if (!last || last.is_user === true || !isPartialReply(last)) return conflict('chat-length-changed');
+            removeOld = true;
+        }
+        const len = chat.length - (removeOld ? 1 : 0);
+        if (len !== index) return conflict('chat-length-changed');
+        const prev = chat[index - 1];
+        if (!prev || prev.is_user !== true) return conflict('prev-not-user');
+        if (meta.prevFp && messageFingerprint(prev) !== meta.prevFp) return conflict('prev-changed');
+        return { action: 'apply', mode: 'normal', removeOld };
+    }
+    const target = chat[index];
+    if (chat.length !== index + 1 || !target || target.is_user === true) return conflict('target-not-tail');
+    if (type === 'swipe') {
+        if (!Array.isArray(target.swipes)) return conflict('no-swipes');
+        const count = meta.swipeCount != null ? Number(meta.swipeCount) : null;
+        if (meta.targetFp && messageFingerprint(target) === meta.targetFp && (count == null || target.swipes.length === count)) {
+            return { action: 'apply', mode: 'swipe' };
+        }
+        // 页面断流前可能已把「新滑动 + 半截文字」存了下来：前缀没变且半截是完整文本的前缀 → 替换重来。
+        if (count != null && target.swipes.length === count + 1 && target.swipe_id === count && meta.swipesHash) {
+            const prefix = target.swipes.slice(0, count).map((x) => String(x ?? ''));
+            if (hashString(JSON.stringify(prefix)) === meta.swipesHash) {
+                const partial = String(target.swipes[count] ?? target.mes ?? '');
+                if (partial === '' || partial === '...' || String(item?.text || '').startsWith(partial)) {
+                    return { action: 'apply', mode: 'swipe', replacePartial: true, swipeCount: count };
+                }
+            }
+        }
+        return conflict('target-changed');
+    }
+    if (!Array.isArray(target.swipes)) return conflict('no-swipes');
+    if (meta.targetFp && messageFingerprint(target) === meta.targetFp) {
+        return { action: 'apply', mode: 'continue', baseLen: String(target.mes || '').length };
+    }
+    // continue 可能已被存成「原文 + 半截续写」：核对原文前缀（baseFp/baseLen）再补全。
+    const baseLen = Number(meta.continueBaseLen);
+    if (Number.isInteger(baseLen) && baseLen >= 0 && meta.continueBaseFp
+        && String(target.mes || '').length >= baseLen
+        && hashString(String(target.mes || '').slice(0, baseLen)) === meta.continueBaseFp) {
+        const partial = String(target.mes || '').slice(baseLen);
+        if (String(item?.text || '').startsWith(partial)) {
+            return { action: 'apply', mode: 'continue', baseLen };
+        }
+    }
+    return conflict('target-changed');
+}
+
+function cloneExtra(value) {
+    try { return JSON.parse(JSON.stringify(value ?? {})); } catch { return { ...(value || {}) }; }
+}
+
+/** 群聊恢复时临时切到说话的角色（和 BackgroundGen 一样，只包住 saveReply）。 */
+async function withSpeaker(meta, ctx, st) {
+    if (!meta?.group || !meta?.speaker?.avatar || !st?.setCharacterId || !st?.setCharacterName) return () => {};
+    const characters = Array.isArray(ctx?.characters) ? ctx.characters : [];
+    const index = characters.findIndex((c) => c && c.avatar === meta.speaker.avatar);
+    if (index < 0) return () => {};
+    const prevId = ctx.characterId;
+    const prevName = ctx.name2;
+    try {
+        st.setCharacterId(index);
+        st.setCharacterName(meta.speaker.name || characters[index].name || '');
+    } catch {
+        return () => {};
+    }
+    return () => {
+        try {
+            st.setCharacterId(prevId);
+            st.setCharacterName(prevName);
+        } catch { /* ignore */ }
+    };
+}
+
+/**
+ * 把一条已完成的捕获写回聊天：严格走酒馆自己的收尾流程，保存仍由浏览器发。
+ * forceNormal=true 用于冲突时用户选择「追加到末尾」。
+ */
+async function finalizeCapture(item, ctx, chatId, plan, { forceNormal = false } = {}) {
+    if (typeof ctx?.saveReply !== 'function') return { applied: false, reason: 'no-saveReply' };
+    const meta = item.meta || {};
+    const mode = forceNormal ? 'normal' : (plan?.mode || 'normal');
+    const st = await loadSTModule();
+    const cleanUpMessage = typeof ctx.cleanUpMessage === 'function'
+        ? ctx.cleanUpMessage
+        : (typeof st?.cleanUpMessage === 'function' ? st.cleanUpMessage : null);
+    let rawText = String(item.text || '');
+    let reasoning = String(item.reasoning || '');
+    try {
+        const rx = await loadRegexModule();
+        if (typeof rx?.getRegexedString === 'function' && rx?.regex_placement) {
+            reasoning = rx.getRegexedString(reasoning, rx.regex_placement.REASONING);
+        }
+    } catch { /* 正则引擎不可用就不套 */ }
+    if (ctx.powerUserSettings?.trim_spaces) reasoning = reasoning.trim();
+    if (mode === 'continue') {
+        const last = ctx.chat[ctx.chat.length - 1];
+        const current = String(last?.mes || '');
+        const baseLen = Number.isInteger(Number(plan?.baseLen))
+            ? Math.max(0, Math.min(current.length, Number(plan.baseLen)))
+            : current.length;
+        rawText = current.slice(0, baseLen) + rawText;
+    }
+    const isContinue = mode === 'continue';
+    let text = rawText;
+    if (cleanUpMessage) {
+        try {
+            text = cleanUpMessage({ getMessage: rawText, isImpersonate: false, isContinue, displayIncompleteSentences: false });
+        } catch { text = rawText; }
+    }
+    if (!text && !reasoning) return { applied: false, reason: 'empty' };
+
+    if (plan?.removeOld && typeof ctx.deleteLastMessage === 'function') {
+        try { await ctx.deleteLastMessage(); } catch { /* saveReply 会按当前长度放 */ }
+    }
+    const restoreSpeaker = await withSpeaker(meta, ctx, st);
+    try {
+        if (mode === 'swipe') {
+            const last = ctx.chat[ctx.chat.length - 1];
+            if (last && plan?.replacePartial && Number.isInteger(plan.swipeCount)) {
+                if (Array.isArray(last.swipes)) last.swipes.length = Math.min(plan.swipeCount, last.swipes.length);
+                if (Array.isArray(last.swipe_info)) last.swipe_info.length = Math.min(plan.swipeCount, last.swipe_info.length);
+                last.swipe_id = plan.swipeCount;
+            }
+            if (last) last.swipe_id = Array.isArray(last.swipes) ? last.swipes.length : 0;
+        }
+        await ctx.saveReply({
+            type: mode === 'continue' ? 'appendFinal' : mode === 'swipe' ? 'swipe' : 'normal',
+            getMessage: text,
+            title: '',
+            swipes: Array.isArray(item.swipes) ? item.swipes : [],
+            reasoning,
+            imageUrls: Array.isArray(item.images) ? item.images : [],
+            reasoningSignature: item.signature || null,
+        });
+    } finally {
+        restoreSpeaker();
+    }
+    const message = ctx.chat[ctx.chat.length - 1];
+    if (!message || message.is_user === true) return { applied: false, reason: 'not-applied' };
+    // 打上捕获 id 标记：别的设备/刷新后据此判断「已经写过」，不会重复补。
+    message.extra = message.extra && typeof message.extra === 'object' ? message.extra : {};
+    message.extra.stmdGenId = item.id;
+    // 前端写回的是完整回复（已经过酒馆收尾/正则），打上完成标记：
+    // 后端核对磁盘时不会因为「格式化后正文比捕获原文短」误判成半截。
+    message.extra.stmdGenFinal = true;
+    if (meta.startedAt || item.startedAt) message.gen_started = new Date(Number(meta.startedAt || item.startedAt));
+    if (item.finishedAt) message.gen_finished = new Date(Number(item.finishedAt));
+    if (item.finishedAt) message.send_date = new Date(Number(item.finishedAt)).toISOString();
+    if (mode === 'swipe' || mode === 'continue') {
+        try {
+            if (Array.isArray(message.swipes) && Number.isInteger(message.swipe_id)) {
+                message.swipes[message.swipe_id] = message.mes;
+                if (Array.isArray(message.swipe_info)) {
+                    message.swipe_info[message.swipe_id] = {
+                        send_date: message.send_date,
+                        gen_started: message.gen_started,
+                        gen_finished: message.gen_finished,
+                        extra: cloneExtra(message.extra),
+                    };
+                }
+            }
+            const sync = typeof ctx.syncMesToSwipe === 'function' ? ctx.syncMesToSwipe : st?.syncMesToSwipe;
+            if (typeof sync === 'function') sync(ctx.chat.length - 1);
+        } catch { /* 滑动信息同步失败不影响正文 */ }
+    }
+    try {
+        // 普通回复的 saveReply 是在打标记之前把 message.extra 复制进 swipe_info 的，这里统一再同步一次，
+        // 让 message.extra 与当前滑动槽的 extra 都带完成标记。
+        const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+        const info = Array.isArray(message.swipe_info) ? message.swipe_info[swipeId] : null;
+        if (info && typeof info === 'object') info.extra = cloneExtra(message.extra);
+    } catch { /* ignore */ }
+    try { ctx.updateMessageBlock?.(ctx.chat.length - 1, message); } catch { /* ignore */ }
+    noteUnsaved(item.id, String(ctx.chatId || chatId));
+    await flushPersist();
+    const saved = !genRuntime.unsaved || genRuntime.unsaved.id !== String(item.id);
+    toast(saved
+        ? t('resumeGen.restored', { count: text.length })
+        : t('resumeGen.restoredSaveFailed', { count: text.length }), []);
+    return { applied: true, saved };
+}
+
+/**
+ * 后端直接写进聊天的是模型原文；前端回来后按酒馆非流式收尾再跑一遍
+ * cleanUpMessage / 正则，把这条消息升级成格式化版本。不调用模型 API。
+ */
+async function reformatBackendMessage(item, ctx, chatId, index) {
+    const message = ctx.chat?.[index];
+    const meta = item.meta || {};
+    if (!message || message.is_user === true) return { applied: false, reason: 'no-message' };
+    if (message.extra?.stmdBackend !== true) return { applied: true, saved: true, skipped: true };
+    if (message.extra?.stmdBackendFormatted === true) return { applied: true, saved: true, skipped: true };
+    // 用户如果已经手动改过这条消息，就不要再拿后端原文覆盖；按用户改过的为准。
+    if (message.extra?.stmdBackendRawHash
+        && hashString(String(message.mes || '')) !== message.extra.stmdBackendRawHash) {
+        return { applied: true, saved: true, skipped: true, reason: 'edited' };
+    }
+    const st = await loadSTModule();
+    const cleanUpMessage = typeof ctx.cleanUpMessage === 'function'
+        ? ctx.cleanUpMessage
+        : (typeof st?.cleanUpMessage === 'function' ? st.cleanUpMessage : null);
+    if (!cleanUpMessage) return { applied: false, reason: 'no-cleanUpMessage' };
+    const mode = MAIN_TYPES.has(String(meta.type)) ? String(meta.type) : 'normal';
+    const rawText = String(item.text || '');
+    let reasoning = String(item.reasoning || '');
+    try {
+        const rx = await loadRegexModule();
+        if (typeof rx?.getRegexedString === 'function' && rx?.regex_placement) {
+            reasoning = rx.getRegexedString(reasoning, rx.regex_placement.REASONING);
+        }
+    } catch { /* 正则引擎不可用就保留原文 */ }
+    if (ctx.powerUserSettings?.trim_spaces) reasoning = reasoning.trim();
+    let text = rawText;
+    try {
+        text = cleanUpMessage({
+            getMessage: mode === 'continue' ? String(message.mes || '') : rawText,
+            isImpersonate: false,
+            isContinue: mode === 'continue',
+            displayIncompleteSentences: false,
+        });
+    } catch { /* 清理失败就用原文 */ }
+    if (!text && !reasoning) return { applied: false, reason: 'empty' };
+    const prev = message.extra && typeof message.extra === 'object' ? message.extra : {};
+    const nextExtra = { ...prev, stmdBackend: true, stmdGenId: item.id, stmdBackendFormatted: true };
+    if (mode === 'continue') {
+        const storedReasoning = String(prev.reasoning || '');
+        const prevLen = Number.isInteger(Number(prev.stmdPrevReasoningLen))
+            ? Math.min(Number(prev.stmdPrevReasoningLen), storedReasoning.length)
+            : Math.max(0, storedReasoning.length - String(item.reasoning || '').length);
+        nextExtra.reasoning = storedReasoning.slice(0, prevLen) + reasoning;
+    } else {
+        nextExtra.reasoning = reasoning;
+    }
+    const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+    if (Array.isArray(message.swipes)) message.swipes[swipeId] = text;
+    else message.swipes = [text];
+    if (Array.isArray(message.swipe_info)) {
+        const info = message.swipe_info[swipeId] && typeof message.swipe_info[swipeId] === 'object' ? message.swipe_info[swipeId] : {};
+        message.swipe_info[swipeId] = {
+            ...info,
+            send_date: message.send_date,
+            gen_started: message.gen_started,
+            gen_finished: message.gen_finished,
+            extra: { ...(info.extra || {}), ...nextExtra },
+        };
+    } else {
+        message.swipe_info = [{
+            send_date: message.send_date,
+            gen_started: message.gen_started,
+            gen_finished: message.gen_finished,
+            extra: { ...nextExtra },
+        }];
+    }
+    message.mes = text;
+    message.extra = nextExtra;
+    try { ctx.updateMessageBlock?.(index, message); } catch { /* ignore */ }
+    noteUnsaved(item.id, String(ctx.chatId || chatId));
+    await flushPersist();
+    const saved = !genRuntime.unsaved || genRuntime.unsaved.id !== String(item.id);
+    toast(saved
+        ? t('resumeGen.restored', { count: text.length })
+        : t('resumeGen.restoredSaveFailed', { count: text.length }), []);
+    return { applied: true, saved };
+}
+
+function handleManual(item) {
+    markRecovered(item.id);
+    consumePending(item.id);
+    toast(t('resumeGen.completedManual', { count: String(item.text || '').length }), [
+        [t('resumeGen.copy'), () => void copyText(item.text)],
+        [t('resumeGen.putIntoInput'), () => putIntoInput(item.text)],
+    ]);
+}
+
+async function discardCapture(item) {
+    markRecovered(item.id);
+    consumePending(item.id);
+    await ackCapture(item.id, 'discarded');
+}
+
+function promptConflict(item, ctx, chatId, reason) {
+    const askedAt = Number(conflictAsked.get(item.id) || 0);
+    if (Date.now() - askedAt < CONFLICT_REASK_MS) return false;
+    const shown = toast(t('resumeGen.conflict', { count: String(item.text || '').length }), [
+        [t('resumeGen.appendEnd'), () => {
+            deferred.delete(item.id);
+            conflictAsked.delete(item.id);
+            void finalizeCapture(item, ctx, chatId, { action: 'apply', mode: 'normal' }, { forceNormal: true })
+                .then((result) => { if (!result?.applied) console.warn('[stmd-resume] append failed', reason, result); });
+        }],
+        [t('resumeGen.later'), () => { deferred.add(item.id); conflictAsked.delete(item.id); }],
+        [t('resumeGen.discard'), () => { conflictAsked.delete(item.id); void discardCapture(item); }],
+    ]);
+    if (!shown) return false;
+    // 提示确实弹出来了才记时间；没有 DOM（单测/无界面）不能留下 120 秒的空轮询。
+    conflictAsked.set(item.id, Date.now());
+    console.warn('[stmd-resume] conflict, waiting for user', reason, item.id);
+    return true;
+}
+
+/**
+ * 只有真正要接管（重载文件 / 增量写回 / 补格式化并保存）之前，才把本页的
+ * chatMetadata.integrity 对齐到后端写入后的值；本地比后端新、没有接管的场景不能对齐，
+ * 否则酒馆之后的保存会拿旧内存覆盖后端刚写进去的回复。
+ */
+function alignCommittedIntegrity(ctx, item) {
+    if (!item?.committedIntegrity) return;
+    if (ctx?.chatMetadata && typeof ctx.chatMetadata === 'object') {
+        ctx.chatMetadata.integrity = String(item.committedIntegrity);
+    }
+}
+
+/**
+ * 本地聊天里已经有这条捕获的完整消息（stmdGenFinal / stmdBackend / stmdBackendFormatted，
+ * 或正文已经是完整捕获文本）：
+ * - 后端写入的原文（stmdBackend）先补跑酒馆格式化，再 ack；
+ * - 已经完整/已格式化：直接确认删除捕获，绝不把好的消息回退成半截/重写一遍。
+ * 返回 'acked' 或 'retry'。
+ */
+async function settleCommittedMessage(item, ctx, chatId, local) {
+    const message = ctx.chat?.[local.index];
+    if (message?.extra?.stmdBackend === true && message?.extra?.stmdBackendFormatted !== true) {
+        // 真正要改这条消息并保存：先对齐 integrity。
+        alignCommittedIntegrity(ctx, item);
+        const result = await reformatBackendMessage(item, ctx, chatId, local.index);
+        if (result?.applied) {
+            if (result.saved) {
+                const removed = await ackCapture(item.id, 'backend-formatted');
+                if (removed) {
+                    markRecovered(item.id);
+                    consumePending(item.id);
+                    resetRecoverBackoff();
+                    return 'acked';
+                }
+            }
+            return 'retry';
+        }
+        console.warn('[stmd-resume] backend format failed', item.id, result?.reason || '');
+        return 'retry';
+    }
+    const removed = await ackCapture(item.id, 'backend-committed');
+    if (removed) {
+        markRecovered(item.id);
+        consumePending(item.id);
+        resetRecoverBackoff();
+        return 'acked';
+    }
+    return 'retry';
+}
+
+/**
+ * 后端已经把回复写进聊天文件：停止本地这条生成，让酒馆从文件重载当前聊天。
+ * 这样前端内存里旧的「生成中 / 半截」状态会被后端落盘的记录覆盖，而不是再写一次。
+ */
+async function reloadAfterBackendCommit(ctx, item) {
+    if (generatingNow()) {
+        // 旧捕获不能无条件停掉当前的新生成：pending 已经是另一条捕获时绝不打断。
+        const pending = readPending();
+        if (pending?.id && String(pending.id) !== String(item?.id)) return false;
+        try { ctx.stopGeneration?.(); } catch { /* ignore */ }
+        try { ctx.activateSendButtons?.(); } catch { /* ignore */ }
+        await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    const st = await loadSTModule();
+    const reload = typeof ctx.reloadCurrentChat === 'function' ? ctx.reloadCurrentChat : st?.reloadCurrentChat;
+    if (typeof reload !== 'function') return false;
+    try {
+        await reload();
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 export const ResumeGen = {
@@ -368,18 +1366,16 @@ export const ResumeGen = {
         }
 
         // 真正的 fetch 接管交给 FeatureHost：确认有后端、并且用户开着「后台生成恢复」时才挂上。
-        // 没装后端时这里什么都不做 —— 前端照常，生成请求走原生 fetch。
-
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
-                // 上次流读完后酒馆的收尾保存没成功（断网 / 被 isChatSaving 挡住）：回来先补存
+                nudgeResumeStreams();
                 void flushPersist();
                 void this.recover();
                 void this.watchdog();
             }
         });
-        // 网络恢复也是同一件事：之前在断网时没存成的回复，尽快写回文件
-        try { window.addEventListener?.('online', () => void flushPersist()); } catch { /* ignore */ }
+        window.addEventListener?.('online', () => { nudgeResumeStreams(); void flushPersist(); void this.recover(); });
+        window.addEventListener?.('pageshow', () => { nudgeResumeStreams(); void this.recover(); });
         document.addEventListener('click', (event) => {
             const target = event.target instanceof Element ? event.target.closest('#mes_stop') : null;
             if (!target) return;
@@ -392,13 +1388,23 @@ export const ResumeGen = {
         setInterval(() => {
             if (document.body.dataset.generating) void this.watchdog();
         }, 5000);
-        // 新的一次「聊天生成」开始 → 上一轮留在 pending 里的旧捕获立即作废。
-        // 从 GENERATION_STARTED 到新请求把新 id 写进 pending 还有一段时间（拼提示词 / 数 token），
-        // 这段时间里旧 pending 会被 recover()/watchdog() 当成「这次的后台结果」。
+        // 轻量巡检：别的设备发起的后台生成 / 本轮没收到的捕获，最多 20 秒内会被发现
+        setInterval(() => {
+            if (document.visibilityState !== 'hidden' && !document.body?.dataset?.generating) void this.recover();
+        }, 20000);
         try {
             const ctx = SillyTavern.getContext();
             const started = ctx.eventTypes?.GENERATION_STARTED || 'generation_started';
             ctx.eventSource?.on?.(started, (type, _options, dryRun) => {
+                if (!dryRun && type === 'regenerate') {
+                    try {
+                        const current = SillyTavern.getContext();
+                        const last = current.chat?.[current.chat.length - 1];
+                        genRuntime.replacedFp = last && last.is_user !== true ? messageFingerprint(last) : '';
+                    } catch { genRuntime.replacedFp = ''; }
+                } else if (!dryRun) {
+                    genRuntime.replacedFp = '';
+                }
                 noteGenerationStarted(type, dryRun);
             });
             // 生成结束把类型清掉：不然 quiet 的标记会留到下一次没有 STARTED 事件的内部请求，
@@ -406,10 +1412,32 @@ export const ResumeGen = {
             ctx.eventSource?.on?.(ctx.eventTypes?.GENERATION_ENDED || 'generation_ended', () => {
                 noteGenerationEnded();
             });
-        } catch { /* ignore */ }
-        // 页面重开时 init 里那次 recover 往往还没打开聊天（拿不到 chatId），等聊天加载后再查一遍
-        try {
-            const ctx = SillyTavern.getContext();
+            // 酒馆自己收尾（saveReply 里 emit）时给消息打捕获 id：之后刷新/换设备都能判断「已经写过」。
+            ctx.eventSource?.on?.(ctx.eventTypes?.MESSAGE_RECEIVED || 'message_received', (rawIndex) => {
+                try {
+                    const pending = readPending();
+                    if (!pending?.id) return;
+                    const current = SillyTavern.getContext();
+                    if (String(current.chatId || '') !== String(pending.chatId || '')) return;
+                    const message = current.chat?.[Number(rawIndex)];
+                    if (!message || message.is_user === true) return;
+                    const extra = message.extra && typeof message.extra === 'object' ? message.extra : {};
+                    extra.stmdGenId = pending.id;
+                    // 正常读完的流式/非流式响应：在酒馆保存前补上完成标记。
+                    if (isStreamFinal(pending.id)) extra.stmdGenFinal = true;
+                    message.extra = extra;
+                    // 酒馆在 emit MESSAGE_RECEIVED 之前已经 syncMesToSwipe 过；这里把当前滑动槽也补上，
+                    // 否则刷新后按 swipe_info.extra 判断的地方会缺完成标记。
+                    try {
+                        const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+                        const info = Array.isArray(message.swipe_info) ? message.swipe_info[swipeId] : null;
+                        if (info && typeof info === 'object') {
+                            info.extra = { ...(info.extra && typeof info.extra === 'object' ? info.extra : {}), ...extra };
+                        }
+                    } catch { /* ignore */ }
+                } catch { /* ignore */ }
+            });
+            // 页面重开时 init 里那次 recover 往往还没打开聊天（拿不到 chatId），等聊天加载后再查一遍
             const onChatReady = () => setTimeout(() => void this.recover(), 1500);
             ctx.eventSource?.on?.(ctx.eventTypes?.CHAT_CHANGED || 'chat_id_changed', onChatReady);
         } catch { /* ignore */ }
@@ -419,14 +1447,7 @@ export const ResumeGen = {
 
     /**
      * 点「停止」时通知插件停掉服务端那条生成。
-     *
-     * 生成请求走了代理后，酒馆的停止只断开浏览器这一端；插件还在替我们收流，
-     * 模型会一直跑到结束（界面看起来「停不下来」，还白花一份额度）。
-     * 只按当前 pending 的 id 发一次，失败一律忽略：拿不到 id / 插件没装时，
-     * 行为与没有这个通知时完全一样。
-     *
-     * 注意：这里**不**清 pending。清掉了看门狗就没有服务端状态可查，
-     * 前端卡在「生成中」时再点停止会谁也救不回来。捕获结束时 recover() 会自己清理。
+     * 不清 pending：清掉了看门狗就没有服务端状态可查。
      */
     async stopServer() {
         if (!enabled()) return;
@@ -435,17 +1456,14 @@ export const ResumeGen = {
         if (!pending?.id) return;
         try {
             const headers = await getHeaders();
-            await fetch(`${PLUGIN_BASE}/generation/stop?id=${encodeURIComponent(pending.id)}`, { method: 'POST', headers });
+            await fetchWithTimeout(`${PLUGIN_BASE}/generation/stop?id=${encodeURIComponent(pending.id)}`, { method: 'POST', headers }, 10000);
         } catch { /* 插件没装 / 网络断了：不影响前端停止 */ }
     },
 
     /**
      * 生成看门狗：前端可能卡在「生成中」——切后台时 iOS 会冻结 fetch，那个请求永远不 settle，
-     * 酒馆的 Generate() 走不到 finally，于是 body.dataset.generating 一直为 true，
-     * 发送按钮不回来；此时点停止也没用（stopGeneration 只在 abortController 还在时才动 UI）。
-     *
-     * 判据只用服务端事实：这条生成在服务端是否还在 running。
-     * 连续两次都不是 running 才动手，避免误伤真实生成。
+     * 酒馆的 Generate() 走不到 finally，于是 body.dataset.generating 一直为 true，发送按钮不回来。
+     * 判据只用服务端事实：这条生成在服务端是否还在 running；连续两次都不是 running 才动手。
      */
     async watchdog(force = false) {
         if (!enabled()) return;
@@ -454,236 +1472,300 @@ export const ResumeGen = {
             if (!document.body.dataset.generating) return;
             const pending = readPending();
             if (!pending?.id) return;
-            // 用和 recover 同一份「这条 pending 还算不算当前这一轮」的判断
             const chatCtx = SillyTavern.getContext();
             if (!pendingForChat(pending, String(chatCtx.chatId || ''), chatCtx.chat)) return;
             if (Date.now() - Number(pending.startedAt || 0) < 10000) return;
-            if (genRuntime.watchBusy) return;
+            // 上一次看门狗请求可能因为切后台永远不 settle：超过 30 秒视为失效，允许重新进入
+            if (genRuntime.watchBusy && Date.now() - Number(genRuntime.watchBusyAt || 0) < 30000) return;
             genRuntime.watchBusy = true;
+            genRuntime.watchBusyAt = Date.now();
 
             let data = null;
+            /** 服务端明确说「这条捕获已经不存在」（404）——不是还在跑，也不能一直等。 */
+            let missing = false;
             try {
                 const headers = await getHeaders();
-                const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pending.id)}`, { headers });
-                if (response.ok) data = await response.json();
+                const response = await fetchWithTimeout(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pending.id)}&light=1`, { headers }, 8000);
+                if (response.ok) {
+                    data = await response.json().catch(() => null);
+                    if (data && data.ok === false && data.reason === 'not-found') missing = true;
+                } else if (response.status === 404) {
+                    missing = true;
+                }
             } catch { /* 取不到就下次再说 */ } finally {
                 genRuntime.watchBusy = false;
             }
-            if (data?.status === 'running') {
+            if (!missing && data?.status === 'running') {
                 genRuntime.stuck = 0;
                 return;
             }
-            // 只有拿到明确的服务端结论才累加：插件的 404/500、反代 502、响应不是 JSON 时
-            // data 都是 null —— 那不是「没在生成」，把真实生成误杀掉的代价远大于晚复位几秒。
-            const settled = Boolean(data && data.ok === true && ['ok', 'error', 'stopped'].includes(data.status));
+            const settled = missing || Boolean(data && data.ok === true && ['ok', 'error', 'stopped'].includes(data.status));
             if (!settled) return;
             genRuntime.stuck = (genRuntime.stuck || 0) + 1;
-            if (!(genRuntime.stuck >= 2 || (force && genRuntime.stuck >= 1))) return;
+            const stale = Boolean(data?.finishedAt && Date.now() - Number(data.finishedAt) > STUCK_AFTER_MS);
+            // 捕获已经不存在：这一轮就强制收尾，别让 UI 永远停在「生成中」。
+            if (!(missing || genRuntime.stuck >= 2 || (force && genRuntime.stuck >= 1) || stale)) return;
 
             console.warn('[stmd-resume] 前端卡在生成中，按服务端状态强制恢复');
             genRuntime.stuck = 0;
+            if (missing) {
+                // 捕获没了：pending 留着也没用，清掉免得后续看门狗/恢复反复查一条不存在的捕获。
+                console.warn('[stmd-resume] watchdog: capture not found (404); force finish', pending.id);
+                consumePending(pending.id);
+            }
             const ctx = SillyTavern.getContext();
             try { ctx.stopGeneration?.(); } catch { /* ignore */ }
-            // activateSendButtons 是酒馆里唯一会把「生成中」整套状态复位的地方
             try { ctx.activateSendButtons?.(); } catch { /* ignore */ }
             genRuntime.retry = 0;
             void this.recover();
         } catch { /* 看门狗自己不能抛 */ }
     },
 
-    /** 回来时检查：后台那次生成有没有内容。 */
+    /** 回来时检查：这个聊天有没有已完成/正在生成的后台捕获。 */
     async recover() {
-        // 用户关掉这个功能后就不该再往聊天里补内容：卸载 fetch 包装只停止代理，
-        // 恢复入口在 init 里是常驻监听，必须自己判开关（否则切后台回来仍会 push）。
         if (!enabled()) return;
-        // 没确认有后端就不查：这些接口都不存在，只会白打 404
-        if (!Backend.available('0.8.2')) return;
-        // 之前流读完但酒馆的收尾保存没成功（断网 / 被 isChatSaving 挡住）：先补存一次
+        if (!Backend.available(MIN_BACKEND)) return;
         if (genRuntime.unsaved) void flushPersist();
-        // 并发锁：recover 有 5 个入口（init / 切回前台 / 换聊天 / 看门狗 / 自己的 3s 重试），
-        // 同一瞬间进来两次会各自读到「还没恢复过」，于是同一条回复被 push 两遍、saveChat 两次。
-        if (genRuntime.recovering) return;
+        if (genRuntime.recovering && Date.now() - Number(genRuntime.recoveringAt || 0) < 30000) return;
+        let ctx;
+        try { ctx = SillyTavern.getContext(); } catch { return; }
+        const chatId = String(ctx.chatId || '');
+        if (!chatId || !Array.isArray(ctx.chat) || !ctx.chat.length) return;
         genRuntime.recovering = true;
+        genRuntime.recoveringAt = Date.now();
         try {
             const headers = await getHeaders();
-            const ctx = SillyTavern.getContext();
-            const chatId = String(ctx.chatId || '');
-            // 还没打开任何聊天（欢迎页 / 角色列表）时什么都不做。
-            // 酒馆在「没有当前角色」时执行 reloadCurrentChat() 会走 resetChatState()，
-            // 聊天区被换成「你删除了一个角色或聊天，出于安全原因返回了这里」的安全提示。
-            if (!chatId || !ctx.chat?.length) return;
-            let data = null;
-
-            const pending = readPending();
-            // 旧格式（没有 chatId）/别的聊天/早于最后一条 user 消息的旧 pending 都不能用；
-            // 规则集中在 GenState.pendingForChat（和 watchdog 共用同一份）。
-            const pendingHere = pendingForChat(pending, chatId, ctx.chat);
-            if (pendingHere?.id) {
-                const response = await fetch(`/api/plugins/tavern-tools/generation/get?id=${encodeURIComponent(pendingHere.id)}`, { headers });
-                if (response.ok) data = await response.json();
-            }
-            // pending 丢了也能恢复：取当前聊天最新一条捕获（服务端每聊天只留最新）
-            if (!data && chatId) {
-                const response = await fetch(`/api/plugins/tavern-tools/generation/latest?chat=${encodeURIComponent(chatId)}`, { headers });
-                if (response.ok) data = await response.json();
-            }
-            // 服务端被动捕获是按角色名索引的：chatId 查不到再按角色名查一次
-            if (!data && chatId) {
-                const name2 = String(SillyTavern.getContext().name2 || '');
-                if (name2) {
-                    const response = await fetch(`/api/plugins/tavern-tools/generation/latest?chat=${encodeURIComponent(name2)}`, { headers });
-                    if (response.ok) data = await response.json();
-                }
-            }
-            if (!data?.ok) return;
-
-            if (data.status === 'running') {
-                genRuntime.retry = (genRuntime.retry || 0) + 1;
-                if (genRuntime.retry <= 40) setTimeout(() => void this.recover(), 3000);
-                return;
-            }
-            genRuntime.retry = 0;
-            // running 还没吐字时也要继续轮询，所以长度判断放在 running 分支之后
-            if (!data.text || data.text.length < 4) return;
-            // 同一条捕获只处理一次；太旧的不再处理——否则每次切回页面都会重放上一轮的旧内容
-            if (alreadyRecovered(data.id)) return;
-            if (data.finishedAt && Date.now() - data.finishedAt > RECOVER_WINDOW_MS) {
-                markRecovered(data.id);
-                return;
-            }
-            if (['error', 'stopped'].includes(data.status)) {
-                markRecovered(data.id);
-                consumePending(data.id);
-                return;
-            }
-            if (data.persisted) {
-                // 老版本后端会替我们把回复写进聊天文件；现在的后端只存捕获（单一写入者），
-                // 这个分支只是给还没升级的后端留的兼容路径。
-                consumePending(data.id);
-                const chat = ctx.chat || [];
-                const last = chat[chat.length - 1];
-                console.debug('[stmd-resume] persisted', {
-                    id: data.id, len: data.text.length, lastLen: String(last?.mes || '').length, gen: isGenerating(), chatId,
-                });
-                // 服务端已经写进聊天文件：内存里已经有这条就不用再动
-                if (last && String(last.mes || '') === data.text) {
-                    markRecovered(data.id);
-                    return;
-                }
-                // 正在生成时不打断，也不标记：下次切回来还能再试
-                if (isGenerating()) return;
-                // reloadCurrentChat 会丢掉输入框里还没发的字：先存后放
-                const draft = String(document.querySelector('#send_textarea')?.value || '');
-                try { await ctx.reloadCurrentChat?.(); } catch { /* ignore */ }
-                if (draft) putIntoInput(draft);
-                markRecovered(data.id);
-                toast(t('resumeGen.syncedFromChat'), []);
-                return;
-            }
-
-            // 聊天文件只有浏览器写（酒馆保存时整份重写）：这里把捕获合并进内存，再统一保存一次。
-            const chat = ctx.chat || [];
-            const last = chat[chat.length - 1];
-            const shown = String(last?.mes || '');
-            // 内存里已经是同一段内容（比如原流读完了）：不重复合并，但要确认它真的存档了。
-            // 以前这里直接 return；现在 ST 自己的收尾保存可能失败（断网被吞 / isChatSaving
-            // 超时），保存成功才由观察器 markRecovered + 清 pending，失败就留着下次再补。
-            if (last && shown === data.text) {
-                await persistChatAfterRecovery(ctx, data.id);
-                return;
-            }
-            if (isGenerating()) {
-                try { ctx.stopGeneration?.(); } catch { /* ignore */ }
-            }
-            // 只在「这条捕获就是本浏览器发起的那一条」时自动合并；换设备 / pending 被覆盖时
-            // 交给用户点按钮，免得把几小时前的旧回复插进已经聊远了的话题。
-            const ours = Boolean(pendingHere?.id) && pendingHere.id === data.id;
-            if (!ours) {
-                toast(t('resumeGen.completedManual', { count: data.text.length }), [
-                    [t('resumeGen.copy'), () => void copyText(data.text)],
-                    [t('resumeGen.putIntoInput'), () => putIntoInput(data.text)],
-                ]);
-                consumePending(data.id);
-                markRecovered(data.id);
-                return;
-            }
-            // 流式生成一开始会放一条正文是 "..." 的占位消息。以前这里不把 "..." 当成空，
-            // 「还没收到第一个字就切后台」回来就永远自动补不上，只弹一个 toast。
-            const placeholderOnly = shown === '...';
-            if (last && last.is_user !== true && (shown.length === 0 || placeholderOnly || data.text.startsWith(shown))) {
-                last.mes = data.text;
-                // 占位时 swipes 里还存着 "..." 或半截文本：一起更新，之后点滑动 / 重生成才不会退回占位内容。
-                try {
-                    if (Array.isArray(last.swipes)) {
-                        const at = Number.isInteger(last.swipe_id) ? last.swipe_id : 0;
-                        last.swipes[at] = data.text;
+            const response = await fetchWithTimeout(`${PLUGIN_BASE}/generation/sync?chat=${encodeURIComponent(chatId)}&light=1`, { headers }, 12000);
+            if (!response.ok) return;
+            const data = await response.json();
+            if (!data?.ok || !Array.isArray(data.items)) return;
+            const items = data.items.filter(Boolean);
+            let running = false;
+            /** 这一轮结束后是否还有活要等下一轮（冲突 / 等生成收尾 / 保存重试）：有就不能把已排的定时器取消。 */
+            let retryPending = false;
+            const retry = (ms) => { retryPending = true; scheduleRecover(ms); };
+            for (const item of items) {
+                if (!item?.id || alreadyRecovered(item.id)) continue;
+                if (item.status === 'running') { running = true; continue; }
+                // 出错/被停止的生成只要已经收到正文或思维链，就绝不静默删除：
+                // 酒馆自己遇到停止/出错也会保留已经生成的部分。完全空的捕获才直接清掉。
+                if (item.status === 'error' || item.status === 'stopped') {
+                    const hasContent = Boolean(String(item.text || '').trim() || String(item.reasoning || '').trim());
+                    if (!hasContent) {
+                        markRecovered(item.id);
+                        consumePending(item.id);
+                        void ackCapture(item.id, 'empty-' + item.status);
+                        continue;
                     }
-                } catch { /* swipes 结构不认识就只改正文 */ }
-                const lastEl = document.querySelector('#chat .mes.last_mes .mes_text');
-                if (lastEl) {
-                    // 不能直接 textContent：那会把 Markdown / 代码围栏 / 前端卡的 HTML 全拍成纯文本，
-                    // 表现就是最新一条「以前好好的、后台回来变成一堆 <div>」。按酒馆自己的
-                    // messageFormatting 重渲染，渲染器才能继续把代码块变成卡。
-                    let formatted = '';
-                    try {
-                        if (typeof ctx.messageFormatting === 'function') {
-                            formatted = ctx.messageFormatting(
-                                data.text, last.name, last.is_system, last.is_user, chat.length - 1,
-                            );
-                        }
-                    } catch { /* 回退纯文本 */ }
-                    if (formatted) lastEl.innerHTML = formatted;
-                    else lastEl.textContent = data.text;
+                    console.warn('[stmd-resume] capture ended ' + item.status + ' with content; recover it once', item.id);
                 }
-                // 让渲染器重新扫这条（MESSAGE_UPDATED 会作废旧的流式视图并重算）
-                try {
-                    const updated = ctx.eventTypes?.MESSAGE_UPDATED || 'message_updated';
-                    void ctx.eventSource?.emit?.(updated, chat.length - 1);
-                } catch { /* ignore */ }
-                // 保存成功才由观察器确认收尾；失败会留在 unsaved 里自动重试，pending 也先留着
-                const saved = await persistChatAfterRecovery(ctx, data.id);
-                toast(saved ? t('resumeGen.filled', { count: data.text.length })
-                    : t('resumeGen.filledSaveFailed', { count: data.text.length }), []);
+                if (!['ok', 'error', 'stopped'].includes(item.status)) continue;
+                if (!String(item.text || '').trim() && !String(item.reasoning || '').trim()) continue;
+                if (item.finishedAt && Date.now() - Number(item.finishedAt) > RECOVER_WINDOW_MS) {
+                    markRecovered(item.id);
+                    consumePending(item.id);
+                    void ackCapture(item.id, 'expired');
+                    continue;
+                }
+                // 后端已直接把回复写进聊天文件：前端以文件为准，先停本地生成再从文件重载；
+                // 然后对后端写入的原文补跑酒馆自己的 cleanUpMessage / 正则，再保存、ack。
+                if (item.backendCommitted) {
+                    // 刚在本页补写完、还没确认落盘时，先让保存重试跑，不能凭本页内存直接 ack。
+                    if (genRuntime.unsaved && genRuntime.unsaved.id === String(item.id)) { void flushPersist(); continue; }
+                    let local = findCaptureMessage(ctx.chat, item);
+                    if (local?.complete) {
+                        // 本地已经有这条捕获的完整消息（带完成标记，或正文已经是完整版）：
+                        // 只做必要的补格式化或 ack，绝不回退重写成半截/再写一遍。
+                        const message = ctx.chat[local.index];
+                        const needsFormat = message?.extra?.stmdBackend === true && message?.extra?.stmdBackendFormatted !== true;
+                        // 需要改消息时，酒馆还在流式写 / 有生成在跑就先等；纯 ack 不碰聊天，可以直接做。
+                        if (needsFormat && generatingNow()) { retry(2000); continue; }
+                        if (await settleCommittedMessage(item, ctx, chatId, local) === 'retry') retry(2000);
+                        continue;
+                    }
+                    const generating = generatingNow();
+                    const pending = readPending();
+                    const pendingIsThis = Boolean(pending?.id && String(pending.id) === String(item.id));
+                    const pendingIsOther = Boolean(pending?.id && String(pending.id) !== String(item.id));
+                    const newerGeneration = Number(genRuntime.generationStartedAt || 0)
+                        > Number(item.finishedAt || item.startedAt || 0);
+                    const tail = Array.isArray(ctx.chat) && ctx.chat.length ? ctx.chat[ctx.chat.length - 1] : null;
+                    const newUserAtTail = tail?.is_user === true
+                        && Date.parse(String(tail.send_date || '')) > Number(item.startedAt || 0);
+
+                    // 后端已写入时以文件为准。重新生成过程中酒馆会先把旧回复从内存里 pop 掉，
+                    // 本地最后一条变成 user，reconcile 会报 no-old-reply——这不是用户改了聊天，
+                    // 而是生成被打断后的正常中间态；本地没有比服务端更新就允许重载。
+                    const expectedLen = Number.isInteger(Number(item.meta?.index))
+                        ? Number(item.meta.index) + 1
+                        : Number.POSITIVE_INFINITY;
+                    const localLen = Array.isArray(ctx.chat) ? ctx.chat.length : 0;
+                    const localPlan = reconcileCapture(item, ctx);
+                    let incrementalPlan = null;
+                    if (localPlan.action === 'apply') {
+                        incrementalPlan = localPlan;
+                    } else if (localPlan.action === 'conflict' && localPlan.reason === 'no-old-reply'
+                        && item.meta?.type === 'regenerate' && Number(item.meta?.index) === localLen) {
+                        // 旧回复已经被 ST 从内存里 pop 掉：本地只补回这条新回复，不整页重载。
+                        incrementalPlan = { action: 'apply', mode: 'normal' };
+                    }
+                    if (incrementalPlan) {
+                        // 后端已提交的增量写回不能在酒馆仍流式写同一消息时执行（会跟 ST 抢同一条）；
+                        // 有生成在跑就先等它自己收尾，绝不在这里停当前生成。
+                        if (generating) { retry(2000); continue; }
+                        const claim = await claimCapture(item.id);
+                        if (!claim.ok) {
+                            if (claim.reason === 'not-found') {
+                                markRecovered(item.id);
+                                consumePending(item.id);
+                                continue;
+                            }
+                            // 别的设备正在写 / 暂时网络失败：等下一轮，但不阻塞后面的捕获。
+                            retry();
+                            continue;
+                        }
+                        startLeaseTimer(item.id);
+                        // 真正增量接管（改写并保存）之前才对齐 integrity，保存才不会被酒馆拒。
+                        alignCommittedIntegrity(ctx, item);
+                        const result = await finalizeCapture(item, ctx, chatId, incrementalPlan);
+                        if (!result?.applied) {
+                            stopLeaseTimer();
+                            await releaseLease(item.id);
+                            resetRecoverBackoff();
+                            promptConflict(item, ctx, chatId, result?.reason || 'apply-failed');
+                            continue;
+                        }
+                        resetRecoverBackoff();
+                        retry(1200);
+                        return;
+                    }
+                    if (localLen <= expectedLen) {
+                        // 酒馆还卡在生成中：只有能确认「不是这条捕获、也不是新一轮生成」时，
+                        // 才允许停掉本地这条卡死的生成并从文件重载；否则先等，不能误杀新生成。
+                        if (generating && (pendingIsThis || pendingIsOther || newerGeneration || newUserAtTail
+                            || local?.complete === false)) {
+                            retry(2000);
+                            continue;
+                        }
+                        console.warn('[stmd-resume] backend committed; reload chat from file', item.id);
+                        // 真正接管（重载聊天）之前才对上 integrity；重载失败时还原，避免拿新 integrity 盖旧内存。
+                        const prevIntegrity = ctx.chatMetadata && typeof ctx.chatMetadata === 'object'
+                            ? ctx.chatMetadata.integrity
+                            : undefined;
+                        alignCommittedIntegrity(ctx, item);
+                        const reloaded = await reloadAfterBackendCommit(ctx, item);
+                        if (reloaded) {
+                            try { ctx = SillyTavern.getContext(); } catch { /* ignore */ }
+                            local = findCaptureMessage(ctx.chat, item);
+                            if (local?.complete) {
+                                if (await settleCommittedMessage(item, ctx, chatId, local) === 'retry') retry(2000);
+                                continue;
+                            }
+                            retry(2000);
+                            continue;
+                        }
+                        if (prevIntegrity !== undefined && ctx.chatMetadata && typeof ctx.chatMetadata === 'object') {
+                            ctx.chatMetadata.integrity = prevIntegrity;
+                        }
+                        // 重载不可用 / 失败：不能 ack，交给冲突提示，别让这条捕获卡住后面的捕获。
+                        if (deferred.has(item.id)) continue;
+                        resetRecoverBackoff();
+                        promptConflict(item, ctx, chatId, 'reload-failed');
+                        continue;
+                    }
+                    // 本地比后端新且没有可安全接管的位置：不能无条件对齐 integrity，也不能 ack；
+                    // 让用户选择（追加到末尾 / 以后再说 / 丢弃），同时继续处理后面的捕获。
+                    if (deferred.has(item.id)) continue;
+                    resetRecoverBackoff();
+                    promptConflict(item, ctx, chatId, local?.complete === false ? 'local-partial' : 'chat-length-changed');
+                    continue;
+                }
+                // 这条回复还在等保存确认：先让保存重试跑，别急着算「已写进聊天」
+                if (genRuntime.unsaved && genRuntime.unsaved.id === String(item.id)) { void flushPersist(); continue; }
+                if (chatHasCapture(ctx.chat, item)) {
+                    // 内存里已经有这条消息 ≠ 磁盘已经保存成功。以前这里直接 ack，结果
+                    // 页面刷新后聊天文件还是旧的、新回复彻底丢失。现在重新保存，
+                    // 由保存观察器（onChatSaveSettled）在确认落盘后再 ack。
+                    noteUnsaved(item.id, chatId);
+                    void flushPersist();
+                    continue;
+                }
+                if (generatingNow()) {
+                    // 服务端早就结束了，本地却还卡在“生成中”：只有确认是这条捕获自己的本地生成卡住
+                    // 才停掉本地流；pending 是别的捕获（用户新开的一轮）时绝不打断，先等它收尾。
+                    const stale = Boolean(item.finishedAt && Date.now() - Number(item.finishedAt) > STUCK_AFTER_MS);
+                    const pending = readPending();
+                    const sameCapture = Boolean(pending?.id && String(pending.id) === String(item.id));
+                    if (!stale || !sameCapture) { retry(2000); continue; }
+                    try { ctx.stopGeneration?.(); } catch { /* ignore */ }
+                    try { ctx.activateSendButtons?.(); } catch { /* ignore */ }
+                }
+                if (deferred.has(item.id)) continue;
+                const plan = reconcileCapture(item, ctx);
+                if (plan.action === 'manual') { handleManual(item); continue; }
+                // 冲突只提示用户，不能 return 阻塞后面已经完成的捕获。
+                if (plan.action === 'conflict') {
+                    resetRecoverBackoff();
+                    promptConflict(item, ctx, chatId, plan.reason);
+                    continue;
+                }
+                // 写之前先向服务端认领：多设备/多标签页同时看到同一条捕获时只有一个能写
+                const claim = await claimCapture(item.id);
+                if (!claim.ok) {
+                    if (claim.reason === 'not-found') {
+                        markRecovered(item.id);
+                        consumePending(item.id);
+                        continue;
+                    }
+                    // 别的设备正在写 / 暂时网络失败：等下一轮（指数退避）再看
+                    retry();
+                    continue;
+                }
+                startLeaseTimer(item.id);
+                const result = await finalizeCapture(item, ctx, chatId, plan);
+                if (!result?.applied) {
+                    stopLeaseTimer();
+                    await releaseLease(item.id);
+                    resetRecoverBackoff();
+                    promptConflict(item, ctx, chatId, result?.reason || 'apply-failed');
+                    continue;
+                }
+                resetRecoverBackoff();
+                retry(1200);
                 return;
             }
-            if (last && last.is_user === true) {
-                try {
-                    // 注意：酒馆的 addOneMessage() 只负责渲染，**不会**把消息塞进 chat 数组
-                    // （源码原话：Callers push the new message to chat before calling addOneMessage）。
-                    // 之前这里漏了这一步，结果 toast 说「已追加一条」、文件却一个字没变。
-                    const message = {
-                        name: ctx.name2 || 'assistant',
-                        is_user: false,
-                        is_system: false,
-                        send_date: new Date().toISOString(),
-                        mes: data.text,
-                        extra: {},
-                    };
-                    chat.push(message);
-                    try { ctx.addOneMessage(message); } catch { /* 渲染失败也要保存 */ }
-                    // 合并完由浏览器统一保存这一次（聊天文件的唯一写入者）
-                    const saved = await persistChatAfterRecovery(ctx, data.id);
-                    toast(saved ? t('resumeGen.appended', { count: data.text.length })
-                        : t('resumeGen.appendedSaveFailed', { count: data.text.length }), []);
-                    return;
-                } catch { /* fallthrough */ }
+            // 冲突提示 120 秒后会自动消失；用户既没点「以后再说」也没处理时，
+            // 到点再跑一次 recover，重新给一个处理入口，不能永久静默。
+            // 已选「以后再说」/已恢复的捕获从表中清掉，不再为空档排轮询。
+            let nextConflictAt = Number.POSITIVE_INFINITY;
+            const now = Date.now();
+            for (const [id, askedAt] of [...conflictAsked]) {
+                if (deferred.has(id) || alreadyRecovered(id)) {
+                    conflictAsked.delete(id);
+                    continue;
+                }
+                nextConflictAt = Math.min(nextConflictAt, Number(askedAt) + CONFLICT_REASK_MS);
             }
-            toast(t('resumeGen.completedManual', { count: data.text.length }), [
-                [t('resumeGen.copy'), () => void copyText(data.text)],
-                [t('resumeGen.putIntoInput'), () => putIntoInput(data.text)],
-            ]);
-            consumePending(data.id);
-            markRecovered(data.id);
-        } catch { /* 取不到就下次再说 */ } finally {
+            if (Number.isFinite(nextConflictAt)) retry(Math.max(500, nextConflictAt - now));
+            if (running && document.visibilityState !== 'hidden') {
+                retry();
+            } else if (!retryPending) {
+                resetRecoverBackoff();
+                cancelRecoverTimer();
+            }
+        } catch {
+            // 取不到就按退避再来（断网期间不会每 2s 猛打）
+            scheduleRecover();
+        } finally {
             genRuntime.recovering = false;
         }
     },
 };
 
-// 设为可挂载模块：有后端（>=0.8.2）且用户开启「后台生成恢复」时，才挂 fetch 包装。
+// 设为可挂载模块：有后端（>=0.8.131）且用户开启「后台生成恢复」时，才挂 fetch 包装。
 FeatureHost.registerFeature({
     id: 'resumeGen',
-    needs: { minVersion: '0.8.2', cap: 'generation' },
+    needs: { minVersion: MIN_BACKEND, cap: 'generation' },
     isEnabled: () => enabled(),
     mount: installFetchWrapper,
     unmount: unmountFetchWrapper,

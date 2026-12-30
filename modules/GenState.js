@@ -52,8 +52,12 @@ export function alreadyRecovered(id) {
 /** 生成 / 恢复 / 看门狗的运行时状态（不落盘）。 */
 export const genRuntime = {
     generationType: '',
+    /** regenerate 时被替换掉的旧回复指纹（GENERATION_STARTED 时旧回复还在内存里） */
+    replacedFp: '',
     stuck: 0,
     retry: 0,
+    /** 最近一次非 quiet 生成开始的时间：recover 用它区分「旧捕获」和「用户刚开的新一轮生成」。 */
+    generationStartedAt: 0,
     recovering: false,
     watchBusy: false,
     /**
@@ -88,6 +92,7 @@ export function noteGenerationStarted(type, dryRun = false) {
     if (type === 'quiet') return;
     genRuntime.stuck = 0;
     genRuntime.retry = 0;
+    genRuntime.generationStartedAt = Date.now();
     consumePending(null);
 }
 
@@ -98,4 +103,5 @@ export function noteGenerationStarted(type, dryRun = false) {
  */
 export function noteGenerationEnded() {
     genRuntime.generationType = '';
+    genRuntime.generationStartedAt = 0;
 }

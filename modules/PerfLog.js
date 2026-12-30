@@ -8,7 +8,6 @@
  */
 import { eventSource, event_types } from '../../../../../script.js';
 import { Backend } from './Backend.js';
-import { FeatureHost } from './FeatureHost.js';
 import { t, MESSAGES } from './shared/messages.js';
 import { PERF_LOG_LEGACY_IDS } from './shared/legacy-ui-ids.js';
 import { escapeHtml } from './util.js';
@@ -276,17 +275,6 @@ export const PerfLog = {
         else installCollectors();
     },
 
-    /** 后台生成恢复：单独一块，放在性能页最下面（原来和卡顿排行挤在一起）。 */
-    renderRecoverHtml() {
-        return `
-                            <div class="stmd-patch" id="stmd_genproxy" style="margin-top: 10px;">
-                                <div class="stmd-patch-head"><span class="stmd-patch-title">${t('perfLog.recover.title')}</span></div>
-                                <div class="stmd-beta-line">${t('perfLog.recover.desc')}</div>
-                                <label class="checkbox_label"><input type="checkbox" id="stmd_genproxy_toggle"><span>${t('perfLog.recover.enable')}</span></label>
-                                <div class="stmd-beta-line" id="stmd_genproxy_note"></div>
-                            </div>`;
-    },
-
     /**
      * 卡顿排行：默认只露一个「记录卡顿日志」开关，详情（时间范围、排行表、导出）折叠起来。
      * 这一块排在「启动速度」下面。
@@ -348,40 +336,6 @@ export const PerfLog = {
         const days = root.querySelector('#stmd_perflog_days');
         if (refresh) refresh.addEventListener('click', () => this.loadRank(days?.value));
         if (days) days.addEventListener('change', () => this.loadRank(days.value));
-
-        const genToggle = document.getElementById('stmd_genproxy_toggle');
-        const note = document.getElementById('stmd_genproxy_note');
-        const syncGen = () => {
-            // 每次都重新读：面板可能比「勾选已安装」先建好，不能把当时的纯前端状态记死
-            const pureFrontend = Backend.mode() !== 'installed';
-            const backendUsable = !pureFrontend && Backend.available('0.8.2') && Backend.cap('generation');
-            if (genToggle) {
-                genToggle.checked = backendUsable ? localStorage.getItem('stmd.genproxy.enabled') !== '0' : false;
-                genToggle.disabled = !backendUsable;
-            }
-            if (!note) return;
-            if (pureFrontend) {
-                note.textContent = t('perfLog.note.pureFrontend');
-            } else if (!backendUsable) {
-                note.textContent = t('perfLog.note.backendUnavailable');
-            } else {
-                note.textContent = genToggle?.checked
-                    ? t('perfLog.note.recoverOn')
-                    : t('perfLog.note.recoverOff');
-            }
-        };
-        if (genToggle) {
-            genToggle.addEventListener('change', () => {
-                localStorage.setItem('stmd.genproxy.enabled', genToggle.checked ? '1' : '0');
-                // 开关只改 localStorage 不会摘掉 fetch 包装：必须让挂载表按最新开关重算一次
-                void FeatureHost.applyFeatures();
-                syncGen();
-            });
-        }
-        document.addEventListener('stmd:backend', syncGen);
-        document.addEventListener('stmd:features', syncGen);
-        syncGen();
-
 
         const copyRank = root.querySelector('#stmd_perflog_copy_rank');
         const copyRaw = root.querySelector('#stmd_perflog_copy_raw');

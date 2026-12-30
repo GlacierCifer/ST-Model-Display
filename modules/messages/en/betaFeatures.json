@@ -256,5 +256,7 @@
   "betaFeatures.wiQuickPick.title": "World Info: quick active-world picker",
   "betaFeatures.wiToolbar.benefit": "keep only the most-used book-level / entry-level actions; import/export, rename, copy, delete, expand/collapse all go into \"⋯\"",
   "betaFeatures.wiToolbar.note": "Original button nodes are moved with their events intact; turning the switch off puts buttons back where they were.",
+  "betaFeatures.resumeGen.noCap": "This server's backend does not offer background generation.",
+    "betaFeatures.resumeGen.oldBackend": "Background generation recovery needs backend 0.8.131 or newer (currently {version}).",
   "betaFeatures.wiToolbar.title": "World Info: toolbar drawer"
 }

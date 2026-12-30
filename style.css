@@ -2227,7 +2227,45 @@ body[data-theme="dark"] .stmd-beta-warn {
    名称列 minmax(0,1fr) + 省略号；体积全靠字号与列宽，不靠媒体查询。 */
 .stmd-boot {
     font-size: 0.9em;
+    /* 启动速度在性能页最顶端，上方留出呼吸空间（默认只露一行，不能贴着边缘） */
+    padding-top: 14px;
 }
+
+.stmd-boot-fold > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    padding: 6px 0;
+}
+.stmd-boot-fold > summary::-webkit-details-marker { display: none; }
+.stmd-boot-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    flex: 0 0 auto;
+    padding: 2px 8px 2px 6px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    font-size: 0.78em;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    opacity: 0.72;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+.stmd-boot-fold > summary:hover .stmd-boot-more {
+    opacity: 1;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.stmd-boot-more-icon { width: 13px; height: 13px; flex: 0 0 auto; }
+.stmd-boot-fold[open] .stmd-more-closed,
+.stmd-boot-fold:not([open]) .stmd-more-open { display: none; }
+.stmd-boot-fold > .stmd-boot-actions { margin-top: 4px; }
 
 .stmd-boot-top {
     display: flex;
@@ -2796,7 +2834,8 @@ body[data-theme="dark"] .stmd-beta-warn {
 /* 「运行环境 → 酒馆本体升级」平时不看：整段收进一个折叠，纯前端首次设置时默认展开。 */
 details.stmd-beta-maint { margin: 8px 0 2px; }
 details.stmd-beta-maint > summary,
-details.stmd-display-group > summary {
+details.stmd-display-group > summary,
+details.stmd-memory-group > summary {
     display: flex;
     align-items: center;
     gap: 5px;
@@ -2810,28 +2849,38 @@ details.stmd-display-group > summary {
     background: color-mix(in srgb, currentColor 5%, transparent);
 }
 details.stmd-beta-maint > summary:hover,
-details.stmd-display-group > summary:hover {
+details.stmd-display-group > summary:hover,
+details.stmd-memory-group > summary:hover {
     background: color-mix(in srgb, currentColor 9%, transparent);
 }
 details.stmd-beta-maint > summary { font-size: 0.86em; }
 details.stmd-display-group > summary { font-size: 0.92em; }
+details.stmd-memory-group > summary { font-size: 0.92em; }
 details.stmd-beta-maint > summary::-webkit-details-marker,
-details.stmd-display-group > summary::-webkit-details-marker { display: none; }
+details.stmd-display-group > summary::-webkit-details-marker,
+details.stmd-memory-group > summary::-webkit-details-marker { display: none; }
 details.stmd-beta-maint > summary::before,
-details.stmd-display-group > summary::before { content: '▸'; opacity: 0.6; font-weight: 400; }
+details.stmd-display-group > summary::before,
+details.stmd-memory-group > summary::before { content: '▸'; opacity: 0.6; font-weight: 400; }
 details.stmd-beta-maint[open] > summary::before,
-details.stmd-display-group[open] > summary::before { content: '▾'; }
+details.stmd-display-group[open] > summary::before,
+details.stmd-memory-group[open] > summary::before { content: '▾'; }
 .stmd-beta-maint-body { padding-bottom: 2px; }
 
 /* 显示优化：按被优化的面板（世界书 / 预设 / 正则 / 聊天）分组折叠。 */
 details.stmd-display-group { margin-bottom: 6px; }
-.stmd-display-group-head small {
+details.stmd-memory-group { margin-bottom: 6px; }
+/* 内存页第一块（图像优化）也留出顶部间距，别贴着页签上沿 */
+.stmd-tab-panel[data-page="memory"] { padding-top: 14px; }
+.stmd-display-group-head small,
+.stmd-memory-group-head small {
     margin-left: auto;
     font-size: 0.85em;
     font-weight: 400;
     opacity: 0.55;
 }
-.stmd-display-group-body { padding-top: 2px; padding-bottom: 2px; }
+.stmd-display-group-body,
+.stmd-memory-group-body { padding-top: 2px; padding-bottom: 2px; }
 
 /* 「灰字」只用于不可用状态：可用时数据/效果保持正常颜色，别读起来像禁用 */
 .stmd-beta-row[data-state="ready"] .stmd-beta-line,

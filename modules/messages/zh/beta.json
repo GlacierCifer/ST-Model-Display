@@ -159,6 +159,9 @@
   "beta.upgradeStepProgress": "升级第 {index}/{total} 步：{label}…已等 {seconds} 秒",
   "beta.versionSeparator": "，",
   "beta.viewUpdateNotes": "查看更新说明",
+  "beta.memoryGroup.count": "已开启 {enabled}/{total}",
+  "beta.memoryGroup.image": "图像优化",
+  "beta.memoryGroup.storage": "体积优化",
   "beta.whatsNew": "新版本更新内容",
   "beta.withdrawing": "正在自动撤离（还原源码、停辅助服务）…"
 }
