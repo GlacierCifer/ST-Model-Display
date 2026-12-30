@@ -6,7 +6,7 @@
 
 ![设置面板总览](docs/screenshots/panel-overview.png)
 
-> 当前版本 **1.17.223** ｜ 适配 SillyTavern 1.12+（1.19.x 为当前主要测试版本；`manifest.json` 已声明该最低版本）
+> 当前版本 **1.19.161** ｜ 适配 SillyTavern 1.12+（1.19.x / 1.20.1 为当前主要测试版本；最低版本以 `manifest.json` 为准）
 
 ## 功能一览
 
@@ -24,7 +24,14 @@
 | **翻设备** | 同一张卡片里分成两个带边框的小分区：① 剧情里想看玩家手机 / 终端 / 通讯器里有什么时，读玩家角色卡库里的名字；② 剧情里有合理机会时，查看玩家与某位角色最近一段聊天里的最新几条消息。每区各有独立开关；条数、频率可调（0 = 不限制） | 关 |
 | **主页按角色分组** | 把「最近聊天」按角色折叠成文件夹，置顶与删除照旧可用 | 关 |
 | **Apple 专研渲染器** | 接管 AI 输出里的前端卡（```` ```html ````），针对 iOS / iPadOS / macOS WebKit 优化：不注入任何第三方库、离屏不挂载、按需接管 | 关 |
-| **测试中** | 依赖**自建后端**的功能（角色卡去重 / 头像优化 / 背景压缩）。检测不到后端就整块置灰，不发请求、不报错；有后端才亮起来 | 关 |
+| **小优化集（测试中，需自建后端）** | 依赖**自建后端**的一组功能：后台生成恢复、启动加速补丁、卡顿记录、内存与体积优化、备份/扩展清理、设置跨会话复用、前后端自更新等。检测不到后端就整块置灰，不发请求、不报错；有后端才亮起来 | 关 |
+
+### 近期更新（1.18 – 1.19.161）
+
+- **后台生成恢复**（需自建后端 0.8.131+）：生成由服务端代理并缓存；切后台/断网后可续流，浏览器不在时结果会按原位置写回聊天；输入框上方显示生成阶段（可在恢复面板关闭），补回期间显示“正在取回结果…”。
+- **性能与诊断**：启动加速补丁、启动速度历史、卡顿排行与慢请求记录；一键导出诊断日志（设备/浏览器/恢复事件，不含聊天正文、标题、chatId、密钥）。
+- **更新与维护**：前端/后端/酒馆本体一键更新、聊天备份清理、扩展体积清理、设置跨会话复用。
+- 完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### 设置面板
 
@@ -194,7 +201,7 @@ git clone --depth 1 https://gh.catmak.name/github.com/GlacierCifer/ST-Model-Disp
 
 ## 兼容性与已知限制
 
-- 需要酒馆 1.12+（1.19.x 为当前测试版本）。打码的渲染前替换依赖 `messageFormatter` 钩子，老版本会自动退回 DOM 扫描（功能一致，成本略高）。
+- 需要酒馆 1.12+（1.19.x / 1.20.1 为当前测试版本）。打码的渲染前替换依赖 `messageFormatter` 钩子，老版本会自动退回 DOM 扫描（功能一致，成本略高）。
 - 与「酒馆助手（JS-Slash-Runner）」的渲染器共用时会提示接管；两边同时开会对同一条消息重复包装。
 - 渲染器只处理「完整文档型」前端卡（含 `<body>` 或成对的 `<html>…</html>`），教程里出现 `<html>` 字样的代码块不会被当成卡执行。
 - 头像优化不随本扩展发布：它由自建后端 `tavern-tools` 主插件内置的头像模块把展示图/大图生成到 `/avatar-display/`，前端显示脚本由该后端自己注入。0.8.70 起不再需要独立的 `tavern-avatar` 插件；旧独立安装升级时会由安装器备份迁移。装了本扩展但没有该后端的酒馆不会发任何 `/avatar-display/` 请求。
@@ -243,7 +250,7 @@ npm run build      # 生成 bundle.js / stmd-*.js / locales/；版本号取自 m
 ## 自测
 
 ```bash
-node test/run.mjs              # 182 项纯逻辑断言（切段、签名、正则、黑框、替换、文案），不需要浏览器
+node test/run.mjs              # 254 项纯逻辑断言（切段、签名、正则、黑框、替换、文案），不需要浏览器
 npm run typecheck              # tsc --checkJs + JSDoc：源码零类型错误（不产出文件）
 npm run test:ui                # 面板 UI 夹具断言（离线渲染真实模块：布局/展开/排序/多选/清理组包）
 node test/stream-harness.mjs   # 10 项流式集成断言，需要本地酒馆在跑（默认 127.0.0.1:8000）
@@ -267,8 +274,8 @@ CI 分两个 job：`check` 跑语法检查、单元测试、类型检查，并�
 npm run verify           # i18n:check + 单测 + typecheck + UI 夹具 + build 产物同步（约 10s）
 npm run deploy:cloud     # verify → 增量上传/删远端多余文件 → 云上中英文冒烟；失败自动回滚
 npm run deploy:cloud -- --dry-run   # 只看将要上传/删除什么，不动云
-npm run deploy:backend   # 后端 push 前预览：后端 3 项测试 → 镜像本地后端到云端 → 运行时同步/重启 → 冒烟+金丝雀
-npm run release:check    # push 后完整门禁：verify + 后端 3 项测试 + 版本/CHANGELOG/git 对齐
+npm run deploy:backend   # 后端 push 前预览：后端测试（路由/审计/物化/生成捕获/提交/代理/诊断）→ 镜像本地后端到云端 → 运行时同步/重启 → 冒烟+金丝雀
+npm run release:check    # push 后完整门禁：verify + 后端测试 + 版本/CHANGELOG/README/git 对齐
 npm run release:sync     # push 后云上收尾：两个 git 仓库对齐 → 后端运行时同步+重启 → 中英文冒烟
 npm run release:sync -- --tag --push-tag   # 同上，并打/推送前端 v<manifest.version> tag（需要时 STMD_GIT_PROXY）
 npm run compat:canary    # 只读金丝雀：酒馆版本/补丁 supported、conflict、启用项是否 applied、物化是否被冲掉

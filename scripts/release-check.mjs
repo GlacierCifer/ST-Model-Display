@@ -87,6 +87,13 @@ else {
     else if (String(manifest.i18n || '') !== '') fail('manifest 还挂着旧 i18n 词典映射（文案已全部走 messages.js）');
     else if (!fs.existsSync(path.join(FRONT, 'locales', 'zh.json'))) fail('缺少 locales/zh.json（先 npm run build）');
     else ok(`前端版本 ${version} / bundle URL / CHANGELOG / 文案入口 / locales 齐全`);
+
+    // 公开仓库首页看的就是 README；版本号忘了改会让 GitHub/搜索索引看起来像停在旧版本。
+    const readme = fs.existsSync(path.join(FRONT, 'README.md')) ? read(path.join(FRONT, 'README.md')) : '';
+    const readmeVersion = (readme.match(/当前版本\s*\*\*([0-9]+\.[0-9]+\.[0-9]+)\*\*/) || [])[1] || '';
+    if (!readmeVersion) fail('README 缺少「当前版本 **x.y.z**」');
+    else if (readmeVersion !== version) fail(`README 当前版本 ${readmeVersion} 与 manifest ${version} 不一致（公开页面会显示旧版本）`);
+    else ok(`README 当前版本 ${readmeVersion} 与 manifest 一致`);
 }
 
 // 4) git 状态（两个仓库都要已 commit 且已 push）
