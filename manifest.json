@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.155",
+    "version": "1.19.161",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.155",
-    "css": "style.css?v=1.19.155",
+    "js": "bundle.js?v=1.19.161",
+    "css": "style.css?v=1.19.161",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.155：后台生成恢复增加可导出的诊断日志（设备型号/系统版本/浏览器/版本与最近恢复事件，不含聊天正文或密钥）；服务重启后会续排未提交捕获。"
+        "message": "版本 1.19.161：取消后台生成恢复的提前挂载，改回后端检测完成后再加载，避免拖慢冷启动与页面刷新。"
     }
 }

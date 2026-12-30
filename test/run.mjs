@@ -22,7 +22,14 @@ import { PerfLog as PerfLogModule } from '../modules/PerfLog.js';
 import {
     ResumeGen, installFetchWrapper, unmountFetchWrapper,
     buildRequestMeta, messageFingerprint, reconcileCapture, nudgeResumeStreams, chatHasCapture,
+    STOP_SAFETY_MS, CAPTURE_POLL_FIRST_MS, CAPTURE_POLL_INTERVAL_MS, CAPTURE_POLL_MAX_ATTEMPTS,
+    RECOVERING_TIMEOUT_MS, RECOVERING_GRACE_MS,
 } from '../modules/ResumeGen.js';
+import {
+    showStage, unmountStage, finishStage, getStageState, formatElapsed,
+    resolveCharacterName, setStageGate, STAGE_ID, STAGE_TERMINAL_HIDE_MS,
+    stageDisplayEnabled, setStageDisplayEnabled, STAGE_ENABLED_KEY,
+} from '../modules/ResumeStage.js';
 import {
     DIAG_STORAGE_KEY, recordDiagnostic, readStoredEvents, sanitizeEvent, collectEnvironment,
     parseBrowserFromUa, parseOsFromUa, parseDeviceModelFromUa, mergeDiagnosticEvents,
@@ -3499,6 +3506,1846 @@ test('诊断日志：恢复冲突与后端已提交 ack 路径会记录元数据
     setDiagnosticsReportingForTests(false);
 });
 
+console.log('ResumeStage.js');
+
+/** 输入框区域的最小假 DOM：#form_sheld 内 #dialogue_del_mes + #send_form，可增删阶段条。 */
+function makeStageDom({ withForm = true } = {}) {
+    const elements = new Map();
+    const makeEl = (tag) => {
+        const el = {
+            tagName: String(tag).toUpperCase(),
+            id: '',
+            className: '',
+            dataset: {},
+            style: {},
+            children: [],
+            parentNode: null,
+            hidden: false,
+            textContent: '',
+            setAttribute(name, value) {
+                if (name === 'id') this.id = String(value);
+                else if (name.startsWith('data-')) {
+                    const key = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+                    this.dataset[key] = String(value);
+                } else this[name] = String(value);
+            },
+            appendChild(child) {
+                if (child.parentNode) child.parentNode.removeChild(child);
+                this.children.push(child);
+                child.parentNode = this;
+                if (child.id) elements.set(child.id, child);
+                return child;
+            },
+            insertBefore(child, ref) {
+                if (child.parentNode) child.parentNode.removeChild(child);
+                const index = this.children.indexOf(ref);
+                if (index >= 0) this.children.splice(index, 0, child);
+                else this.children.push(child);
+                child.parentNode = this;
+                if (child.id) elements.set(child.id, child);
+                return child;
+            },
+            removeChild(child) {
+                const index = this.children.indexOf(child);
+                if (index >= 0) this.children.splice(index, 1);
+                if (child.parentNode === this) child.parentNode = null;
+                return child;
+            },
+            remove() {
+                if (this.parentNode) this.parentNode.removeChild(this);
+                if (this.id) elements.delete(this.id);
+            },
+        };
+        return el;
+    };
+    const doc = {
+        readyState: 'complete',
+        visibilityState: 'visible',
+        body: makeEl('body'),
+        addEventListener: () => {},
+        getElementById: (id) => (id === 'body' ? doc.body : (elements.get(id) || null)),
+        createElement: (tag) => makeEl(tag),
+        querySelector: () => null,
+    };
+    const formSheld = makeEl('div');
+    formSheld.id = 'form_sheld';
+    const dialogue = makeEl('div');
+    dialogue.id = 'dialogue_del_mes';
+    const sendForm = makeEl('div');
+    sendForm.id = 'send_form';
+    const fileForm = makeEl('form');
+    fileForm.id = 'file_form';
+    const nonQR = makeEl('div');
+    nonQR.id = 'nonQRFormItems';
+    const attachForm = () => {
+        elements.set('form_sheld', formSheld);
+        elements.set('dialogue_del_mes', dialogue);
+        elements.set('send_form', sendForm);
+        elements.set('file_form', fileForm);
+        elements.set('nonQRFormItems', nonQR);
+        formSheld.appendChild(dialogue);
+        formSheld.appendChild(sendForm);
+        sendForm.appendChild(fileForm);
+        sendForm.appendChild(nonQR);
+    };
+    if (withForm) attachForm();
+    return { doc, formSheld, sendForm, nonQR, elements, attachForm };
+}
+
+/** 可控定时器：记录 setTimeout/setInterval 与清理，测试里手动触发，避免真等待/跨用例泄漏。 */
+function makeTimerRecorder() {
+    const rec = { timeouts: [], intervals: [], cleared: new Set(), nextId: 1 };
+    rec.setTimeout = (fn, ms) => {
+        const id = rec.nextId++;
+        rec.timeouts.push({ id, fn, ms });
+        return id;
+    };
+    rec.clearTimeout = (id) => { rec.cleared.add(id); };
+    rec.setInterval = (fn, ms) => {
+        const id = rec.nextId++;
+        rec.intervals.push({ id, fn, ms });
+        return id;
+    };
+    rec.clearInterval = (id) => { rec.cleared.add(id); };
+    return rec;
+}
+
+const drainEvents = async (rounds = 6) => {
+    for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+
+test('阶段条：GENERATION_STARTED→assembling→sending→代理 2xx→generating（含角色名）→结束收尾；诊断记 generation-start/send', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-stage', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    let resolveProxy = null;
+    const original = (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Promise((resolve) => {
+                resolveProxy = () => resolve(new Response('{"choices":[{"message":{"content":"hi"}}]}', {
+                    status: 200, headers: { 'content-type': 'application/json' },
+                }));
+            });
+        }
+        return Promise.resolve(new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    };
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async () => new Response('{}', { status: 200 }),
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            let snap = getStageState();
+            assert.equal(snap.phase, 'assembling');
+            assert.equal(snap.visible, true);
+            assert.equal(snap.text, '正在组装提示词…');
+            const stage = dom.doc.getElementById(STAGE_ID);
+            assert.ok(stage, '阶段条要插进 DOM');
+            assert.equal(stage.parentNode, dom.sendForm, '阶段条必须收进 #send_form 玻璃卡片内');
+            assert.equal(dom.formSheld.children.includes(stage), false, '不能插在 #form_sheld 外层（避免手机端多出一个框）');
+            assert.ok(
+                dom.sendForm.children.indexOf(stage) < dom.sendForm.children.indexOf(dom.nonQR),
+                '阶段条必须在 #nonQRFormItems 之前，作为第一个全宽子行',
+            );
+            assert.ok(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), '显示时给 #send_form 加 active class 隐藏拖拽横线');
+            assert.equal(stage.hidden, false);
+            assert.equal(stage.dataset.phase, 'assembling');
+            const textNode = stage.children.find((child) => String(child.className).includes('stmd-gen-stage-text'));
+            assert.ok(textNode && textNode.textContent === '正在组装提示词…', 'DOM 里显示当前阶段文字');
+            let events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            assert.ok(events.some((event) => event.kind === 'generation-start'
+                && event.type === 'normal' && event.phase === 'prepare'
+                && event.reason === 'prompt-assembly' && event.generating === true), 'GENERATION_STARTED 要记 generation-start');
+
+            const fetchPromise = window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"stream":false}',
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+            snap = getStageState();
+            assert.equal(snap.phase, 'sending');
+            assert.equal(snap.text, '正在发送内容…');
+            events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            const sendEvent = events.find((event) => event.kind === 'generation-send');
+            assert.ok(sendEvent, '开始代理请求时要记 generation-send');
+            assert.equal(sendEvent.type, 'normal');
+            assert.equal(sendEvent.phase, 'send');
+            assert.equal(sendEvent.decision, 'proxy-request');
+            assert.equal(sendEvent.generating, true);
+            assert.ok(sendEvent.id && typeof sendEvent.id === 'string', 'generation-send 要带捕获 id');
+            assert.equal(JSON.stringify(events).includes('chat-stage'), false, '诊断事件不能含 chatId');
+
+            resolveProxy();
+            const response = await fetchPromise;
+            assert.equal(response.status, 200);
+            snap = getStageState();
+            assert.equal(snap.phase, 'generating');
+            assert.equal(snap.text, '爱丽丝正在输入…', '代理 2xx 后才显示角色正在输入，角色名取当前 ctx.name2');
+            assert.ok(snap.text.includes(ctx.name2));
+            assert.equal(snap.tone, 'ok');
+            assert.equal(stage.dataset.tone, 'ok');
+            assert.ok(!/切后台|保持前台|先别/.test(snap.text), '阶段条不放后台/前台提示语');
+            await response.text();
+            await new Promise((resolve) => setImmediate(resolve));
+
+            resumeGenHandlers['generation_ended']();
+            snap = getStageState();
+            assert.equal(snap.phase, 'ended');
+            assert.equal(snap.text, '已结束');
+            assert.equal(snap.visible, true);
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), false, '进入终态就移除 active class，恢复主题横线');
+            const hideTimer = timers.timeouts.filter((timer) => timer.ms === STAGE_TERMINAL_HIDE_MS).pop();
+            assert.ok(hideTimer, '结束文案短暂显示后要自动隐藏');
+            hideTimer.fn();
+            snap = getStageState();
+            assert.equal(snap.visible, false);
+            assert.equal(stage.hidden, true);
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), false, '隐藏时移除 active class');
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('阶段条：safe-retry 原生直连显示“正在直连生成…”，不能显示成角色正在输入/已接管', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-direct', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const original = async (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Response('{}', { status: 504, headers: { 'x-tt-proxy-error': '1', 'x-tt-proxy-safe-retry': '1' } });
+        }
+        return new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async () => new Response('{}', { status: 200 }),
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            assert.equal(response.status, 200);
+            const snap = getStageState();
+            assert.equal(snap.phase, 'direct');
+            assert.equal(snap.text, '正在直连生成…');
+            assert.equal(snap.tone, 'warn');
+            assert.equal(snap.text.includes('爱丽丝'), false, '直连不能用角色输入文案');
+            assert.equal(snap.text.includes('正在输入'), false, '直连不能显示成已接管');
+            assert.equal(snap.text.includes('已接管'), false);
+            assert.ok(!/切后台|保持前台|先别/.test(snap.text));
+            assert.equal(dom.doc.getElementById(STAGE_ID).dataset.tone, 'warn');
+            const events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            assert.ok(events.some((event) => event.kind === 'generation-send'), '直连也要有 generation-send');
+            assert.ok(events.some((event) => event.kind === 'proxy' && event.decision === 'safe-retry'));
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('阶段条：关闭恢复或卸载包装器时不显示，重新开启后可恢复', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-toggle', chat: [], name2: '爱丽丝',
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const original = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async () => new Response('{}', { status: 200 }),
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            assert.equal(getStageState().visible, true);
+            unmountFetchWrapper();
+            assert.equal(getStageState().visible, false, '卸载包装器时收起阶段条');
+            assert.equal(dom.doc.getElementById(STAGE_ID), null, '卸载时从 DOM 移除');
+
+            storage.setItem('stmd.genproxy.enabled', '0');
+            installFetchWrapper();
+            const before = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]')
+                .filter((event) => event.kind === 'generation-start').length;
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            assert.equal(getStageState().visible, false, '用户关掉恢复后不显示');
+            assert.equal(dom.doc.getElementById(STAGE_ID), null);
+            const after = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]')
+                .filter((event) => event.kind === 'generation-start').length;
+            assert.equal(after, before, '关闭恢复时不再记 generation-start');
+
+            storage.setItem('stmd.genproxy.enabled', '1');
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            assert.equal(getStageState().visible, true, '重新开启后阶段条恢复');
+            assert.equal(getStageState().phase, 'assembling');
+            assert.ok(dom.doc.getElementById(STAGE_ID), '重新开启后阶段条重建');
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+    }
+});
+
+test('停止兜底：GENERATION_STOPPED 后宽限 1.5s 仍 generating 且无 pending → 调 activateSendButtons 并收起阶段条', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    let activated = 0;
+    dom.doc.body.dataset.generating = 'true';
+    const ctx = {
+        chatId: 'chat-stop', chat: [], name2: '爱丽丝',
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+        activateSendButtons: () => {
+            activated += 1;
+            delete dom.doc.body.dataset.generating;
+        },
+    };
+    const original = async () => new Response('{}', { status: 200 });
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async () => new Response('{}', { status: 200 }),
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            assert.equal(storage.getItem('stmd.gen.pending'), null, '处于组装阶段时还没有服务器捕获');
+            resumeGenHandlers['generation_stopped']();
+            assert.equal(getStageState().phase, 'stopped');
+            assert.equal(getStageState().text, '已停止');
+            assert.equal(activated, 0, '宽限期内不急着恢复按钮');
+            const safety = timers.timeouts.filter((timer) => timer.ms === STOP_SAFETY_MS).pop();
+            assert.ok(safety, 'GENERATION_STOPPED 后要排 1.5 秒兜底');
+            safety.fn();
+            for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(activated, 1, '宽限后仍 generating 且无 pending 时要恢复发送按钮');
+            assert.equal(getStageState().visible, false, '兜底同时收起阶段条');
+            assert.equal(dom.doc.body.dataset.generating, undefined);
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('停止兜底：有 pending 时不调用 activateSendButtons，保留真实生成/恢复流程', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({
+        'stmd.backend.v2': readyBackendState(),
+        'stmd.gen.pending': JSON.stringify({ id: 'pending-live', chatId: 'chat-stop', startedAt: Date.now() }),
+    });
+    let activated = 0;
+    dom.doc.body.dataset.generating = 'true';
+    const ctx = {
+        chatId: 'chat-stop', chat: [], name2: '爱丽丝',
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+        activateSendButtons: () => {
+            activated += 1;
+            delete dom.doc.body.dataset.generating;
+        },
+    };
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async () => new Response('{}', { status: 200 }),
+        }, async () => {
+            resumeGenHandlers['generation_stopped']();
+            const safety = timers.timeouts.filter((timer) => timer.ms === STOP_SAFETY_MS).pop();
+            assert.ok(safety, '停止后仍排兜底计时，到点再判断');
+            safety.fn();
+            for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(activated, 0, '有 pending 时不能抢走真实生成');
+            assert.ok(storage.getItem('stmd.gen.pending'), 'pending 要保留给 stopServer/watchdog/recover');
+            assert.equal(dom.doc.body.dataset.generating, 'true');
+        });
+    } finally {
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('停止兜底：正常 GENERATION_ENDED 仍由酒馆恢复，不排 1.5 秒兜底；ENDED 会取消未到点的兜底', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    let activated = 0;
+    dom.doc.body.dataset.generating = 'true';
+    const ctx = {
+        chatId: 'chat-ended', chat: [], name2: '爱丽丝',
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+        activateSendButtons: () => {
+            activated += 1;
+            delete dom.doc.body.dataset.generating;
+        },
+    };
+    const original = async () => new Response('{}', { status: 200 });
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async () => new Response('{}', { status: 200 }),
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            resumeGenHandlers['generation_ended']();
+            assert.equal(getStageState().phase, 'ended');
+            assert.equal(timers.timeouts.filter((timer) => timer.ms === STOP_SAFETY_MS).length, 0, '正常结束不排兜底');
+            assert.equal(activated, 0, '正常结束由酒馆自己恢复按钮');
+
+            // STOPPED 排了兜底、随后 ENDED 到达：ENDED 取消兜底，避免多调一次。
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            resumeGenHandlers['generation_stopped']();
+            const safety = timers.timeouts.filter((timer) => timer.ms === STOP_SAFETY_MS).pop();
+            assert.ok(safety);
+            resumeGenHandlers['generation_ended']();
+            assert.equal(timers.cleared.has(safety.id), true, 'ENDED 到达要取消未到点的兜底');
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('ResumeStage：阶段文案/计时/角色名兜底；DOM 未就绪安全补插；无后台提示语', async () => {
+    const dom = makeStageDom({ withForm: false });
+    const timers = makeTimerRecorder();
+    const ctx = { name2: '爱丽丝', getCurrentLocale: () => 'zh-cn' };
+    try {
+        await withGlobals({
+            localStorage: fakeStorage(),
+            document: dom.doc,
+            SillyTavern: { getContext: () => ctx },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+        }, async () => {
+            setStageGate(null);
+            unmountStage();
+            assert.equal(formatElapsed(0), '0:00');
+            assert.equal(formatElapsed(59000), '0:59');
+            assert.equal(formatElapsed(83000), '1:23');
+            // DOM 还没就绪（没有 #send_form/#nonQRFormItems）：不抛错、状态照记；DOM 出现后的下一次阶段更新补插。
+            assert.equal(showStage('assembling', { now: Date.now() - 83000 }), true);
+            assert.equal(getStageState().visible, true);
+            assert.equal(getStageState().hasElement, false, '没有输入框结构时安全 no-op，不退回插到 #form_sheld');
+            dom.attachForm();
+            showStage('sending', { now: getStageState().startedAt + 90000 });
+            assert.equal(getStageState().hasElement, true, '#send_form 就绪后补插阶段条');
+            const el = dom.doc.getElementById(STAGE_ID);
+            assert.ok(el);
+            assert.equal(el.parentNode, dom.sendForm);
+            assert.equal(dom.formSheld.children.includes(el), false, '不插在 #form_sheld 外层');
+            assert.ok(dom.sendForm.children.indexOf(el) < dom.sendForm.children.indexOf(dom.nonQR), '在 #nonQRFormItems 之前');
+            assert.ok(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), '显示时给 #send_form 加 active class');
+            assert.equal(getStageState().text, '正在发送内容…');
+            assert.equal(getStageState().elapsed, '1:30', '同一次生成沿用组装阶段的起点计时');
+            assert.equal(getStageState().tone, 'info');
+            const timeNode = el.children.find((child) => String(child.className).includes('stmd-gen-stage-time'));
+            assert.ok(timeNode && timeNode.textContent === '已用时 1:30', '很小的已用时计时');
+            // 角色名：ctx.name2 为空时用 substituteParams；都拿不到时用“角色”。
+            ctx.name2 = '';
+            ctx.substituteParams = (macro) => (macro === '{{char}}' ? '鲍勃' : macro);
+            assert.equal(resolveCharacterName(), '鲍勃');
+            showStage('generating', { now: getStageState().startedAt + 95000 });
+            assert.equal(getStageState().text, '鲍勃正在输入…');
+            assert.equal(getStageState().tone, 'ok');
+            ctx.substituteParams = undefined;
+            ctx.characters = undefined;
+            assert.equal(resolveCharacterName(), '角色', '拿不到名字时用“角色”兜底');
+            showStage('resuming', { now: getStageState().startedAt + 96000 });
+            assert.equal(getStageState().text, '正在续流…');
+            assert.equal(getStageState().tone, 'ok');
+            assert.equal(getStageState().elapsed, '1:36');
+            showStage('recovering', { now: getStageState().startedAt + 97000 });
+            assert.equal(getStageState().text, '正在取回结果…', 'recovering 阶段文案');
+            assert.equal(getStageState().tone, 'info');
+            assert.equal(getStageState().elapsed, '1:37', '取回结果期间保留同一次生成的计时');
+            assert.ok(!/切后台|保持前台|先别|已结束/.test(getStageState().text), '取回结果不能显示成已结束/后台提示');
+            assert.ok(timers.intervals.length >= 1, '活跃阶段要起计时器');
+            assert.ok(!/切后台|保持前台|先别/.test(getStageState().text));
+            // STOPPED 可覆盖先到的 ENDED；显示后按 1.8s 自动隐藏并停表。
+            finishStage('ended');
+            assert.equal(getStageState().text, '已结束');
+            finishStage('stopped');
+            assert.equal(getStageState().text, '已停止');
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), false, '终态移除 active class');
+            const hideTimer = timers.timeouts.filter((timer) => timer.ms === STAGE_TERMINAL_HIDE_MS).pop();
+            assert.ok(hideTimer, '终态短暂显示后自动隐藏');
+            hideTimer.fn();
+            assert.equal(getStageState().visible, false);
+            assert.equal(el.hidden, true);
+            assert.ok(timers.intervals.every((interval) => timers.cleared.has(interval.id)), '隐藏时停计时器');
+            // 卸载：节点从 DOM 移除；再显示可重建。
+            showStage('assembling');
+            assert.ok(dom.doc.getElementById(STAGE_ID));
+            unmountStage();
+            assert.equal(dom.doc.getElementById(STAGE_ID), null);
+            assert.equal(getStageState().visible, false);
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), false, '卸载时移除 active class');
+            // 恢复面板顶部是“显示生成阶段”子开关（默认开启），不再放静态说明；也不写“可切后台/保持前台”引导。
+            const recoverFeature = BETA_FEATURES.find((feature) => feature.id === 'resumeGen');
+            const panelHtml = recoverFeature.renderPanel(recoverFeature, { stateOf: () => ({ body: {} }) });
+            assert.ok(panelHtml.includes('id="stmd_resume_stage_enabled"'), '面板要有“显示生成阶段”子开关');
+            assert.ok(panelHtml.includes('<label class="checkbox_label stmd-resume-stage-toggle">'), '子开关用 label.checkbox_label 包住 input');
+            assert.ok(panelHtml.includes(messageT('resumeGen.stageToggle')), '子开关标签走 i18n');
+            assert.match(panelHtml, /<input type="checkbox" id="stmd_resume_stage_enabled" checked>/, '默认开启（checkbox 默认勾选）');
+            assert.equal(panelHtml.includes('生成时输入框上方会显示当前阶段'), false, '去掉冗余的静态说明');
+            assert.equal(Object.hasOwn(MESSAGES, 'resumeGen.stageNote'), false, '清理旧的 stageNote i18n key');
+            assert.ok(!/可切后台|保持前台|先别切后台/.test(panelHtml), '面板不能引导切后台/保持前台');
+            // 所有阶段文案都不能带后台/前台提示语。
+            for (const phase of ['assembling', 'sending', 'generating', 'direct', 'resuming', 'reconnecting', 'recovering']) {
+                showStage(phase);
+                assert.ok(!/切后台|保持前台|先别/.test(getStageState().text), `${phase} 不带后台/前台提示语`);
+            }
+        });
+    } finally {
+        unmountStage();
+        setStageGate(null);
+    }
+});
+
+test('ResumeStage：旧位置（#form_sheld）已有阶段条时移到 #send_form 的 #nonQRFormItems 之前', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    // 模拟 1.19.157 留下的旧节点：在 #form_sheld 内、#send_form 之前。
+    const old = dom.doc.createElement('div');
+    old.id = STAGE_ID;
+    old.className = 'stmd-gen-stage';
+    old.hidden = true;
+    const dot = dom.doc.createElement('span'); dot.className = 'stmd-gen-stage-dot';
+    const text = dom.doc.createElement('span'); text.className = 'stmd-gen-stage-text';
+    const time = dom.doc.createElement('span'); time.className = 'stmd-gen-stage-time';
+    old.appendChild(dot); old.appendChild(text); old.appendChild(time);
+    dom.formSheld.insertBefore(old, dom.sendForm);
+    try {
+        await withGlobals({
+            localStorage: fakeStorage(),
+            document: dom.doc,
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+        }, () => {
+            setStageGate(null);
+            unmountStage();
+            showStage('assembling');
+            const el = dom.doc.getElementById(STAGE_ID);
+            assert.equal(el.parentNode, dom.sendForm, '旧节点要移动到 #send_form 内');
+            assert.equal(dom.formSheld.children.includes(el), false, '不能再留在 #form_sheld 外层');
+            assert.ok(dom.sendForm.children.indexOf(el) < dom.sendForm.children.indexOf(dom.nonQR), '要在 #nonQRFormItems 之前');
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), true);
+            unmountStage();
+            assert.equal(dom.doc.getElementById(STAGE_ID), null);
+        });
+    } finally {
+        unmountStage();
+        setStageGate(null);
+    }
+});
+
+test('阶段行样式：收进 #send_form 玻璃卡片、4px 发光 LED、active 时隐藏拖拽横线（无底色无边框）', () => {
+    const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    const stageSection = css.slice(css.indexOf('后台生成恢复：输入框卡片内的阶段行'));
+    assert.ok(stageSection.length > 0, 'style.css 里要有阶段行样式段');
+    assert.match(stageSection, /#send_form #stmd_gen_stage\.stmd-gen-stage\s*\{[^}]*flex:\s*0 0 100%[^}]*width:\s*100%[^}]*margin:\s*0 0 2px[^}]*padding:\s*0 2px[^}]*font-size:\s*0\.78em[^}]*line-height:\s*1\.3/, '阶段行是 #send_form 内第一个全宽子行');
+    assert.match(stageSection, /#send_form #stmd_gen_stage\.stmd-gen-stage\s*\{[^}]*border:\s*0[^}]*background:\s*transparent/, '无底色无边框');
+    assert.match(stageSection, /#send_form #stmd_gen_stage\.stmd-gen-stage\[hidden\]\s*\{[^}]*display:\s*none\s*!important/, '隐藏时不占位');
+    assert.match(stageSection, /#send_form\.stmd-gen-stage-active::before\s*\{[^}]*opacity:\s*0\s*!important/, '显示时隐藏主题顶部拖拽横线');
+    assert.match(stageSection, /#send_form #stmd_gen_stage \.stmd-gen-stage-dot\s*\{[^}]*width:\s*4px[^}]*height:\s*4px[^}]*box-shadow:/, '4px 小号 LED');
+    assert.match(stageSection, /#send_form #stmd_gen_stage\[data-tone="ok"\] \.stmd-gen-stage-dot\s*\{[^}]*box-shadow:/, 'ok 状态发光');
+    assert.match(stageSection, /#send_form #stmd_gen_stage\[data-tone="muted"\] \.stmd-gen-stage-dot\s*\{[^}]*box-shadow:\s*none/, '终态不发光');
+    assert.match(stageSection, /@media \(max-width: 600px\)/, '600px 以下有紧凑适配');
+    assert.equal(stageSection.includes(':has('), false, '不依赖 :has');
+});
+
+test('阶段显示开关：默认开启/隐私模式默认开启；关闭立即收起并停表、移除 active；showStage 不显示；重新开启后下一阶段恢复', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage();
+    try {
+        await withGlobals({
+            localStorage: storage,
+            document: dom.doc,
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+        }, () => {
+            setStageGate(null);
+            unmountStage();
+            assert.equal(stageDisplayEnabled(), true, '默认开启');
+            assert.equal(showStage('assembling'), true);
+            assert.equal(getStageState().visible, true);
+            const el = dom.doc.getElementById(STAGE_ID);
+            assert.ok(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'));
+            assert.ok(timers.intervals.length >= 1, '活跃阶段起计时器');
+
+            // 关闭：立即 hideStage、移除 active、停表，并写入 '0'。
+            setStageDisplayEnabled(false);
+            assert.equal(storage.getItem(STAGE_ENABLED_KEY), '0');
+            assert.equal(stageDisplayEnabled(), false);
+            assert.equal(getStageState().visible, false, '现有阶段立即收起');
+            assert.equal(getStageState().phase, '');
+            assert.equal(el.hidden, true);
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), false, '关闭即移除 active class');
+            assert.ok(timers.intervals.every((interval) => timers.cleared.has(interval.id)), '关闭时停表');
+
+            // 关闭期间 showStage/finishStage 都不显示也不残留。
+            assert.equal(showStage('sending'), false);
+            assert.equal(showStage('assembling'), false);
+            assert.equal(showStage('recovering'), false, '关闭显示时 recovering 也不显示');
+            assert.equal(finishStage('ended'), false);
+            assert.equal(getStageState().visible, false, '关闭时 showStage 不显示也不残留');
+            assert.equal(el.hidden, true);
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), false);
+
+            // 重新开启：下一次阶段事件恢复。
+            setStageDisplayEnabled(true);
+            assert.equal(storage.getItem(STAGE_ENABLED_KEY), '1');
+            assert.equal(stageDisplayEnabled(), true);
+            assert.equal(showStage('assembling'), true, '重新开启后下一阶段恢复显示');
+            assert.equal(getStageState().visible, true);
+            assert.equal(getStageState().text, '正在组装提示词…');
+            assert.ok(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'));
+            unmountStage();
+        });
+        // 已存 '0'：初始即关闭。
+        await withGlobals({
+            localStorage: fakeStorage({ [STAGE_ENABLED_KEY]: '0' }),
+        }, () => {
+            assert.equal(stageDisplayEnabled(), false, "只有明确 '0' 才关闭");
+        });
+        // 读取失败（隐私模式）：默认开启。
+        await withGlobals({
+            localStorage: {
+                getItem: () => { throw new Error('blocked'); },
+                setItem: () => { throw new Error('blocked'); },
+                removeItem: () => {},
+            },
+        }, () => {
+            assert.equal(stageDisplayEnabled(), true, '读取失败默认开启');
+        });
+    } finally {
+        unmountStage();
+        setStageGate(null);
+    }
+});
+
+test('阶段显示开关：关闭时捕获轮询不启动，恢复仍走代理并保留诊断；重新开启后 running 可提前切“正在输入…”', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState(), [STAGE_ENABLED_KEY]: '0' });
+    const ctx = {
+        chatId: 'chat-stage-off', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const proxyResolvers = [];
+    const original = (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Promise((resolve) => {
+                proxyResolvers.push(() => resolve(new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } })));
+            });
+        }
+        return Promise.resolve(new Response('{}', { status: 200 }));
+    };
+    const getCalls = [];
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async (url) => {
+                const u = String(url);
+                if (u.includes('/generation/get')) {
+                    getCalls.push(u);
+                    return jsonReply({ ok: true, status: 'running' });
+                }
+                return new Response('{}', { status: 200 });
+            },
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            assert.equal(getStageState().visible, false, '关闭时 assembling 不显示');
+            const first = window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(proxyResolvers.length, 1, '显示关闭不影响恢复：仍先走 /gen-proxy');
+            assert.equal(getStageState().visible, false, 'sending 不显示');
+            assert.equal(timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).length, 0, '关闭时捕获轮询不启动');
+            assert.equal(getCalls.length, 0);
+            // 诊断不因显示关闭而丢：generation-start / generation-send 仍记录。
+            let events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            assert.ok(events.some((event) => event.kind === 'generation-start'), '关闭显示仍记 generation-start');
+            assert.ok(events.some((event) => event.kind === 'generation-send'), '关闭显示仍记 generation-send');
+            proxyResolvers.shift()();
+            await first;
+            await drainEvents();
+            assert.equal(getStageState().visible, false, '代理 2xx 时阶段条仍保持隐藏');
+            assert.equal(getCalls.length, 0, '全程没有 /generation/get 轮询');
+
+            // 重新开启：下一次生成恢复阶段显示 + 捕获轮询。
+            setStageDisplayEnabled(true);
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            assert.equal(getStageState().phase, 'assembling', '重新开启后下一阶段事件恢复');
+            const second = window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(getStageState().phase, 'sending');
+            const poll = timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+            assert.ok(poll, '开启后 sending 重新启动捕获轮询');
+            poll.fn();
+            await drainEvents();
+            assert.equal(getCalls.length, 1);
+            assert.equal(getStageState().phase, 'generating');
+            assert.equal(getStageState().text, '爱丽丝正在输入…');
+            proxyResolvers.shift()();
+            await second;
+            await drainEvents();
+
+            // 恢复总开关关闭时，即使显示子开关开着，阶段也不显示（子开关只保存偏好）。
+            storage.setItem('stmd.genproxy.enabled', '0');
+            assert.equal(showStage('assembling'), false, '恢复总开关关闭时阶段不显示');
+            assert.equal(getStageState().visible, false);
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('阶段显示开关：sending 中关闭立即收起并停掉已排轮询；晚到轮询不请求、代理完成也不再显示', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-stage-mid', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    let resolveProxy = null;
+    const original = (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Promise((resolve) => {
+                resolveProxy = () => resolve(new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } }));
+            });
+        }
+        return Promise.resolve(new Response('{}', { status: 200 }));
+    };
+    const getCalls = [];
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async (url) => {
+                const u = String(url);
+                if (u.includes('/generation/get')) {
+                    getCalls.push(u);
+                    return jsonReply({ ok: true, status: 'running' });
+                }
+                return new Response('{}', { status: 200 });
+            },
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            const fetchPromise = window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(getStageState().phase, 'sending');
+            const poll = timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+            assert.ok(poll, '开启时 sending 后已排轮询');
+
+            // 关闭显示：立即收起阶段条并停掉已排的轮询。
+            setStageDisplayEnabled(false);
+            assert.equal(getStageState().visible, false, '关闭后当前 sending 立即收起');
+            assert.equal(dom.doc.getElementById(STAGE_ID).hidden, true);
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), false, '移除 active class');
+            assert.equal(timers.cleared.has(poll.id), true, '关闭时立刻清掉已排的捕获轮询');
+            // 即使旧定时器回调晚到，也不能发起 /generation/get 或切回状态。
+            poll.fn();
+            await drainEvents();
+            assert.equal(getCalls.length, 0, '关闭后晚到轮询不请求 /generation/get');
+            assert.equal(getStageState().visible, false);
+            assert.equal(getStageState().phase, '');
+            // 代理完成也不能把阶段条弹回来。
+            resolveProxy();
+            await fetchPromise;
+            await drainEvents();
+            assert.equal(getCalls.length, 0);
+            assert.equal(getStageState().visible, false, '代理 2xx 也不能恢复显示');
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('恢复面板：显示生成阶段子开关渲染跟随设置（默认勾选/关闭不勾选/中英文/在诊断导出区上方）', async () => {
+    const recover = BETA_FEATURES.find((feature) => feature.id === 'resumeGen');
+    for (const [locale, label] of [['zh-cn', '在输入框上方显示生成阶段'], ['en-us', 'Show generation stage above the input box']]) {
+        await withGlobals({
+            localStorage: fakeStorage(),
+            SillyTavern: { getContext: () => ({ getCurrentLocale: () => locale }) },
+        }, () => {
+            const html = recover.renderPanel(recover, { stateOf: () => ({ body: {} }) });
+            assert.ok(html.includes(`<span>${label}</span>`), `${locale} 子开关文案`);
+            assert.match(html, /<label class="checkbox_label stmd-resume-stage-toggle"><input type="checkbox" id="stmd_resume_stage_enabled" checked><span>/, 'label.checkbox_label 包住 input + span');
+            assert.ok(html.indexOf('stmd_resume_stage_enabled') < html.indexOf('stmd-beta-line'), '子开关在恢复面板顶部');
+            assert.ok(html.indexOf('stmd_resume_stage_enabled') < html.indexOf('stmd_resume_export_diag'), '子开关在诊断导出区上方');
+            assert.equal(/生成时输入框上方会显示当前阶段|While generating, the current stage is shown above the input box/.test(html), false, '旧的静态 stageNote 说明已去掉');
+        });
+    }
+    await withGlobals({
+        localStorage: fakeStorage({ [STAGE_ENABLED_KEY]: '0' }),
+        SillyTavern: { getContext: () => ({ getCurrentLocale: () => 'en-us' }) },
+    }, () => {
+        const html = recover.renderPanel(recover, { stateOf: () => ({ body: {} }) });
+        assert.equal(/id="stmd_resume_stage_enabled"[^>]*checked/.test(html), false, '关闭时 checkbox 不勾选');
+    });
+});
+
+test('恢复面板：显示生成阶段 change 写入 localStorage 并即时收起阶段行；重新勾选恢复；重复绑定不叠加', async () => {
+    const recover = BETA_FEATURES.find((feature) => feature.id === 'resumeGen');
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage();
+    const listeners = [];
+    const checkbox = {
+        id: 'stmd_resume_stage_enabled', dataset: {}, checked: true,
+        addEventListener: (name, fn) => { if (name === 'change') listeners.push(fn); },
+    };
+    const panel = {
+        querySelector: (selector) => (String(selector).includes('stmd_resume_stage_enabled') ? checkbox : null),
+        querySelectorAll: () => [],
+    };
+    const moduleStub = { stateOf: () => ({ body: {} }) };
+    try {
+        await withGlobals({
+            localStorage: storage,
+            document: dom.doc,
+            SillyTavern: { getContext: () => ({ getCurrentLocale: () => 'zh-cn' }) },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+        }, () => {
+            setStageGate(null);
+            unmountStage();
+            showStage('assembling');
+            assert.equal(getStageState().visible, true);
+            recover.bindPanel(recover, moduleStub, panel);
+            assert.equal(listeners.length, 1, '绑定 change 监听');
+            recover.bindPanel(recover, moduleStub, panel);
+            assert.equal(listeners.length, 1, '重复绑定同一节点不叠加监听');
+
+            checkbox.checked = false;
+            listeners[0]();
+            assert.equal(storage.getItem(STAGE_ENABLED_KEY), '0', 'change 写入 localStorage');
+            assert.equal(stageDisplayEnabled(), false);
+            assert.equal(getStageState().visible, false, '关闭后立即收起阶段行');
+            assert.equal(dom.doc.getElementById(STAGE_ID).hidden, true);
+            assert.equal(String(dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), false, '移除 active class');
+
+            checkbox.checked = true;
+            listeners[0]();
+            assert.equal(storage.getItem(STAGE_ENABLED_KEY), '1');
+            assert.equal(stageDisplayEnabled(), true);
+            assert.equal(showStage('assembling'), true, '重新勾选后下一次阶段事件恢复显示');
+            assert.equal(getStageState().visible, true);
+            unmountStage();
+        });
+    } finally {
+        unmountStage();
+        setStageGate(null);
+    }
+});
+
+test('捕获轮询：sending 后捕获 running 就提前切“{{char}}正在输入…”并记 generation-received', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-poll', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    let resolveProxy = null;
+    const original = (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Promise((resolve) => {
+                resolveProxy = () => resolve(new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } }));
+            });
+        }
+        return Promise.resolve(new Response('{}', { status: 200 }));
+    };
+    const getCalls = [];
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async (url) => {
+                const u = String(url);
+                if (u.includes('/generation/get')) {
+                    getCalls.push(u);
+                    return jsonReply({ ok: true, status: 'running' });
+                }
+                return new Response('{}', { status: 200 });
+            },
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            const fetchPromise = window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(getStageState().phase, 'sending');
+            const firstPoll = timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+            assert.ok(firstPoll, 'sending 后要排首次捕获确认轮询（约 500ms）');
+            assert.equal(getCalls.length, 0, '首次轮询要等延迟，不能阻塞代理请求');
+            firstPoll.fn();
+            await drainEvents();
+            assert.equal(getCalls.length, 1);
+            assert.match(getCalls[0], /\/generation\/get\?id=[^&]+&light=1$/);
+            const snap = getStageState();
+            assert.equal(snap.phase, 'generating', '捕获一建立（running）就切正在输入');
+            assert.equal(snap.text, '爱丽丝正在输入…');
+            const events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            const confirmed = events.find((event) => event.kind === 'generation-received');
+            assert.ok(confirmed, '要记 generation-received 诊断');
+            assert.equal(confirmed.phase, 'send');
+            assert.equal(confirmed.decision, 'capture-confirmed');
+            assert.equal(confirmed.generating, true);
+            assert.equal(confirmed.ok, true);
+            assert.equal(confirmed.type, 'normal');
+            assert.equal(confirmed.attempt, 1);
+            assert.ok(confirmed.id && typeof confirmed.id === 'string');
+            assert.equal(JSON.stringify(events).includes('chat-poll'), false, '诊断不能含 chatId');
+            assert.equal(
+                timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).length,
+                1,
+                '确认后停止轮询，不再排下一次',
+            );
+            resolveProxy();
+            const response = await fetchPromise;
+            assert.equal(response.status, 200);
+            await response.text();
+            await drainEvents(3);
+            assert.equal(getStageState().phase, 'generating');
+            assert.equal(getCalls.length, 1, '真实响应到达后没有晚到轮询');
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('捕获轮询：404 时保持 sending 并继续，有限次数后停止（不误报正在输入）', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-poll-404', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    let resolveProxy = null;
+    const original = (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Promise((resolve) => {
+                resolveProxy = () => resolve(new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } }));
+            });
+        }
+        return Promise.resolve(new Response('{}', { status: 200 }));
+    };
+    const getCalls = [];
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async (url) => {
+                const u = String(url);
+                if (u.includes('/generation/get')) {
+                    getCalls.push(u);
+                    return new Response(JSON.stringify({ ok: false, reason: 'not-found' }), {
+                        status: 404, headers: { 'content-type': 'application/json' },
+                    });
+                }
+                return new Response('{}', { status: 200 });
+            },
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            const fetchPromise = window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+            for (let attempt = 0; attempt < CAPTURE_POLL_MAX_ATTEMPTS; attempt += 1) {
+                const pollTimer = timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS)[attempt];
+                assert.ok(pollTimer, `第 ${attempt + 1} 次轮询定时器应存在`);
+                pollTimer.fn();
+                await drainEvents(4);
+                assert.equal(getStageState().phase, 'sending', '404 不能切正在输入');
+            }
+            assert.equal(getCalls.length, CAPTURE_POLL_MAX_ATTEMPTS, '轮询次数有上限，不产生风暴');
+            assert.equal(
+                timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).length,
+                CAPTURE_POLL_MAX_ATTEMPTS,
+                '达到上限后不再排新轮询',
+            );
+            let events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            assert.equal(events.some((event) => event.kind === 'generation-received'), false, '404 不能记已收到');
+            // 代理真正 2xx 时仍照常切正在输入。
+            resolveProxy();
+            const response = await fetchPromise;
+            assert.equal(response.status, 200);
+            await response.text();
+            await drainEvents(3);
+            assert.equal(getStageState().phase, 'generating');
+            events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            assert.equal(events.some((event) => event.kind === 'generation-send'), true);
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('捕获轮询：safe-retry 直连后晚到轮询不能覆盖 direct', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-late-direct', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const original = async (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Response('{}', { status: 504, headers: { 'x-tt-proxy-error': '1', 'x-tt-proxy-safe-retry': '1' } });
+        }
+        return new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const getCalls = [];
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async (url) => {
+                if (String(url).includes('/generation/get')) {
+                    getCalls.push(String(url));
+                    return jsonReply({ ok: true, status: 'running' });
+                }
+                return new Response('{}', { status: 200 });
+            },
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            assert.equal(response.status, 200);
+            assert.equal(getStageState().phase, 'direct');
+            const pollTimer = timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+            assert.ok(pollTimer, 'sending 时排过轮询');
+            assert.equal(timers.cleared.has(pollTimer.id), true, '代理响应到达第一时间清掉轮询定时器');
+            pollTimer.fn(); // 模拟晚到的回调
+            await drainEvents();
+            assert.equal(getCalls.length, 0, '晚到轮询不能再发 /generation/get');
+            assert.equal(getStageState().phase, 'direct', '晚到轮询不能覆盖 direct');
+            assert.equal(getStageState().text, '正在直连生成…');
+            const events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            assert.equal(events.some((event) => event.kind === 'generation-received'), false);
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('捕获轮询：代理非安全错误进入 reconnecting 后晚到轮询不能覆盖；停止后也不能覆盖', async () => {
+    // a) 非安全代理错误 → reconnecting，晚到轮询不得改成 generating。
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx = {
+        chatId: 'chat-late-err', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const original = async (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Response('{}', { status: 504, headers: { 'x-tt-proxy-error': '1' } });
+        }
+        return new Response('{}', { status: 200 });
+    };
+    const getCalls = [];
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async (url) => {
+                if (String(url).includes('/generation/get')) {
+                    getCalls.push(String(url));
+                    return jsonReply({ ok: true, status: 'running' });
+                }
+                return new Response('{}', { status: 200 });
+            },
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            assert.equal(response.status, 504);
+            assert.equal(getStageState().phase, 'reconnecting');
+            const pollTimer = timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+            assert.ok(pollTimer);
+            pollTimer.fn();
+            await drainEvents();
+            assert.equal(getCalls.length, 0, '晚到轮询不应发请求');
+            assert.equal(getStageState().phase, 'reconnecting', '晚到轮询不能覆盖 reconnecting');
+            const events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+            assert.equal(events.some((event) => event.kind === 'generation-received'), false);
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+
+    // b) sending 中用户点停止 → stopped，晚到轮询不得改成 generating。
+    const dom2 = makeStageDom();
+    const timers2 = makeTimerRecorder();
+    const storage2 = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    const ctx2 = {
+        chatId: 'chat-late-stop', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const original2 = (url) => {
+        if (String(url).includes('/gen-proxy')) return new Promise(() => {});
+        return Promise.resolve(new Response('{}', { status: 200 }));
+    };
+    const getCalls2 = [];
+    try {
+        await withGlobals({
+            localStorage: storage2,
+            SillyTavern: { getContext: () => ctx2 },
+            document: dom2.doc,
+            window: { fetch: original2, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers2.setTimeout,
+            clearTimeout: timers2.clearTimeout,
+            setInterval: timers2.setInterval,
+            clearInterval: timers2.clearInterval,
+            fetch: async (url) => {
+                if (String(url).includes('/generation/get')) {
+                    getCalls2.push(String(url));
+                    return jsonReply({ ok: true, status: 'running' });
+                }
+                return new Response('{}', { status: 200 });
+            },
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            resumeGenHandlers['generation_started']('normal', {}, false);
+            void window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await new Promise((resolve) => setImmediate(resolve));
+            assert.equal(getStageState().phase, 'sending');
+            const pollTimer = timers2.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+            assert.ok(pollTimer);
+            resumeGenHandlers['generation_stopped']();
+            assert.equal(getStageState().phase, 'stopped');
+            assert.equal(timers2.cleared.has(pollTimer.id), true, '停止时清掉轮询定时器');
+            pollTimer.fn();
+            await drainEvents();
+            assert.equal(getCalls2.length, 0, '停止后晚到轮询不应发请求');
+            assert.equal(getStageState().phase, 'stopped', '停止后晚到轮询不能覆盖 stopped');
+            const events = JSON.parse(storage2.getItem(DIAG_STORAGE_KEY) || '[]');
+            assert.equal(events.some((event) => event.kind === 'generation-received'), false);
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+// ---- 「正在取回结果…」场景：已确认捕获 → 断线 → GENERATION_ENDED → 恢复成功 / 兜底 / 新生成竞态 ----
+
+async function waitFor(predicate, rounds = 40) {
+    for (let i = 0; i < rounds; i += 1) {
+        if (predicate()) return true;
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+    return Boolean(predicate());
+}
+
+/** 一整套「确认捕获后断线」用的假环境：DOM、定时器、存储、聊天上下文与受控 fetch。 */
+function makeRecoverFixture() {
+    const dom = makeStageDom();
+    // toast() 会给按钮挂 click 监听；makeStageDom 的最小元素没有 addEventListener，这里补上。
+    const origCreate = dom.doc.createElement;
+    dom.doc.createElement = (tag) => {
+        const el = origCreate(tag);
+        el.listeners = {};
+        el.addEventListener = (name, fn) => { (el.listeners[name] = el.listeners[name] || []).push(fn); };
+        return el;
+    };
+    const timers = makeTimerRecorder();
+    const user = { is_user: true, mes: '问题', name: '我', send_date: new Date(Date.now() - 1000).toISOString() };
+    const chat = [user];
+    const ctx = {
+        chatId: 'chat-recovering', chat, name2: '爱丽丝', groupId: null,
+        characterId: 0, characters: [{ avatar: 'a.png', name: '爱丽丝' }],
+        getRequestHeaders: () => ({}),
+        cleanUpMessage: ({ getMessage }) => getMessage,
+        saveChat: async () => {},
+        saveReply: async (params) => {
+            chat.push({
+                is_user: false, name: '爱丽丝', mes: params.getMessage,
+                swipes: [params.getMessage], swipe_id: 0, swipe_info: [{ extra: {} }],
+                send_date: new Date().toISOString(), extra: {},
+            });
+        },
+        deleteLastMessage: async () => { chat.pop(); },
+        stopGeneration: () => {},
+    };
+    const state = {
+        syncItems: [],
+        getCalls: [],
+        ackCalls: 0,
+        ackDeferred: null,
+        rejectProxy: null,
+        resolveProxy: null,
+    };
+    const original = (url) => {
+        if (String(url).includes('/gen-proxy')) {
+            return new Promise((resolve, reject) => {
+                state.resolveProxy = () => resolve(new Response('{"choices":[]}', {
+                    status: 200, headers: { 'content-type': 'application/json' },
+                }));
+                state.rejectProxy = () => reject(new TypeError('Failed to fetch'));
+            });
+        }
+        return Promise.resolve(new Response('{}', { status: 200 }));
+    };
+    const fetchStub = async (url) => {
+        const u = String(url);
+        if (u.includes('/generation/get')) {
+            state.getCalls.push(u);
+            return jsonReply({ ok: true, status: 'running' });
+        }
+        if (u.includes('/generation/sync')) return jsonReply({ ok: true, items: state.syncItems });
+        if (u.includes('/generation/claim')) return jsonReply({ ok: true });
+        if (u.includes('/generation/ack')) {
+            state.ackCalls += 1;
+            if (state.ackDeferred) return state.ackDeferred.promise;
+            return jsonReply({ ok: true });
+        }
+        return new Response('{}', { status: 200 });
+    };
+    const storage = fakeStorage({ 'stmd.backend.v2': readyBackendState() });
+    return { dom, timers, storage, ctx, user, chat, state, original, fetchStub };
+}
+
+/** 统一注入假 DOM/假定时器/假 fetch；结束前清掉挂起的恢复轮询（全局 recoverTimer）并收拾包装器。 */
+async function withRecoverFixture(fn) {
+    const fx = makeRecoverFixture();
+    try {
+        await withGlobals({
+            localStorage: fx.storage,
+            SillyTavern: { getContext: () => fx.ctx },
+            document: fx.dom.doc,
+            window: { fetch: fx.original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: fx.timers.setTimeout,
+            clearTimeout: fx.timers.clearTimeout,
+            setInterval: fx.timers.setInterval,
+            clearInterval: fx.timers.clearInterval,
+            fetch: fx.fetchStub,
+        }, async () => {
+            try {
+                await fn(fx);
+            } finally {
+                // 测试收尾：让在跑的恢复落定，再用一次空 sync 取消挂起的恢复轮询/退避定时器。
+                for (let i = 0; i < 10 && genRuntime.recovering; i += 1) await drainEvents(6);
+                await drainEvents(10);
+                fx.state.syncItems = [];
+                fx.state.ackDeferred = null;
+                try { await ResumeGen.recover(); } catch { /* ignore */ }
+            }
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+        genRuntime.recovering = false;
+    }
+}
+
+/**
+ * 走到「已确认捕获 → 代理断线（reconnecting）」。
+ * poll=true 先跑捕获确认轮询拿 generation-received；end=true 再触发 GENERATION_ENDED（→ recovering）。
+ */
+async function reachDisconnectedCapture(fx, { poll = true, end = true } = {}) {
+    unmountStage();
+    installFetchWrapper();
+    resumeGenHandlers['generation_started']('normal', {}, false);
+    const fetchPromise = window.fetch('/api/backends/chat-completions/generate', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+    });
+    fetchPromise.catch(() => {});
+    await new Promise((resolve) => setImmediate(resolve));
+    const pending = JSON.parse(fx.storage.getItem('stmd.gen.pending') || 'null');
+    if (poll) {
+        const pollTimer = fx.timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+        assert.ok(pollTimer, 'sending 后应排捕获确认轮询');
+        pollTimer.fn();
+        await drainEvents();
+    }
+    fx.state.rejectProxy();
+    await fetchPromise.catch(() => {});
+    await drainEvents();
+    if (end) resumeGenHandlers['generation_ended']();
+    return { fetchPromise, pending };
+}
+
+test('补回结果：确认捕获后断线，GENERATION_ENDED 显示“正在取回结果…”，真正写回并 ack 后才 ended', async () => {
+    await withRecoverFixture(async (fx) => {
+        const { pending } = await reachDisconnectedCapture(fx);
+        assert.ok(pending?.id, '应写入 pending');
+        assert.equal(getStageState().phase, 'recovering', '断线 + ENDED 后应显示取回结果，而不是已结束');
+        assert.equal(getStageState().text, '正在取回结果…');
+        assert.equal(getStageState().tone, 'info');
+        assert.equal(getStageState().visible, true);
+        assert.ok(String(fx.dom.sendForm.className).split(/\s+/).includes('stmd-gen-stage-active'), '取回结果期间保持卡片内阶段行');
+        assert.ok(!/切后台|保持前台|先别/.test(getStageState().text));
+
+        const events = JSON.parse(fx.storage.getItem(DIAG_STORAGE_KEY) || '[]');
+        assert.ok(events.some((event) => event.kind === 'generation-received' && event.id === pending.id));
+        const endedEvent = events.find((event) => event.kind === 'generation-ended' && event.reason === 'recovery-pending');
+        assert.ok(endedEvent, 'ENDED 被拦下时要记诊断');
+        assert.equal(endedEvent.id, pending.id);
+        assert.equal(endedEvent.type, 'normal');
+        assert.equal(endedEvent.phase, 'recover');
+        assert.equal(endedEvent.generating, true);
+        assert.equal(endedEvent.index, 1);
+        assert.equal(JSON.stringify(events).includes('chat-recovering'), false, '诊断事件不能含 chatId');
+        const fallback = fx.timers.timeouts.filter((timer) => timer.ms === RECOVERING_TIMEOUT_MS).pop();
+        assert.ok(fallback, 'recovering 要排兜底定时');
+
+        // 服务端已把完整回复写进聊天文件：本地已有带完成标记的消息。
+        const fullText = '后台完成的回复正文';
+        fx.chat.push({
+            is_user: false, name: '爱丽丝', mes: fullText,
+            extra: { stmdGenId: pending.id, stmdGenFinal: true, stmdBackend: true, stmdBackendFormatted: true },
+            swipes: [fullText], swipe_id: 0,
+            swipe_info: [{ extra: { stmdGenId: pending.id, stmdBackend: true, stmdBackendFormatted: true } }],
+            send_date: new Date().toISOString(),
+        });
+        fx.state.syncItems = [{
+            id: pending.id, status: 'ok', text: fullText, reasoning: '',
+            finishedAt: Date.now(), backendCommitted: true, meta: pending.meta,
+        }];
+        // 挂起 ack：内容已在聊天里，但 ack 还没完成时不能先显示“已结束”。
+        let releaseAck = null;
+        fx.state.ackDeferred = { promise: new Promise((resolve) => { releaseAck = () => resolve(jsonReply({ ok: true })); }) };
+        const recoverPromise = ResumeGen.recover();
+        assert.equal(await waitFor(() => fx.state.ackCalls === 1), true, 'recover 走到 ack 分支');
+        assert.equal(getStageState().phase, 'recovering', 'ack 未完成前保持“正在取回结果…”');
+        assert.equal(getStageState().text, '正在取回结果…');
+        assert.equal(fx.chat[1].mes, fullText, '内容此时已经完整在聊天里');
+
+        releaseAck();
+        await recoverPromise;
+        await drainEvents(10);
+        assert.equal(fx.storage.getItem('stmd.gen.pending'), null, 'ack 后清 pending');
+        assert.equal(fx.chat[1].mes, fullText);
+        assert.equal(fx.chat[1].extra.stmdGenId, pending.id);
+        assert.equal(getStageState().phase, 'ended', '真正 ack 之后才显示已结束');
+        assert.equal(getStageState().text, '已结束');
+        assert.equal(getStageState().visible, true);
+        assert.equal(fx.timers.cleared.has(fallback.id), true, '收尾后清掉 recovering 兜底定时');
+        const hideTimer = fx.timers.timeouts.filter((timer) => timer.ms === STAGE_TERMINAL_HIDE_MS).pop();
+        assert.ok(hideTimer, '已结束短暂显示后自动隐藏');
+        hideTimer.fn();
+        assert.equal(getStageState().visible, false);
+    });
+});
+
+test('补回结果：普通写回 applied 后才结束为 ended（内容先进入聊天）', async () => {
+    await withRecoverFixture(async (fx) => {
+        const { pending } = await reachDisconnectedCapture(fx);
+        fx.state.syncItems = [{
+            id: pending.id, status: 'ok', text: '后台完成的回复', reasoning: '',
+            finishedAt: Date.now(), meta: pending.meta,
+        }];
+        await ResumeGen.recover();
+        assert.equal(fx.chat.length, 2);
+        assert.equal(fx.chat[1].mes, '后台完成的回复');
+        assert.equal(fx.chat[1].extra.stmdGenId, pending.id);
+        assert.equal(getStageState().phase, 'ended', '写回 applied 后才显示已结束');
+        assert.equal(getStageState().text, '已结束');
+        const hideTimer = fx.timers.timeouts.filter((timer) => timer.ms === STAGE_TERMINAL_HIDE_MS).pop();
+        assert.ok(hideTimer);
+        hideTimer.fn();
+        assert.equal(getStageState().visible, false);
+    });
+});
+
+test('补回结果：后端已提交且本地是半截时走增量写回，applied 后收尾为 ended', async () => {
+    await withRecoverFixture(async (fx) => {
+        const { pending } = await reachDisconnectedCapture(fx);
+        // 断流前本地留下了半截回复（原文前缀，还没保存完整版）。
+        fx.chat.push({
+            is_user: false, name: '爱丽丝', mes: '后台', extra: {},
+            swipes: ['后台'], swipe_id: 0, swipe_info: [{ extra: {} }],
+            send_date: new Date().toISOString(),
+        });
+        fx.state.syncItems = [{
+            id: pending.id, status: 'ok', text: '后台完成的回复', reasoning: '',
+            finishedAt: Date.now(), backendCommitted: true, meta: pending.meta,
+        }];
+        await ResumeGen.recover();
+        assert.equal(fx.chat.length, 2, '半截被替换，不是再追加一条');
+        assert.equal(fx.chat[1].mes, '后台完成的回复');
+        assert.equal(fx.chat[1].extra.stmdGenId, pending.id);
+        assert.equal(fx.chat[1].extra.stmdGenFinal, true);
+        assert.equal(getStageState().phase, 'ended', '增量写回 applied 后收尾');
+        assert.equal(getStageState().text, '已结束');
+    });
+});
+
+test('补回结果：正常成功生成触发 GENERATION_ENDED 仍直接 ended，不误进 recovering', async () => {
+    await withRecoverFixture(async (fx) => {
+        unmountStage();
+        installFetchWrapper();
+        resumeGenHandlers['generation_started']('normal', {}, false);
+        const fetchPromise = window.fetch('/api/backends/chat-completions/generate', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+        const pollTimer = fx.timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+        assert.ok(pollTimer);
+        pollTimer.fn();
+        await drainEvents();
+        assert.equal(getStageState().phase, 'generating');
+        assert.equal(getStageState().text, '爱丽丝正在输入…');
+        fx.state.resolveProxy();
+        const response = await fetchPromise;
+        assert.equal(response.status, 200);
+        await response.text().catch(() => {});
+        await drainEvents();
+        resumeGenHandlers['generation_ended']();
+        assert.equal(getStageState().phase, 'ended', '正常完成仍直接 ended，不误进 recovering');
+        assert.equal(getStageState().text, '已结束');
+        const events = JSON.parse(fx.storage.getItem(DIAG_STORAGE_KEY) || '[]');
+        assert.equal(events.some((event) => event.kind === 'generation-ended' && event.reason === 'recovery-pending'), false, '正常结束不记 recovery-pending');
+        assert.equal(fx.timers.timeouts.filter((timer) => timer.ms === RECOVERING_TIMEOUT_MS).length, 0, '正常结束不排 recovering 兜底');
+        const hideTimer = fx.timers.timeouts.filter((timer) => timer.ms === STAGE_TERMINAL_HIDE_MS).pop();
+        assert.ok(hideTimer, '正常 ended 仍短暂显示后隐藏');
+        hideTimer.fn();
+        assert.equal(getStageState().visible, false);
+    });
+});
+
+test('补回结果：用户 GENERATION_STOPPED 仍显示已停止，即使之前确认过捕获', async () => {
+    await withRecoverFixture(async (fx) => {
+        unmountStage();
+        installFetchWrapper();
+        resumeGenHandlers['generation_started']('normal', {}, false);
+        const fetchPromise = window.fetch('/api/backends/chat-completions/generate', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+        });
+        fetchPromise.catch(() => {});
+        await new Promise((resolve) => setImmediate(resolve));
+        const pollTimer = fx.timers.timeouts.filter((timer) => timer.ms === CAPTURE_POLL_FIRST_MS).pop();
+        assert.ok(pollTimer);
+        pollTimer.fn();
+        await drainEvents();
+        assert.equal(getStageState().phase, 'generating');
+        resumeGenHandlers['generation_stopped']();
+        assert.equal(getStageState().phase, 'stopped');
+        assert.equal(getStageState().text, '已停止');
+        // 随后的 ENDED 不能把“已停止”改成 recovering 或 ended。
+        resumeGenHandlers['generation_ended']();
+        assert.equal(getStageState().phase, 'stopped', '用户停止优先，后续 ENDED 不能改状态');
+        assert.equal(getStageState().text, '已停止');
+        assert.equal(fx.timers.timeouts.filter((timer) => timer.ms === RECOVERING_TIMEOUT_MS).length, 0, '停止后不排 recovering 兜底');
+    });
+});
+
+test('补回结果：未确认捕获或 pending 不在时，GENERATION_ENDED 不误进 recovering', async () => {
+    // a) 代理直接断线，从未收到 generation-received。
+    await withRecoverFixture(async (fx) => {
+        const { pending } = await reachDisconnectedCapture(fx, { poll: false });
+        assert.ok(pending?.id, 'pending 已写入');
+        assert.equal(getStageState().phase, 'ended', '未确认捕获：ENDED 仍为 ended');
+        assert.equal(getStageState().text, '已结束');
+        assert.equal(fx.timers.timeouts.filter((timer) => timer.ms === RECOVERING_TIMEOUT_MS).length, 0);
+        assert.equal(JSON.parse(fx.storage.getItem(DIAG_STORAGE_KEY) || '[]').some((event) => event.kind === 'generation-ended'), false);
+    });
+    // b) 已确认，但 pending 不在了（已不在取回处理中）→ 按普通结束。
+    await withRecoverFixture(async (fx) => {
+        await reachDisconnectedCapture(fx, { end: false });
+        assert.equal(getStageState().phase, 'reconnecting');
+        fx.storage.removeItem('stmd.gen.pending');
+        resumeGenHandlers['generation_ended']();
+        assert.equal(getStageState().phase, 'ended', '确认过但 pending 不在：仍按普通结束');
+        assert.equal(getStageState().text, '已结束');
+    });
+});
+
+test('补回结果：确认捕获长期找不到时，超时兜底最终收尾（不永久停在正在取回结果）', async () => {
+    await withRecoverFixture(async (fx) => {
+        const { pending } = await reachDisconnectedCapture(fx);
+        assert.equal(getStageState().phase, 'recovering');
+        const fallback = fx.timers.timeouts.filter((timer) => timer.ms === RECOVERING_TIMEOUT_MS).pop();
+        assert.ok(fallback, 'recovering 要排兜底定时');
+
+        // 服务端 sync 返回空（没有这条捕获）：一次没找到还不能收尾。
+        fx.state.syncItems = [];
+        await ResumeGen.recover();
+        assert.equal(getStageState().phase, 'recovering', '刚超时前仍保持“正在取回结果…”');
+        assert.equal(getStageState().text, '正在取回结果…');
+
+        fallback.fn();
+        await drainEvents(12);
+        assert.equal(getStageState().phase, 'recovering', '到期后先给恢复最后一次机会（宽限期）');
+        const grace = fx.timers.timeouts.filter((timer) => timer.ms === RECOVERING_GRACE_MS).pop();
+        assert.ok(grace, '到期后要主动再跑一轮恢复并给宽限');
+
+        grace.fn();
+        await drainEvents(12);
+        assert.equal(getStageState().phase, 'ended', '长期无进展最终收尾，不能永久 recovering');
+        assert.equal(getStageState().text, '已结束');
+        const events = JSON.parse(fx.storage.getItem(DIAG_STORAGE_KEY) || '[]');
+        assert.ok(events.some((event) => event.kind === 'generation-ended' && event.reason === 'recovery-timeout'), '兜底收尾要记诊断');
+        assert.ok(fx.storage.getItem('stmd.gen.pending'), '兜底收尾只收起阶段条，不能清掉 pending（恢复还要继续）');
+        const hideTimer = fx.timers.timeouts.filter((timer) => timer.ms === STAGE_TERMINAL_HIDE_MS).pop();
+        assert.ok(hideTimer);
+        hideTimer.fn();
+        assert.equal(getStageState().visible, false);
+    });
+});
+
+test('补回结果：recovering 中新生成开始显示 assembling，旧恢复收尾/旧定时器都不能覆盖新阶段', async () => {
+    await withRecoverFixture(async (fx) => {
+        const { pending } = await reachDisconnectedCapture(fx);
+        assert.equal(getStageState().phase, 'recovering');
+        const fallback = fx.timers.timeouts.filter((timer) => timer.ms === RECOVERING_TIMEOUT_MS).pop();
+        assert.ok(fallback);
+
+        // 新一轮主生成开始：旧跟踪/兜底作废，显示 assembling。
+        resumeGenHandlers['generation_started']('normal', {}, false);
+        assert.equal(getStageState().phase, 'assembling');
+        assert.equal(getStageState().text, '正在组装提示词…');
+        assert.equal(fx.timers.cleared.has(fallback.id), true, '新生成开始要清掉旧 recovering 兜底');
+        // 旧兜底定时器晚到也不能覆盖新阶段。
+        fallback.fn();
+        await drainEvents();
+        assert.equal(getStageState().phase, 'assembling', '旧恢复兜底不能覆盖新生成的 assembling');
+
+        // 旧捕获随后恢复成功：内容照常写回，但阶段条保持新生成的 assembling。
+        fx.state.syncItems = [{
+            id: pending.id, status: 'ok', text: '旧捕获的回复', reasoning: '',
+            finishedAt: Date.now(), meta: pending.meta,
+        }];
+        await ResumeGen.recover();
+        assert.equal(fx.chat[fx.chat.length - 1].mes, '旧捕获的回复', '旧结果仍可补回聊天');
+        assert.equal(getStageState().phase, 'assembling', '旧恢复收尾不能把新阶段改成 ended');
+        assert.equal(getStageState().text, '正在组装提示词…');
+    });
+});
+
+test('补回结果：冲突等待用户选择时保持 recovering、不显示已结束；丢弃后才收尾', async () => {
+    await withRecoverFixture(async (fx) => {
+        const { pending } = await reachDisconnectedCapture(fx);
+        assert.equal(getStageState().phase, 'recovering');
+        // 聊天状态变了：这条捕获放不回原位 → 冲突提示等用户。
+        fx.chat.push({ is_user: true, mes: '新问题', name: '我', send_date: new Date().toISOString() });
+        fx.state.syncItems = [{
+            id: pending.id, status: 'ok', text: '后台的回复', reasoning: '',
+            finishedAt: Date.now(), meta: pending.meta,
+        }];
+        await ResumeGen.recover();
+        assert.equal(getStageState().phase, 'recovering', '冲突等待时不能显示已结束');
+        assert.equal(getStageState().text, '正在取回结果…');
+        assert.equal(fx.timers.timeouts.filter((timer) => timer.ms === RECOVERING_TIMEOUT_MS && !fx.timers.cleared.has(timer.id)).length, 0, '等用户选择期间暂停兜底倒计时');
+
+        const box = fx.dom.doc.body.children.find((child) => child.id === 'stmd_resume_toast');
+        assert.ok(box, '冲突提示已弹出');
+        const discardText = messageT('resumeGen.discard');
+        const discardBtn = box.children.find((child) => child.textContent === discardText);
+        assert.ok(discardBtn, '冲突提示里有“丢弃”按钮');
+        discardBtn.listeners.click[0]();
+        assert.equal(await waitFor(() => getStageState().phase === 'ended'), true, '用户丢弃后这条捕获有明确结局，才收尾');
+        assert.equal(getStageState().text, '已结束');
+        assert.equal(fx.storage.getItem('stmd.gen.pending'), null, '丢弃会清 pending');
+    });
+});
+
+test('Backend.available：已知版本 + 临时探测 error 不再判不可用；missing/无版本/版本太低才 false', async () => {
+    const now = Date.now();
+    const stateOf = (extra = {}) => JSON.stringify({
+        version: '0.8.133', caps: { generation: { available: true } },
+        checkedAt: now, absentUntil: now + 60000, result: 'error', via: '', ...extra,
+    });
+    await withGlobals({ localStorage: fakeStorage({ 'stmd.backend.v2': stateOf() }) }, () => {
+        assert.equal(Backend.available('0.8.131'), true, '已知有效版本 + 一次探测 error + absentUntil 未来仍可用');
+        assert.equal(Backend.available(), true);
+        assert.equal(Backend.knownAbsent(), false, 'error 不是缺失');
+        assert.equal(Backend.state().result, 'error', '状态仍如实记录临时失败');
+        assert.equal(Backend.mode(), 'installed', '曾经发现过后端的老用户不能被临时 error 判成没装');
+    });
+    await withGlobals({ localStorage: fakeStorage({ 'stmd.backend.v2': stateOf({ version: '', caps: {} }) }) }, () => {
+        assert.equal(Backend.available(), false, '没有版本仍不可用');
+    });
+    await withGlobals({ localStorage: fakeStorage({ 'stmd.backend.v2': stateOf({ result: 'ok', version: '0.8.130', absentUntil: 0 }) }) }, () => {
+        assert.equal(Backend.available('0.8.131'), false, '版本明确过低仍不可用');
+        assert.equal(Backend.available(), true, '不传最低版本时版本存在即可用');
+    });
+    await withGlobals({ localStorage: fakeStorage({ 'stmd.backend.v2': stateOf({ result: 'missing', version: '', caps: {} }) }) }, () => {
+        assert.equal(Backend.available(), false, 'result=missing 仍不可用');
+        assert.equal(Backend.knownAbsent(), true);
+        assert.equal(Backend.mode(), 'none');
+    });
+});
+
+test('Backend 探测：已知 0.8.133 一次超时（error）后仍 available，随后探测成功恢复', async () => {
+    const storage = fakeStorage({
+        'stmd.backend.v2': JSON.stringify({
+            version: '0.8.133', caps: { generation: { available: true } },
+            checkedAt: Date.now() - 10 * 60 * 1000, absentUntil: 0, result: 'ok', via: '',
+        }),
+    });
+    let offline = true;
+    try {
+        await withGlobals({
+            localStorage: storage,
+            fetch: async (url) => {
+                if (offline) throw new TypeError('timeout');
+                return jsonReply({ ok: true, version: '0.8.133', capabilities: { generation: { available: true } } });
+            },
+        }, async () => {
+            const state = await Backend.discover({ retries: 0 });
+            assert.equal(state.result, 'error');
+            assert.equal(state.version, '0.8.133', '临时失败要保留已知版本');
+            assert.equal(state.absentUntil > Date.now(), true, 'absentUntil 继续用于限制 discover 频率');
+            assert.equal(Backend.available('0.8.131'), true, '超时后仍应视为可用，包装器才会尝试代理');
+            assert.equal(Backend.mode(), 'installed');
+            offline = false;
+            const recovered = await Backend.discover({ force: true, retries: 0 });
+            assert.equal(recovered.result, 'ok');
+            assert.equal(Backend.available('0.8.131'), true);
+        });
+    } finally {
+        // 清理无残留
+    }
+});
+
+test('包装器直连判定：error/unknown 且已装后端仍走代理；0.8.130、knownAbsent 才直连并记 generation-direct', async () => {
+    const now = Date.now();
+    const cases = [
+        {
+            name: '已知版本 + 探测 error',
+            state: { version: '0.8.133', caps: { generation: { available: true } }, checkedAt: now, absentUntil: now + 60000, result: 'error', via: '' },
+            expectProxy: true,
+        },
+        {
+            name: 'error 且版本未知',
+            state: { version: '', caps: {}, checkedAt: now, absentUntil: now + 60000, result: 'error', via: '' },
+            expectProxy: true,
+        },
+        {
+            name: '0.8.130 版本过旧',
+            state: { version: '0.8.130', caps: { generation: { available: true } }, checkedAt: now, absentUntil: 0, result: 'ok', via: '' },
+            expectProxy: false, reason: 'backend-too-old',
+        },
+        {
+            name: '确认没有后端（missing）',
+            state: { version: '', caps: {}, checkedAt: now, absentUntil: now + 600000, result: 'missing', via: '' },
+            expectProxy: false, reason: 'backend-known-absent',
+        },
+    ];
+    for (const item of cases) {
+        const dom = makeStageDom();
+        const timers = makeTimerRecorder();
+        const storage = fakeStorage({ 'stmd.backend.v2': JSON.stringify(item.state) });
+        const originalCalls = [];
+        const original = async (url) => {
+            originalCalls.push(String(url));
+            return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+        };
+        try {
+            await withGlobals({
+                localStorage: storage,
+                SillyTavern: { getContext: () => ({ chatId: 'chat-direct', chat: [], name2: '爱丽丝', getRequestHeaders: () => ({}), saveChat: async () => {} }) },
+                document: dom.doc,
+                window: { fetch: original, addEventListener: () => {} },
+                location: { href: 'http://localhost/' },
+                setTimeout: timers.setTimeout,
+                clearTimeout: timers.clearTimeout,
+                setInterval: timers.setInterval,
+                clearInterval: timers.clearInterval,
+                fetch: async () => new Response('{}', { status: 200 }),
+            }, async () => {
+                unmountStage();
+                installFetchWrapper();
+                noteGenerationStarted('normal', false);
+                const response = await window.fetch('/api/backends/chat-completions/generate', {
+                    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+                });
+                assert.equal(response.status, 200);
+                await response.text().catch(() => {});
+                await drainEvents(3);
+                const events = JSON.parse(storage.getItem(DIAG_STORAGE_KEY) || '[]');
+                if (item.expectProxy) {
+                    assert.ok(originalCalls[0]?.includes('/gen-proxy?'), `${item.name} 应尝试代理`);
+                    assert.equal(originalCalls.some((u) => u === '/api/backends/chat-completions/generate'), false, `${item.name} 不能直连`);
+                    assert.equal(getStageState().phase, 'generating', `${item.name} 代理 2xx 后应是 generating`);
+                    assert.ok(events.some((event) => event.kind === 'generation-send'), `${item.name} 要记 generation-send`);
+                    assert.equal(events.some((event) => event.kind === 'generation-direct'), false, `${item.name} 不应记 generation-direct`);
+                } else {
+                    assert.deepEqual(originalCalls, ['/api/backends/chat-completions/generate'], `${item.name} 才直接直连`);
+                    assert.equal(getStageState().phase, 'direct', `${item.name} 阶段应是 direct`);
+                    const directEvent = events.find((event) => event.kind === 'generation-direct');
+                    assert.ok(directEvent, `${item.name} 要记 generation-direct`);
+                    assert.equal(directEvent.reason, item.reason);
+                    assert.equal(directEvent.type, 'normal');
+                    assert.equal(directEvent.phase, 'send');
+                    assert.equal(directEvent.generating, true);
+                    assert.equal(events.some((event) => event.kind === 'generation-send'), false, `${item.name} 不应记 generation-send`);
+                }
+            });
+        } finally {
+            unmountFetchWrapper();
+            unmountStage();
+            genRuntime.unsaved = null;
+        }
+    }
+});
+
 console.log('SettingsCache.js');
 
 /** 假的 performance.now：让「启动窗口」能可控地推进 */
@@ -4437,6 +6284,227 @@ test('后端发现：便宜端点 404 时自动换下一个（/env → /health�
     });
 });
 
+test('不提前挂载：installed + 无缓存，探测未完成前 resumeGen 不挂载、生成直接原地址；探测成功 0.8.133 后才挂载并接管生成；确认 missing 后卸载', async () => {
+    unmountFetchWrapper();
+    unmountStage();
+    const storage = fakeStorage();
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const ctx = {
+        chatId: 'chat-late-mount', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const originalCalls = [];
+    const original = async (url) => {
+        const u = String(url);
+        originalCalls.push(u);
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const probe = { open: false, resolvers: [], calls: [], mode: 'ok' };
+    const probeFetch = (url) => {
+        const u = String(url);
+        if (u.includes('/api/plugins/tavern-tools/')) {
+            probe.calls.push(u);
+            return new Promise((resolve) => {
+                const respond = () => resolve(probe.mode === 'ok'
+                    ? new Response(JSON.stringify({ ok: true, version: '0.8.133', capabilities: { generation: { available: true } } }), {
+                        status: 200, headers: { 'content-type': 'application/json' },
+                    })
+                    : new Response('{}', { status: 404 }));
+                if (probe.open) respond();
+                else probe.resolvers.push(respond);
+            });
+        }
+        return Promise.resolve(new Response('{}', { status: 200 }));
+    };
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: probeFetch,
+        }, async () => {
+            assert.equal(FeatureHost.mountedIds().includes('resumeGen'), false, '初始未挂载');
+            Backend.setMode('installed');
+            const applying = FeatureHost.applyFeatures();
+            await drainEvents(3);
+            assert.ok(probe.calls.length >= 1, 'installed 模式应先探测后端');
+            assert.notEqual(window.__stmdGenProxyMounted, true, '探测未完成时绝不能先挂 resumeGen 包装器');
+            assert.equal(FeatureHost.mountedIds().includes('resumeGen'), false, '探测未完成时 resumeGen 不挂载');
+            // 探测未完成时生成：没有包装器，直接走原生 fetch 到原地址（不尝试代理）。
+            noteGenerationStarted('normal', false);
+            const direct = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await direct.text().catch(() => {});
+            assert.deepEqual(originalCalls, ['/api/backends/chat-completions/generate'], '未挂载时生成直接原地址');
+            assert.equal(getStageState().phase, '', '未挂载时不显示阶段条');
+            // 让探测成功（0.8.133 + generation 能力）：探测完成后才挂载。
+            probe.open = true;
+            for (const respond of probe.resolvers.splice(0)) respond();
+            await applying;
+            assert.equal(window.__stmdGenProxyMounted, true, '探测成功后 resumeGen 才挂载');
+            assert.equal(FeatureHost.mountedIds().includes('resumeGen'), true);
+            // 挂载后生成：先尝试 /gen-proxy。
+            noteGenerationStarted('normal', false);
+            const proxied = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await proxied.text().catch(() => {});
+            assert.equal(originalCalls[originalCalls.length - 1].includes('/gen-proxy'), true, '挂载后生成先走代理');
+            assert.equal(getStageState().phase, 'generating', '代理 2xx 后显示正在输入');
+            // 后端消失：强制探测 404 → 确认 missing → FeatureHost 卸载包装器。
+            probe.mode = 'missing';
+            probe.open = true;
+            await FeatureHost.applyFeatures({ forceDiscover: true });
+            assert.equal(Backend.knownAbsent(), true, '404 要标记后端不存在');
+            assert.equal(window.__stmdGenProxyMounted, false, '确认 missing 后卸载包装器');
+            assert.equal(FeatureHost.mountedIds().includes('resumeGen'), false);
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('包装器 404 HTML 回退：已挂载且探测 error/无版本时仍先尝试代理，代理 404 HTML 才安全直连并标 absent', async () => {
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const storage = fakeStorage({
+        'stmd.backend.v2': JSON.stringify({
+            version: '', caps: {}, checkedAt: Date.now(), absentUntil: Date.now() + 60000, result: 'error', via: '',
+        }),
+    });
+    const ctx = {
+        chatId: 'chat-fallback', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const originalCalls = [];
+    const original = async (url) => {
+        const u = String(url);
+        originalCalls.push(u);
+        if (u.includes('/gen-proxy')) {
+            return new Response('<!DOCTYPE html><html><body>404</body></html>', {
+                status: 404, headers: { 'content-type': 'text/html' },
+            });
+        }
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async () => new Response('{}', { status: 200 }),
+        }, async () => {
+            unmountStage();
+            installFetchWrapper();
+            noteGenerationStarted('normal', false);
+            const response = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            assert.equal(response.status, 200);
+            await response.text().catch(() => {});
+            await drainEvents();
+            assert.equal(originalCalls[0].includes('/gen-proxy'), true, '已挂载时先尝试代理');
+            assert.equal(originalCalls.filter((u) => u.includes('/gen-proxy')).length, 1, '只尝试一次代理，不重试');
+            assert.ok(originalCalls.includes('/api/backends/chat-completions/generate'), '代理 404 HTML 后安全回退直连');
+            assert.equal(Backend.knownAbsent(), true, '404 HTML 要标记后端不存在');
+            assert.equal(getStageState().phase, 'direct', '回退直连阶段显示 direct');
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+    }
+});
+
+test('不提前挂载：installed + 已缓存探测 error（无版本）时不挂载、生成直接原地址；之后探测成功才挂载并接管', async () => {
+    unmountFetchWrapper();
+    unmountStage();
+    const storage = fakeStorage({
+        'stmd.backend.mode': 'installed',
+        'stmd.backend.v2': JSON.stringify({
+            version: '', caps: {}, checkedAt: Date.now(), absentUntil: Date.now() + 60000, result: 'error', via: '',
+        }),
+    });
+    const dom = makeStageDom();
+    const timers = makeTimerRecorder();
+    const ctx = {
+        chatId: 'chat-error-not-mount', chat: [], name2: '爱丽丝', groupId: null,
+        getRequestHeaders: () => ({}), saveChat: async () => {}, stopGeneration: () => {},
+    };
+    const originalCalls = [];
+    const probeCalls = [];
+    let probeOk = false;
+    const original = async (url) => {
+        originalCalls.push(String(url));
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+        await withGlobals({
+            localStorage: storage,
+            SillyTavern: { getContext: () => ctx },
+            document: dom.doc,
+            window: { fetch: original, addEventListener: () => {} },
+            location: { href: 'http://localhost/' },
+            setTimeout: timers.setTimeout,
+            clearTimeout: timers.clearTimeout,
+            setInterval: timers.setInterval,
+            clearInterval: timers.clearInterval,
+            fetch: async (url) => {
+                probeCalls.push(String(url));
+                if (!probeOk) return new Response('{}', { status: 500 });
+                return new Response(JSON.stringify({ ok: true, version: '0.8.133', capabilities: { generation: { available: true } } }), {
+                    status: 200, headers: { 'content-type': 'application/json' },
+                });
+            },
+        }, async () => {
+            assert.equal(Backend.mode(), 'installed');
+            await FeatureHost.applyFeatures();
+            // 缓存的 error 未过期：discover 走缓存，不再发请求。
+            assert.equal(probeCalls.length, 0, '缓存 error 未过期时不重复探测');
+            assert.notEqual(window.__stmdGenProxyMounted, true, 'error 且无版本时不挂载 resumeGen（没有提前挂载）');
+            assert.equal(FeatureHost.mountedIds().includes('resumeGen'), false);
+            noteGenerationStarted('normal', false);
+            const direct = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await direct.text().catch(() => {});
+            assert.deepEqual(originalCalls, ['/api/backends/chat-completions/generate'], '未挂载时生成直接原地址');
+            // 强制探测成功 → 0.8.133 → 这时才挂载。
+            probeOk = true;
+            await FeatureHost.applyFeatures({ forceDiscover: true });
+            assert.equal(window.__stmdGenProxyMounted, true, '探测成功后才挂载');
+            assert.equal(FeatureHost.mountedIds().includes('resumeGen'), true);
+            noteGenerationStarted('normal', false);
+            const proxied = await window.fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+            });
+            await proxied.text().catch(() => {});
+            assert.equal(originalCalls[originalCalls.length - 1].includes('/gen-proxy'), true, '挂载后生成先尝试 /gen-proxy');
+        });
+    } finally {
+        unmountFetchWrapper();
+        unmountStage();
+        genRuntime.unsaved = null;
+        FeatureHost.resetFeatures();
+    }
+});
+
 console.log('FeatureHost.js');
 
 test('模块挂载：没后端时前端模块照常，后端模块不接管', async () => {
@@ -4652,6 +6720,134 @@ test('版本兜底：后端没报这条能力时仍然看版本（老后端不�
         Backend.note('0.8.43', {});   // 老后端：capabilities 里没有这一项
         await FeatureHost.applyFeatures({ discover: false });
         assert.deepEqual(calls, [], '没报能力 → 退回版本判断，版本不够就不挂');
+    });
+    FeatureHost.resetFeatures();
+});
+
+test('挂载时序（FeatureHost）：后端探测完成前一个后端功能都不挂；探测成功后才挂；missing/error 无版本/关闭/纯前端/能力不支持/版本过旧不挂或卸载', async () => {
+    const calls = [];
+    let on = true;
+    const register = () => {
+        FeatureHost.resetFeatures();
+        calls.length = 0;
+        on = true;
+        FeatureHost.registerFeature({
+            id: 'backA', needs: { minVersion: '0.8.131', cap: 'generation' }, isEnabled: () => on,
+            mount: () => calls.push('A+'), unmount: () => calls.push('A-'),
+        });
+        FeatureHost.registerFeature({
+            id: 'backB', needs: { minVersion: '0.8.131', cap: 'generation' }, isEnabled: () => true,
+            mount: () => calls.push('B+'), unmount: () => calls.push('B-'),
+        });
+    };
+
+    // 1) installed + 无缓存 + 探测 pending：探测完成前一个都不挂；成功后一起挂；重复调用不重复挂；确认 missing 后卸载。
+    register();
+    const resolvers = [];
+    let open = false;
+    let ok = true;
+    await withGlobals({
+        localStorage: fakeStorage(),
+        fetch: (url) => {
+            if (!String(url).includes('/api/plugins/tavern-tools/')) return Promise.resolve(new Response('{}', { status: 200 }));
+            return new Promise((resolve) => {
+                const respond = () => resolve(ok
+                    ? new Response(JSON.stringify({ ok: true, version: '0.8.133', capabilities: { generation: { available: true } } }), {
+                        status: 200, headers: { 'content-type': 'application/json' },
+                    })
+                    : new Response('{}', { status: 404 }));
+                if (open) respond();
+                else resolvers.push(respond);
+            });
+        },
+    }, async () => {
+        Backend.setMode('installed');
+        const p = FeatureHost.applyFeatures();
+        await drainEvents(4);
+        assert.deepEqual(calls, [], '探测未完成时不能挂载任何后端功能（没有提前挂载）');
+        assert.deepEqual(FeatureHost.mountedIds(), []);
+        open = true;
+        for (const respond of resolvers.splice(0)) respond();
+        await p;
+        assert.deepEqual(calls, ['A+', 'B+'], '探测成功后才挂载');
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, ['A+', 'B+'], 'mountOnce：重复 applyFeatures 不重复挂');
+        ok = false;
+        open = true;
+        await FeatureHost.applyFeatures({ forceDiscover: true });
+        assert.deepEqual(calls, ['A+', 'B+', 'A-', 'B-'], '确认 missing 后卸载');
+    });
+
+    // 2) 已缓存探测 error 且无版本：discover=false 也不得挂载。
+    register();
+    await withGlobals({
+        localStorage: fakeStorage({
+            'stmd.backend.v2': JSON.stringify({
+                version: '', caps: {}, checkedAt: Date.now(), absentUntil: Date.now() + 60000, result: 'error', via: '',
+            }),
+        }),
+    }, async () => {
+        Backend.setMode('installed');
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, [], 'error 且无版本时不该挂载');
+        assert.deepEqual(FeatureHost.mountedIds(), []);
+        // 后端之后被探测为 missing：同样不挂。
+        Backend.noteAbsent();
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, [], 'missing 后也不挂');
+    });
+
+    // 3) 用户关闭其中一个功能：只卸载它。
+    register();
+    await withGlobals({
+        localStorage: fakeStorage({
+            'stmd.backend.v2': JSON.stringify({
+                version: '0.8.133', caps: { generation: { available: true } }, checkedAt: Date.now(), absentUntil: 0, result: 'ok', via: '',
+            }),
+        }),
+    }, async () => {
+        Backend.setMode('installed');
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, ['A+', 'B+']);
+        on = false;
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, ['A+', 'B+', 'A-'], '用户关闭后卸载对应功能');
+    });
+
+    // 4) 纯前端模式：不挂。
+    register();
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, [], '纯前端模式不挂');
+    });
+
+    // 5) 能力明确不可用：不挂。
+    register();
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        Backend.setMode('installed');
+        Backend.note('0.8.133', { generation: { available: false } });
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, [], '能力明确不可用时不挂');
+    });
+
+    // 6) 版本明确过旧（且能力没报）：不挂。
+    register();
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        Backend.setMode('installed');
+        Backend.note('0.8.130', {});
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, [], '版本明确过旧时不挂');
+    });
+
+    // 7) 后端探测成功（能力已报）：两个功能各挂一次，不重复挂载。
+    register();
+    await withGlobals({ localStorage: fakeStorage() }, async () => {
+        Backend.setMode('installed');
+        Backend.note('0.8.133', { generation: { available: true } });
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, ['A+', 'B+'], '后端可用时正常挂载且不重复');
+        await FeatureHost.applyFeatures({ discover: false });
+        assert.deepEqual(calls, ['A+', 'B+'], '重复 applyFeatures 不会重复 mount');
     });
     FeatureHost.resetFeatures();
 });

@@ -3,6 +3,7 @@ import { AvatarOptimize } from '../AvatarOptimize.js';
 import { Backend } from '../Backend.js';
 import { FeatureHost } from '../FeatureHost.js';
 import { bindDiagnosticsButton } from '../ResumeDiag.js';
+import { stageDisplayEnabled, setStageDisplayEnabled } from '../ResumeStage.js';
 import { isLocalPage } from '../shared/net.js';
 import { requestHeaders } from '../shared/request-headers.js';
 import { t } from '../shared/messages.js';
@@ -37,8 +38,10 @@ function renderResumeGenPanel(feature, module) {
     const body = perf ? (module.stateOf(perf.id).body || {}) : {};
     const patches = (body.patches || []).filter((item) => RECOVERY_PATCH_IDS.includes(item.id));
     const diag = resumeGenDiagHtml();
-    if (!patches.length) return `<div class="stmd-beta-line">${t('perfLog.recover.patchesLoading')}</div>${diag}`;
-    return `<div class="stmd-beta-line">${t('perfLog.recover.patchesNote')}</div>
+    // 子开关放在恢复面板顶部（诊断导出区上方）：只控制输入框上方阶段行是否显示，不影响恢复本身。
+    const stageToggle = `<label class="checkbox_label stmd-resume-stage-toggle"><input type="checkbox" id="stmd_resume_stage_enabled"${stageDisplayEnabled() ? ' checked' : ''}><span>${t('resumeGen.stageToggle')}</span></label>`;
+    if (!patches.length) return `${stageToggle}<div class="stmd-beta-line">${t('perfLog.recover.patchesLoading')}</div>${diag}`;
+    return `${stageToggle}<div class="stmd-beta-line">${t('perfLog.recover.patchesNote')}</div>
                             <details class="stmd-patch-details">
                                 <summary>${t('perfLog.recover.patchesTitle', { count: patches.length })}</summary>
                                 ${renderPatchRows(patches, { runtime: body.runtime === true })}
@@ -49,6 +52,19 @@ function renderResumeGenPanel(feature, module) {
 function bindResumeGenPanel(feature, module, panel) {
     const perf = BETA_FEATURES.find((item) => item.id === 'perfPatches');
     if (perf) bindPatchesPanel(perf, module, panel);
+    const stageInput = panel?.querySelector?.('#stmd_resume_stage_enabled')
+        || (typeof document !== 'undefined' ? document.getElementById?.('stmd_resume_stage_enabled') : null);
+    if (stageInput && typeof stageInput.addEventListener === 'function') {
+        try {
+            if (stageInput.dataset?.stmdStageBound !== '1') {
+                if (stageInput.dataset) stageInput.dataset.stmdStageBound = '1';
+                stageInput.addEventListener('change', () => {
+                    // 关闭时 setStageDisplayEnabled 会立即收起阶段行并停掉捕获确认轮询。
+                    setStageDisplayEnabled(Boolean(stageInput.checked));
+                });
+            }
+        } catch { /* ignore */ }
+    }
     const diagButton = panel?.querySelector?.('#stmd_resume_export_diag')
         || (typeof document !== 'undefined' ? document.getElementById?.('stmd_resume_export_diag') : null);
     if (diagButton) bindDiagnosticsButton(diagButton);

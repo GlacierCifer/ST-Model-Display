@@ -89,7 +89,9 @@ export function mode() {
         const stored = localStorage.getItem(MODE_KEY);
         if (stored === 'installed' || stored === 'none') return stored;
     } catch { /* 隐私模式 */ }
-    return read().result === 'ok' ? 'installed' : 'none';
+    const current = read();
+    // 之前发现过可用后端（版本还在），即使最近一次探测临时失败（result='error'）也别当成没装。
+    return current.result === 'ok' || Boolean(current.version) ? 'installed' : 'none';
 }
 
 /** 设置模式；切到 none 时顺手清掉探测缓存（下次勾回来会重新发现）。 */
@@ -246,10 +248,17 @@ export function knownAbsent() {
     return current.result === 'missing' && current.absentUntil > Date.now();
 }
 
-/** 后端可用吗？`min` 是最低版本要求；不知道 = 不可用。 */
+/**
+ * 后端可用吗？`min` 是最低版本要求；不知道 = 不可用。
+ *
+ * 注意：一次探测网络错/超时（result='error'）不等于后端不可用——之前已知的有效版本仍在缓存里，
+ * 这时继续按版本判断，否则刚进页面/网络抖一下就会把可用后端误判成不可用（ResumeGen 会直接绕过代理）。
+ * absentUntil 仍用于限制 discover 频率（fresh）和 knownAbsent 判定；
+ * 只有 result==='missing'、没有版本、或版本低于 min 才返回 false。
+ */
 export function available(min = '0.0.0') {
     const current = read();
-    if (current.absentUntil > Date.now()) return false;
+    if (current.result === 'missing') return false;
     return Boolean(current.version) && atLeast(current.version, min);
 }
 

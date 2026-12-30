@@ -69,21 +69,7 @@ export async function applyFeatures({ forceDiscover = false, discover = true } =
         const features = [...registry.values()];
         const installed = Backend.mode() === 'installed';
         const enabledBackend = features.filter((feature) => feature.needs && (() => { try { return feature.isEnabled(); } catch { return false; } })());
-        // 纯前端模式：不探测、不挂任何后端模块；前端模块（不声明 needs）不受影响。
-        // discover=false：只按已有结论重算挂载（切回前台用），不再为一次前台切换去打后端。
-        if (discover && installed && enabledBackend.length) await Backend.discover({ force: forceDiscover });
-        // 有按「能力」挂载的模块时，顺手把能力表补齐（只补一次；补到会 emit → 这里重算）
-        if (installed && enabledBackend.some((feature) => feature.needs?.cap)) Backend.wantCapabilities();
-
-        for (const feature of features) {
-            let want = false;
-            try {
-                want = feature.isEnabled()
-                    && (!feature.needs || (installed && wantsBackend(feature)));
-            } catch (error) {
-                // isEnabled 自己抛（比如隐私模式下 localStorage 不可用）：按「不要」处理，不拖累别的模块
-                feature.lastError = String(error?.message || error);
-            }
+        const applyState = async (feature, want) => {
             try {
                 if (want && !feature.mounted) {
                     let failure = null;
@@ -114,6 +100,23 @@ export async function applyFeatures({ forceDiscover = false, discover = true } =
                 feature.mounted = false;
                 console.warn("[stmd] 模块切换失败", feature.id, feature.lastError);
             }
+        };
+        // 纯前端模式：不探测、不挂任何后端模块；前端模块（不声明 needs）不受影响。
+        // discover=false：只按已有结论重算挂载（切回前台用），不再为一次前台切换去打后端。
+        if (discover && installed && enabledBackend.length) await Backend.discover({ force: forceDiscover });
+        // 有按「能力」挂载的模块时，顺手把能力表补齐（只补一次；补到会 emit → 这里重算）
+        if (installed && enabledBackend.some((feature) => feature.needs?.cap)) Backend.wantCapabilities();
+
+        for (const feature of features) {
+            let want = false;
+            try {
+                want = feature.isEnabled()
+                    && (!feature.needs || (installed && wantsBackend(feature)));
+            } catch (error) {
+                // isEnabled 自己抛（比如隐私模式下 localStorage 不可用）：按「不要」处理，不拖累别的模块
+                feature.lastError = String(error?.message || error);
+            }
+            await applyState(feature, want);
         }
         try { document.dispatchEvent(new CustomEvent("stmd:features")); } catch { /* 测试环境 */ }
         return { backend: Backend.state(), mounted: mountedIds(), mode: installed ? "installed" : "none" };

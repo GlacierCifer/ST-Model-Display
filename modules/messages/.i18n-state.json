@@ -6089,6 +6089,54 @@
           "s": "065d0188bfefec80",
           "t": "4d163228639d7544"
         },
+        "resumeGen.stage.assembling": {
+          "s": "dfc8322ddc16aa36",
+          "t": "c627a68d35c67534"
+        },
+        "resumeGen.stage.direct": {
+          "s": "e4e0ab40ee9498f7",
+          "t": "e8f31a7b9eea8370"
+        },
+        "resumeGen.stage.elapsed": {
+          "s": "b40b768ee5a62099",
+          "t": "d3f2101cc0ac3843"
+        },
+        "resumeGen.stage.ended": {
+          "s": "20391328c89e05cc",
+          "t": "355bcc577d7183bf"
+        },
+        "resumeGen.stage.fallbackName": {
+          "s": "6b26695e4dce255f",
+          "t": "ee9946c82d4a077c"
+        },
+        "resumeGen.stage.generating": {
+          "s": "4e5963de56f5bbb4",
+          "t": "740fc6a04ebee5be"
+        },
+        "resumeGen.stage.reconnecting": {
+          "s": "85da7ad7410dfd93",
+          "t": "eeb20c3539707ff7"
+        },
+        "resumeGen.stage.recovering": {
+          "s": "f783a26bf0b5f259",
+          "t": "f010db06e422b8a7"
+        },
+        "resumeGen.stage.resuming": {
+          "s": "b06f8db54649c024",
+          "t": "321fb4117acdf16b"
+        },
+        "resumeGen.stage.sending": {
+          "s": "0aba073eab563e88",
+          "t": "cf765512cc6dcf8d"
+        },
+        "resumeGen.stage.stopped": {
+          "s": "75dddf524e4c7f18",
+          "t": "51e9111b87116e60"
+        },
+        "resumeGen.stageToggle": {
+          "s": "4146fe4deb0c18bf",
+          "t": "fb9066ffadcfd195"
+        },
         "resumeGen.syncedFromChat": {
           "s": "b7044fed3cf6d198",
           "t": "d2eeb181a66026ae"

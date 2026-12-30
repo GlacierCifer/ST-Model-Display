@@ -22,6 +22,10 @@ import {
 import {
     recordDiagnostic, initDiagnostics, exportDiagnostics as exportDiagnosticsFile,
 } from './ResumeDiag.js';
+import {
+    showStage, hideStage, finishStage, unmountStage, setStageGate, getStageState,
+    stageDisplayEnabled, onStageDisplayChange,
+} from './ResumeStage.js';
 import { t } from './shared/messages.js';
 
 const GEN_RE = /\/api\/backends\/(chat-completions|text-completions)\/generate/;
@@ -137,6 +141,363 @@ function logRecoverDecision(item, decision, fields = {}) {
             decision,
         });
     } catch { /* 诊断绝不能影响恢复 */ }
+}
+
+/**
+ * 停止后的按钮兜底：组装提示词阶段被切后台冻结、请求从未发出时，ST 的停止只隐藏停止按钮，
+ * 发送按钮要等外层 Generate Promise 的 unblockGeneration() 才恢复；请求没发出时那一刻可能迟迟不来。
+ * 给 1.5 秒宽限：届时 body[data-generating] 仍为 true 且没有任何服务器捕获（pending 为空），
+ * 才调用酒馆自己的 activateSendButtons() 恢复发送按钮并收起阶段条。
+ * pending 存在时绝不抢：那是真实的后台生成，继续交给 stopServer/watchdog/recover。
+ */
+export const STOP_SAFETY_MS = 1500;
+let stopSafetyTimer = 0;
+
+function clearStopSafetyTimer() {
+    if (!stopSafetyTimer) return;
+    try { clearTimeout(stopSafetyTimer); } catch { /* ignore */ }
+    stopSafetyTimer = 0;
+}
+
+function scheduleStopSafety() {
+    clearStopSafetyTimer();
+    if (!enabled()) return;
+    if (typeof setTimeout !== 'function') return;
+    stopSafetyTimer = setTimeout(() => {
+        stopSafetyTimer = 0;
+        void (async () => {
+            try {
+                if (!enabled()) return;
+                let stillGenerating = false;
+                try { stillGenerating = Boolean(document?.body?.dataset?.generating); } catch { stillGenerating = false; }
+                if (!stillGenerating) return;
+                // 有 pending = 有服务器捕获（真实生成/恢复中），不能抢走恢复流程。
+                if (readPending()) return;
+                let ctx = null;
+                try { ctx = SillyTavern.getContext(); } catch { ctx = null; }
+                let st = null;
+                try { st = await loadSTModule(); } catch { st = null; }
+                // 加载酒馆模块期间可能已经恢复/开始新一轮：再确认一次，避免误伤正常生成。
+                if (!enabled()) return;
+                try { stillGenerating = Boolean(document?.body?.dataset?.generating); } catch { stillGenerating = false; }
+                if (!stillGenerating) return;
+                if (readPending()) return;
+                // 旧版 ST 的 activateSendButtons() 不清 is_send_press，先补一下；新版有就调用，没有也无妨。
+                try { st?.setSendButtonState?.(false); } catch { /* ignore */ }
+                try { ctx?.activateSendButtons?.(); } catch { /* ignore */ }
+                hideStage();
+            } catch { /* 兜底失败不能抛 */ }
+        })();
+    }, STOP_SAFETY_MS);
+    try { /** @type {any} */ (stopSafetyTimer).unref?.(); } catch { /* ignore */ }
+}
+
+/**
+ * “捕获确认”轻量轮询：代理响应头可能很慢，但后端 gen-proxy 开始就会创建捕获。
+ * showStage('sending') 后每 ~500ms 问一次 /generation/get?id=&light=1，最多约 8 秒；
+ * 只有 ok:true && status==='running' 才切 {{char}}正在输入…并记 generation-received。
+ * 代理响应 resolve/reject、停止、卸载时立刻停止；回调里会再次确认仍处于 sending 且未 aborted。
+ */
+export const CAPTURE_POLL_FIRST_MS = 500;
+export const CAPTURE_POLL_INTERVAL_MS = 500;
+export const CAPTURE_POLL_MAX_ATTEMPTS = 16;
+export const CAPTURE_POLL_MAX_MS = 9000;
+let capturePoll = null;
+
+// 面板里关掉“显示生成阶段”时立刻停掉捕获确认轮询，不等下一次定时器醒来。
+// 恢复本身（代理捕获/续流/写回）不受显示开关影响。
+onStageDisplayChange((on) => { if (!on) stopCapturePoll(); });
+
+function stopCapturePoll() {
+    const poll = capturePoll;
+    capturePoll = null;
+    if (!poll) return;
+    poll.stopped = true;
+    if (poll.timer) {
+        try { clearTimeout(poll.timer); } catch { /* ignore */ }
+        poll.timer = 0;
+    }
+}
+
+function capturePollValid(poll) {
+    if (!poll || poll.stopped || capturePoll !== poll) return false;
+    if (poll.streamAbort?.signal?.aborted || poll.outerSignal?.aborted) return false;
+    if (!enabled()) return false;
+    if (!stageDisplayEnabled()) return false;
+    try {
+        return getStageState().phase === 'sending';
+    } catch {
+        return false;
+    }
+}
+
+function scheduleCapturePoll(poll, delay) {
+    if (!capturePollValid(poll)) {
+        if (capturePoll === poll) stopCapturePoll();
+        return;
+    }
+    if (typeof setTimeout !== 'function') return;
+    if (Date.now() - poll.startedAt >= CAPTURE_POLL_MAX_MS) {
+        stopCapturePoll();
+        return;
+    }
+    poll.timer = setTimeout(() => {
+        poll.timer = 0;
+        void runCapturePoll(poll);
+    }, delay);
+    try { /** @type {any} */ (poll.timer).unref?.(); } catch { /* ignore */ }
+}
+
+async function runCapturePoll(poll) {
+    if (!capturePollValid(poll)) {
+        if (capturePoll === poll) stopCapturePoll();
+        return;
+    }
+    if (Date.now() - poll.startedAt >= CAPTURE_POLL_MAX_MS) {
+        stopCapturePoll();
+        return;
+    }
+    const attempt = poll.attempts + 1;
+    try {
+        const headers = await getHeaders();
+        if (!capturePollValid(poll)) return;
+        const response = await fetchWithTimeout(
+            `${PLUGIN_BASE}/generation/get?id=${encodeURIComponent(poll.id)}&light=1`,
+            { headers },
+            5000,
+        );
+        if (!capturePollValid(poll)) return;
+        if (response.ok) {
+            const data = await response.json().catch(() => null);
+            if (!capturePollValid(poll)) return;
+            if (data?.ok === true && data.status === 'running') {
+                // 服务端已确认接管：记下这条捕获。客户端随后断线/酒馆外层提前收尾时，
+                // 阶段条据此显示“正在取回结果…”，而不是“已结束”。
+                clearRecoveringFallback();
+                confirmedCapture = {
+                    id: String(poll.id),
+                    type: poll.type || '',
+                    index: poll.index,
+                    graceTried: false,
+                    awaitingUser: false,
+                };
+                recordDiagnostic('generation-received', {
+                    id: poll.id,
+                    type: poll.type,
+                    index: poll.index,
+                    phase: 'send',
+                    decision: 'capture-confirmed',
+                    reason: 'capture-running',
+                    attempt,
+                    generating: true,
+                    ok: true,
+                });
+                showStage('generating');
+                stopCapturePoll();
+                return;
+            }
+            // 捕获已经结束（ok/error/stopped）：不提前切“正在输入”，等真实代理响应处理。
+            if (data?.ok === true && ['ok', 'error', 'stopped'].includes(data.status)) {
+                stopCapturePoll();
+                return;
+            }
+        } else if (response.status === 401 || response.status === 403) {
+            stopCapturePoll();
+            return;
+        }
+    } catch { /* 网络错误/超时：继续有限次重试 */ }
+    if (!capturePollValid(poll)) return;
+    poll.attempts = attempt;
+    if (attempt >= CAPTURE_POLL_MAX_ATTEMPTS || Date.now() - poll.startedAt >= CAPTURE_POLL_MAX_MS) {
+        stopCapturePoll();
+        return;
+    }
+    scheduleCapturePoll(poll, CAPTURE_POLL_INTERVAL_MS);
+}
+
+function startCapturePoll({ id, type, index, streamAbort, outerSignal }) {
+    stopCapturePoll();
+    // 显示关闭时不启动轮询：既不会提前显示“正在输入”，也省掉无意义的 /generation/get 请求。
+    if (!id || !stageDisplayEnabled()) return;
+    const poll = {
+        id: String(id),
+        type: String(type || ''),
+        index: Number.isInteger(Number(index)) ? Number(index) : undefined,
+        streamAbort,
+        outerSignal,
+        attempts: 0,
+        timer: 0,
+        stopped: false,
+        startedAt: Date.now(),
+    };
+    capturePoll = poll;
+    scheduleCapturePoll(poll, CAPTURE_POLL_FIRST_MS);
+}
+
+// ---- 「服务器已确认接管」跟踪：客户端断了也要如实显示“正在取回结果…” ----
+/** 已确认捕获长期没有进展时，最多再等这么久就收尾（避免一直停在“正在取回结果…”）。 */
+export const RECOVERING_TIMEOUT_MS = 60000;
+/** 到期后给恢复流程的最后一次机会（期间真正去跑一轮 recover）。 */
+export const RECOVERING_GRACE_MS = 5000;
+
+/**
+ * 已确认被服务端接管的捕获（generation-received 时记下）。用于区分
+ * “服务器有捕获但客户端断了”与“普通正常结束”，并跟踪 recovering 阶段的兜底。
+ * 新一轮主生成开始、卸载、恢复成功/彻底收尾后清理。
+ */
+let confirmedCapture = null;
+let recoveringFallbackTimer = 0;
+
+function clearRecoveringFallback() {
+    if (!recoveringFallbackTimer) return;
+    try { clearTimeout(recoveringFallbackTimer); } catch { /* ignore */ }
+    recoveringFallbackTimer = 0;
+}
+
+/** 清掉确认跟踪与兜底定时器；不改阶段条（调用方决定 ended / hide）。 */
+function clearConfirmedRecovery() {
+    confirmedCapture = null;
+    clearRecoveringFallback();
+}
+
+function currentStagePhase() {
+    try { return getStageState().phase; } catch { return ''; }
+}
+
+/**
+ * 恢复真正把这条捕获写回/补回聊天（或这条捕获已有明确结局）后收尾：
+ * 只在阶段仍停在 recovering / reconnecting 且属于同一捕获时显示“已结束”；
+ * 新一轮生成已经开始（assembling/sending/generating…）绝不覆盖，只清跟踪。
+ */
+function completeConfirmedRecovery(id) {
+    const track = confirmedCapture;
+    if (!track || String(track.id) !== String(id || '')) return false;
+    clearConfirmedRecovery();
+    const phase = currentStagePhase();
+    if (phase === 'recovering' || phase === 'reconnecting') {
+        finishStage('ended');
+        return true;
+    }
+    return false;
+}
+
+/** 用户选了「以后再说」等不再自动等这条捕获：清跟踪并收起阶段条（显示 ended 会误导）。 */
+function abandonConfirmedRecovery(id) {
+    const track = confirmedCapture;
+    if (!track || String(track.id) !== String(id || '')) return false;
+    clearConfirmedRecovery();
+    const phase = currentStagePhase();
+    if (phase === 'recovering' || phase === 'reconnecting') hideStage();
+    return true;
+}
+
+/** 已确认的捕获是否仍是当前 pending（恢复处理中）。 */
+function pendingMatchesConfirmed() {
+    if (!confirmedCapture?.id) return false;
+    const pending = readPending();
+    return Boolean(pending?.id && String(pending.id) === String(confirmedCapture.id));
+}
+
+/** 冲突提示等用户选择期间：暂停兜底；用户做出选择后再续上。 */
+function noteRecoveryAwaitingUser(id, on) {
+    const track = confirmedCapture;
+    if (!track || String(track.id) !== String(id || '')) return;
+    track.awaitingUser = Boolean(on);
+    if (on) {
+        clearRecoveringFallback();
+        return;
+    }
+    track.graceTried = false;
+    const phase = currentStagePhase();
+    if (phase === 'recovering' || phase === 'reconnecting') scheduleRecoveringFallback(RECOVERING_TIMEOUT_MS);
+}
+
+function scheduleRecoveringFallback(ms = RECOVERING_TIMEOUT_MS) {
+    if (!confirmedCapture) return;
+    clearRecoveringFallback();
+    if (typeof setTimeout !== 'function') return;
+    const delay = Math.max(1, Number(ms) || RECOVERING_TIMEOUT_MS);
+    recoveringFallbackTimer = setTimeout(onRecoveringFallback, delay);
+    try { /** @type {any} */ (recoveringFallbackTimer).unref?.(); } catch { /* ignore */ }
+}
+
+/**
+ * recovering 兜底：页面不可见、恢复正在跑、冲突等用户选择时不抢着结束；
+ * 到期先主动触发一轮 recover（切回前台时定时器常比 visibilitychange 先到），
+ * 宽限期后仍没有进展才收尾——不能永久停在“正在取回结果…”。
+ */
+function onRecoveringFallback() {
+    recoveringFallbackTimer = 0;
+    try {
+        const track = confirmedCapture;
+        if (!track) return;
+        const phase = currentStagePhase();
+        if (phase !== 'recovering' && phase !== 'reconnecting') {
+            clearConfirmedRecovery();
+            return;
+        }
+        let hidden = false;
+        try { hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'; } catch { hidden = false; }
+        if (hidden) {
+            scheduleRecoveringFallback(RECOVERING_TIMEOUT_MS);
+            return;
+        }
+        if (genRuntime.recovering || track.awaitingUser) {
+            scheduleRecoveringFallback(RECOVERING_GRACE_MS);
+            return;
+        }
+        if (!track.graceTried) {
+            track.graceTried = true;
+            try { void ResumeGen.recover(); } catch { /* ignore */ }
+            scheduleRecoveringFallback(RECOVERING_GRACE_MS);
+            return;
+        }
+        const { id, type, index } = track;
+        clearConfirmedRecovery();
+        recordDiagnostic('generation-ended', {
+            id, type, index, phase: 'recover', decision: 'ended',
+            reason: 'recovery-timeout', generating: false, ok: true,
+        });
+        finishStage('ended');
+    } catch { /* 兜底失败不能影响恢复 */ }
+}
+
+/** 切回前台：恢复正在重新跑，给兜底重新计时，别拿后台时的旧截止时间抢跑。 */
+function armRecoveringOnForeground() {
+    const track = confirmedCapture;
+    if (!track || track.awaitingUser) return;
+    const phase = currentStagePhase();
+    if (phase !== 'recovering' && phase !== 'reconnecting') return;
+    track.graceTried = false;
+    scheduleRecoveringFallback(RECOVERING_TIMEOUT_MS);
+}
+
+/**
+ * GENERATION_ENDED：酒馆外层 Generate 收尾。若服务端已确认接管、客户端断线后仍在等恢复
+ * （reconnecting / recovering，且 pending 就是那条确认捕获），不能显示“已结束”，
+ * 改显示“正在取回结果…”；普通成功结束仍直接显示“已结束”。
+ */
+function handleGenerationEnded() {
+    const track = confirmedCapture;
+    const phase = currentStagePhase();
+    if (track && (phase === 'reconnecting' || phase === 'recovering') && pendingMatchesConfirmed()) {
+        showStage('recovering');
+        recordDiagnostic('generation-ended', {
+            id: track.id,
+            type: track.type || '',
+            index: track.index,
+            phase: 'recover',
+            decision: 'wait',
+            reason: 'recovery-pending',
+            generating: true,
+        });
+        scheduleRecoveringFallback(RECOVERING_TIMEOUT_MS);
+        return true;
+    }
+    // 普通结束 / 没有确认捕获 / 已不在等待阶段：按原逻辑短暂显示“已结束”，并清跟踪。
+    clearConfirmedRecovery();
+    finishStage('ended');
+    return false;
 }
 
 /**
@@ -480,6 +841,8 @@ async function ackCapture(id, reason = '') {
             id, httpStatus: response.status, phase: 'ack', decision: 'accepted',
             reason: String(reason || ''), ok: true,
         });
+        // 捕获已在服务端确认删除：若这条正是 recovering 等的那条，收尾（只在阶段仍是 recovering/reconnecting 时生效）。
+        completeConfirmedRecovery(id);
         return true;
     } catch (error) { /* 网络问题留着让 TTL 清 */
         recordDiagnostic('ack', {
@@ -762,10 +1125,12 @@ function createResumableResponse(response, id, signal, original, streamAbort, st
                             recordDiagnostic('stream-resume', {
                                 id, delivered, phase: 'resume', decision: 'raw-resume', reason: 'raw-ended', ok: false,
                             });
+                            showStage('resuming');
                             reader = null;
                             const ok = await openResume();
                             if (!ok) {
                                 markClosed();
+                                showStage('reconnecting');
                                 controller.error(new Error('raw resume ended unexpectedly'));
                                 return;
                             }
@@ -798,12 +1163,14 @@ function createResumableResponse(response, id, signal, original, streamAbort, st
                     recordDiagnostic('stream-resume', {
                         id, delivered, phase: 'resume', decision: 'raw-resume', reason: 'stream-interrupted', ok: false,
                     });
+                    showStage('resuming');
                     const ok = await openResume();
                     if (!ok) {
                         markClosed();
                         recordDiagnostic('stream-resume', {
                             id, delivered, phase: 'resume', decision: 'raw-resume', reason: 'failed', ok: false,
                         });
+                        showStage('reconnecting');
                         controller.error(error);
                         return;
                     }
@@ -824,6 +1191,7 @@ function createResumableResponse(response, id, signal, original, streamAbort, st
  */
 export function installFetchWrapper() {
     if (originalFetch) return;
+    try { setStageGate(() => enabled() && stageDisplayEnabled() && Boolean(originalFetch)); } catch { /* ignore */ }
     try { window.__stmdGenProxyMounted = true; } catch { /* ignore */ }
     recordDiagnostic('wrapper', { phase: 'init', decision: 'mounted', reason: 'install', ok: true });
     const original = window.fetch.bind(window);
@@ -847,16 +1215,46 @@ export function installFetchWrapper() {
             }
             return original(input, init);
         }
-        // 已经确认过没有后端：直接走原地址，不再每次都撞一个 404
-        if (Backend.knownAbsent()) return original(input, init);
+        // 是否主生成类型（normal/regenerate/swipe/continue）；quiet/impersonate 不显示阶段、不接管。
+        const genType = MAIN_TYPES.has(genRuntime.generationType) ? genRuntime.generationType : '';
+        // 仅对「确认没有后端」或「明确版本过旧」直接原生直连；临时探测失败（error/unknown）但已装后端的用户
+        // 仍先尝试代理（代理返回 404 HTML 会走安全回退），避免把可用代理误判成不可用。
+        let probe = {};
+        try { probe = Backend.state?.() || {}; } catch { probe = {}; }
+        const backendVersion = String(probe.version || '');
+        const confirmedMissing = probe.result === 'missing' || Backend.knownAbsent();
+        const tooOld = Boolean(backendVersion) && !Backend.atLeast(backendVersion, MIN_BACKEND);
+        if (confirmedMissing) {
+            if (!enabled()) {
+                hideStage();
+                return original(input, init);
+            }
+            if (genType) {
+                recordDiagnostic('generation-direct', {
+                    type: genType, phase: 'send', decision: 'direct', reason: 'backend-known-absent', generating: true,
+                });
+                showStage('direct');
+            }
+            return original(input, init);
+        }
         // 诊断：让服务端知道「包装器真的看到了生成请求」以及当时的开关状态
         try { if (Backend.available()) fetch('/api/plugins/tavern-tools/gen-ping?hit=gen&enabled=' + (enabled() ? '1' : '0'), { keepalive: true }).catch(() => {}); } catch { /* ignore */ }
-        if (!enabled()) return original(input, init);
+        if (!enabled()) {
+            hideStage();
+            return original(input, init);
+        }
         // 低于 MIN_BACKEND 的后端没有安全重试头 / stmdGenFinal 协议：即使能力表说 generation 可用也不接管，
         // 否则旧的「504 直连重发」「格式化后正文变短被当半截」问题会回来。后端升级后这里自动放行。
-        if (!Backend.available(MIN_BACKEND)) return original(input, init);
+        if (tooOld) {
+            if (genType) {
+                recordDiagnostic('generation-direct', {
+                    type: genType, phase: 'send', decision: 'direct', reason: 'backend-too-old', generating: true,
+                });
+                showStage('direct');
+            }
+            return original(input, init);
+        }
         // 只接管聊天主生成；quiet（摘要/扩展内部调用）、impersonate 保持原样。
-        const genType = MAIN_TYPES.has(genRuntime.generationType) ? genRuntime.generationType : '';
         if (!genType) return original(input, init);
 
         const path = new URL(url, location.href).pathname;
@@ -883,7 +1281,31 @@ export function installFetchWrapper() {
                 if (outerSignal.aborted) streamAbort.abort();
                 else outerSignal.addEventListener?.('abort', () => streamAbort.abort(), { once: true });
             }
-            const response = await original(target, { ...init, headers, signal: streamAbort.signal });
+            recordDiagnostic('generation-send', {
+                id,
+                type: genType,
+                index: Number.isInteger(Number(meta?.index)) ? Number(meta.index) : undefined,
+                phase: 'send',
+                decision: 'proxy-request',
+                generating: true,
+            });
+            showStage('sending');
+            startCapturePoll({
+                id,
+                type: genType,
+                index: Number.isInteger(Number(meta?.index)) ? Number(meta.index) : undefined,
+                streamAbort,
+                outerSignal,
+            });
+            let response;
+            try {
+                response = await original(target, { ...init, headers, signal: streamAbort.signal });
+            } catch (error) {
+                stopCapturePoll();
+                throw error;
+            }
+            // 代理请求一 resolve 就立刻停轮询（在任何分支判断之前）：后续 404/直连/错误/停止都不能被晚到轮询覆盖。
+            stopCapturePoll();
             // 没装后端时插件路由是 404（酒馆的 HTML 404 页）：退回原地址。
             // 不能把所有 404 都当「没后端」——上游也可能返回 JSON 的 404（比如模型名不对），那种要原样交给酒馆。
             if (response.status === 404) {
@@ -895,6 +1317,8 @@ export function installFetchWrapper() {
                             id, type: genType, httpStatus: 404, phase: 'proxy',
                             decision: 'backend-absent', reason: 'html-404', safeRetry: false, ok: false,
                         });
+                        // 退回原地址是原生直连：没有后台捕获，阶段条不能显示成已被代理接管。
+                        showStage('direct');
                         consumePending(id);
                         void ackCapture(id, 'fallback-absent');
                         return original(input, init);
@@ -912,6 +1336,7 @@ export function installFetchWrapper() {
                     id, type: genType, httpStatus: response.status, phase: 'proxy',
                     decision: 'safe-retry', reason: 'direct-retry', safeRetry: true, ok: true,
                 });
+                showStage('direct');
                 consumePending(id);
                 void ackCapture(id, 'fallback-proxy-error');
                 return original(input, init);
@@ -924,6 +1349,8 @@ export function installFetchWrapper() {
                         id, type: genType, httpStatus: response.status, phase: 'proxy',
                         decision: 'no-retry', reason: 'unsafe-proxy-error', safeRetry: false, ok: false,
                     });
+                    // 请求可能已经到达后端（捕获/pending 保留）：等待后台恢复，不显示成已接管。
+                    showStage('reconnecting');
                     scheduleRecover(2000);
                 } else {
                     // 上游自己的错误（401/429/5xx…）：没有可恢复的服务端捕获，还是原来的处理。
@@ -931,10 +1358,14 @@ export function installFetchWrapper() {
                         id, type: genType, httpStatus: response.status, phase: 'proxy',
                         decision: 'return-error', reason: 'upstream-error', safeRetry: false, ok: false,
                     });
+                    hideStage();
                     consumePending(id);
                 }
                 return response;
             }
+            // 只有代理 2xx 才说明后端已收到并开始生成/捕获：此时才显示“正在输入”。
+            if (response.ok) showStage('generating');
+            else hideStage();
             // 酒馆的 generate_data 里 stream 是显式字段；用它判断这次响应是不是流式，而不是只看响应头。
             let streamRequested = false;
             try {
@@ -951,11 +1382,14 @@ export function installFetchWrapper() {
             return finalResponse;
         } catch (error) {
             // 用户点停止 / 页面冻结导致的 AbortError：绝不能当代理失败去重发
+            stopCapturePoll();
             if (error?.name === 'AbortError' || init?.signal?.aborted) throw error;
             recordDiagnostic('net-error', {
                 id, type: genType, phase: 'proxy', decision: 'net-error', reason: 'network-failure',
                 errorName: String(error?.name || ''), safeRetry: false, ok: false,
             });
+            // 网络层失败：请求是否到达后端不确定，不显示成已接管；等恢复/结束事件收尾。
+            showStage('reconnecting');
             // 网络层失败（切后台时浏览器抛的 Load failed / Failed to fetch 就属于这种）：
             // 请求很可能已经到了服务器，捕获正在跑或已经写完。绝不能当成「代理失败」去直连重发
             // （重复扣费/重复生成），更不能在这里 ack 删除捕获——那正是「切后台后前端没消息」的原因。
@@ -971,8 +1405,11 @@ export function installFetchWrapper() {
 
 /** 摘掉包装，恢复原生 fetch（关功能 / 后端消失时调用）。 */
 export function unmountFetchWrapper() {
+    stopCapturePoll();
+    clearConfirmedRecovery();
     if (!originalFetch) return;
     recordDiagnostic('wrapper', { phase: 'init', decision: 'unmounted', reason: 'uninstall', ok: true });
+    try { unmountStage(); } catch { /* ignore */ }
     try { window.__stmdGenProxyMounted = false; } catch { /* ignore */ }
     try { window.fetch = originalFetch; } catch { /* ignore */ }
     originalFetch = null;
@@ -1362,6 +1799,8 @@ async function reformatBackendMessage(item, ctx, chatId, index) {
 function handleManual(item) {
     markRecovered(item.id);
     consumePending(item.id);
+    // 这条已确认捕获交给用户手动处理：不再让它把阶段条留在“正在取回结果…”。
+    completeConfirmedRecovery(item.id);
     toast(t('resumeGen.completedManual', { count: String(item.text || '').length }), [
         [t('resumeGen.copy'), () => void copyText(item.text)],
         [t('resumeGen.putIntoInput'), () => putIntoInput(item.text)],
@@ -1389,8 +1828,12 @@ function promptConflict(item, ctx, chatId, reason) {
                 id: item?.id || '', type: item?.meta?.type || '', phase: 'conflict',
                 decision: 'append', reason: String(reason || ''), ok: true,
             });
+            noteRecoveryAwaitingUser(item.id, false);
             void finalizeCapture(item, ctx, chatId, { action: 'apply', mode: 'normal' }, { forceNormal: true })
-                .then((result) => { if (!result?.applied) console.warn('[stmd-resume] append failed', reason, result); });
+                .then((result) => {
+                    if (result?.applied) completeConfirmedRecovery(item.id);
+                    else console.warn('[stmd-resume] append failed', reason, result);
+                });
         }],
         [t('resumeGen.later'), () => {
             deferred.add(item.id);
@@ -1399,12 +1842,20 @@ function promptConflict(item, ctx, chatId, reason) {
                 id: item?.id || '', type: item?.meta?.type || '', phase: 'conflict',
                 decision: 'later', reason: String(reason || ''), ok: true,
             });
+            // 用户选择以后再说：不再等这条捕获，清跟踪并收起（不是“已结束”，结果还没补回）。
+            abandonConfirmedRecovery(item.id);
         }],
-        [t('resumeGen.discard'), () => { conflictAsked.delete(item.id); void discardCapture(item); }],
+        [t('resumeGen.discard'), () => {
+            conflictAsked.delete(item.id);
+            noteRecoveryAwaitingUser(item.id, false);
+            void discardCapture(item);
+        }],
     ]);
     if (!shown) return false;
     // 提示确实弹出来了才记时间；没有 DOM（单测/无界面）不能留下 120 秒的空轮询。
     conflictAsked.set(item.id, Date.now());
+    // 冲突等用户选择期间不显示“已结束”，也先暂停兜底倒计时。
+    noteRecoveryAwaitingUser(item.id, true);
     recordDiagnostic('conflict', {
         id: item?.id || '', type: item?.meta?.type || '', phase: 'conflict',
         decision: 'prompt', reason: String(reason || ''), ok: true, generating: generatingNow(),
@@ -1493,6 +1944,8 @@ export const ResumeGen = {
         installed = true;
         // 诊断：记录本次页面会话（设备/浏览器/版本字段）并接上切后台/离页上报；失败不影响恢复。
         try { initDiagnostics(); } catch { /* ignore */ }
+        // 阶段条只在「功能开启、显示子开关开着且 fetch 包装仍挂着」时显示；关掉/卸载后下一拍自动收起。
+        try { setStageGate(() => enabled() && stageDisplayEnabled() && Boolean(originalFetch)); } catch { /* ignore */ }
         try { window.__stmdResumeGen = true; window.__stmdGenProxyEnabled = enabled(); } catch { /* ignore */ }
         // 上线探针：服务端日志能确认「页面加载了哪个版本、代理开没开」
         try {
@@ -1525,6 +1978,9 @@ export const ResumeGen = {
                 void flushPersist();
                 void this.recover();
                 void this.watchdog();
+                // 回到页面时恢复流程会重新跑：重置 recovering 的兜底截止时间，
+                // 不让后台期间被节流的定时器在切回前台瞬间抢先结束“正在取回结果…”。
+                armRecoveringOnForeground();
             }
         });
         window.addEventListener?.('online', () => { nudgeResumeStreams(); void flushPersist(); void this.recover(); });
@@ -1549,6 +2005,10 @@ export const ResumeGen = {
             const ctx = SillyTavern.getContext();
             const started = ctx.eventTypes?.GENERATION_STARTED || 'generation_started';
             ctx.eventSource?.on?.(started, (type, _options, dryRun) => {
+                if (!dryRun) {
+                    clearStopSafetyTimer();
+                    if (MAIN_TYPES.has(type)) stopCapturePoll();
+                }
                 if (!dryRun && type === 'regenerate') {
                     try {
                         const current = SillyTavern.getContext();
@@ -1559,11 +2019,42 @@ export const ResumeGen = {
                     genRuntime.replacedFp = '';
                 }
                 noteGenerationStarted(type, dryRun);
+                // 主生成（normal/regenerate/swipe/continue）开始：阶段条先显示“正在组装提示词…”，
+                // 诊断记一条 generation-start，导出时能看出“开始过但请求没发出去”。
+                if (!dryRun && MAIN_TYPES.has(type)) {
+                    // 新一轮生成开始：旧捕获的 recovering 跟踪/兜底全部作废，绝不能让它覆盖新阶段。
+                    clearConfirmedRecovery();
+                    if (enabled()) {
+                        recordDiagnostic('generation-start', {
+                            type,
+                            phase: 'prepare',
+                            reason: 'prompt-assembly',
+                            generating: true,
+                        });
+                        if (originalFetch) showStage('assembling');
+                        else hideStage();
+                    } else {
+                        hideStage();
+                    }
+                }
             });
             // 生成结束把类型清掉：不然 quiet 的标记会留到下一次没有 STARTED 事件的内部请求，
             // 让它被误当成 quiet 而绕过捕获。
             ctx.eventSource?.on?.(ctx.eventTypes?.GENERATION_ENDED || 'generation_ended', () => {
                 noteGenerationEnded();
+                stopCapturePoll();
+                clearStopSafetyTimer();
+                // 服务端已确认接管、只是客户端断线时，外层 ENDED 并不能代表结果已经补回：
+                // 显示“正在取回结果…”；普通结束仍显示“已结束”。
+                handleGenerationEnded();
+            });
+            // 用户停止：短暂显示“已停止”，并给“组装阶段被冻结、请求没发出”的卡死留一个按钮兜底。
+            ctx.eventSource?.on?.(ctx.eventTypes?.GENERATION_STOPPED || 'generation_stopped', () => {
+                stopCapturePoll();
+                // 用户主动停止：不再等这条确认捕获，后续 ENDED 也不能把“已停止”改成“正在取回结果…”。
+                clearConfirmedRecovery();
+                finishStage('stopped');
+                scheduleStopSafety();
             });
             // 酒馆自己收尾（saveReply 里 emit）时给消息打捕获 id：之后刷新/换设备都能判断「已经写过」。
             ctx.eventSource?.on?.(ctx.eventTypes?.MESSAGE_RECEIVED || 'message_received', (rawIndex) => {
@@ -1713,6 +2204,17 @@ export const ResumeGen = {
             const retry = (ms) => { retryPending = true; scheduleRecover(ms); };
             for (const item of items) {
                 if (!item?.id || alreadyRecovered(item.id)) continue;
+                // 已确认捕获还在服务端（running / 已结束待写回）：恢复仍在推进，延长兜底时间；
+                // 冲突等用户选择期间（awaitingUser）由用户决定，不在这里延长也不收尾。
+                if (confirmedCapture && String(confirmedCapture.id) === String(item.id)) {
+                    if (!confirmedCapture.awaitingUser) {
+                        const phaseNow = currentStagePhase();
+                        if (phaseNow === 'recovering' || phaseNow === 'reconnecting') {
+                            confirmedCapture.graceTried = false;
+                            scheduleRecoveringFallback(RECOVERING_TIMEOUT_MS);
+                        }
+                    }
+                }
                 const localForDiag = findCaptureMessage(ctx.chat, item);
                 const diagBase = {
                     hasLocal: Boolean(localForDiag),
@@ -1732,6 +2234,7 @@ export const ResumeGen = {
                         logRecoverDecision(item, 'empty-clean', { ...diagBase, reason: 'empty-' + item.status, ok: true });
                         markRecovered(item.id);
                         consumePending(item.id);
+                        completeConfirmedRecovery(item.id);
                         void ackCapture(item.id, 'empty-' + item.status);
                         continue;
                     }
@@ -1743,6 +2246,7 @@ export const ResumeGen = {
                     logRecoverDecision(item, 'expired', { ...diagBase, reason: 'older-than-7d', ok: true });
                     markRecovered(item.id);
                     consumePending(item.id);
+                    completeConfirmedRecovery(item.id);
                     void ackCapture(item.id, 'expired');
                     continue;
                 }
@@ -1824,6 +2328,7 @@ export const ResumeGen = {
                             if (claim.reason === 'not-found') {
                                 markRecovered(item.id);
                                 consumePending(item.id);
+                                completeConfirmedRecovery(item.id);
                                 continue;
                             }
                             // 别的设备正在写 / 暂时网络失败：等下一轮，但不阻塞后面的捕获。
@@ -1849,6 +2354,8 @@ export const ResumeGen = {
                             ...diagBase, reason: 'applied', mode: incrementalPlan.mode,
                             saved: Boolean(result.saved), complete: true, ok: true,
                         });
+                        // 内容已真正增量写回聊天：这条确认捕获的 recovering 可以收尾了。
+                        completeConfirmedRecovery(item.id);
                         retry(1200);
                         return;
                     }
@@ -1980,6 +2487,7 @@ export const ResumeGen = {
                     if (claim.reason === 'not-found') {
                         markRecovered(item.id);
                         consumePending(item.id);
+                        completeConfirmedRecovery(item.id);
                         continue;
                     }
                     // 别的设备正在写 / 暂时网络失败：等下一轮（指数退避）再看
@@ -2002,6 +2510,8 @@ export const ResumeGen = {
                 logRecoverDecision(item, 'write-back', {
                     ...diagBase, reason: 'applied', mode: plan.mode, saved: Boolean(result.saved), ok: true,
                 });
+                // 内容已真正写回/补回聊天：这条确认捕获的 recovering 可以收尾了。
+                completeConfirmedRecovery(item.id);
                 retry(1200);
                 return;
             }

@@ -1,3 +1,83 @@
+## 1.19.161 — 2026-12-31
+
+### 启动优化：取消后台生成恢复的提前挂载
+
+- 用户反馈打开功能后冷启动/刷新酒馆明显变慢，并指出“加载放在后端检测之后就行，没必要提前”。1.19.158 为解决刚进页面立刻点生成被误判直连，给 `resumeGen` 增加了 `eagerWhenInstalled`：`FeatureHost.applyFeatures` 在 `await Backend.discover(...)` 之前就安装 fetch 包装器。现在按用户要求移除该提前挂载，恢复为 **先探测后端、补能力表，再按能力/版本挂载** 的原启动顺序；`ResumeGen` 不再提前挂 fetch 包装器。
+- 保留真正的防直连误判修复：`Backend.available()` 在已知有效版本遇到一次临时探测 error 时仍按版本判断（`missing`/无版本/版本过低才不可用），`Backend.mode()` 有版本缓存时视为 installed；包装器在已挂载时仍只对 confirmed missing 或版本 < `0.8.131` 直连，`error/unknown` 先尝试代理、404 HTML 安全回退。新测试覆盖“探测未完成前不挂载、探测成功后才挂载并接管、missing 后卸载”。
+- 取舍：冷启动/后端探测很慢时，如果用户刚进酒馆立刻点生成，包装器可能还没挂上，这一轮会走原生直连；用户明确接受这个取舍。后端检测完成后的正常生成仍走代理捕获。
+- 前端单测 254 项通过（删掉 3 项提前挂载用例，新增 4 项“不提前挂载/探测完成后再挂载”回归）。
+
+## 1.19.160 — 2026-12-31
+
+### 补回结果期间不再误显示“已结束”
+
+- 根因：切后台后代理 fetch 以 `TypeError`（Load failed）断开，包装器已显示 `连接中断，等待后台恢复…`；但酒馆外层 Generate 收尾会 emit `GENERATION_ENDED`，`ResumeGen` 当时无条件 `finishStage('ended')`，于是结果还没补回页面就提前显示“已结束”。云端实锤：服务端 15:47:34 已确认捕获，15:48:14 生成完成（正文 3185 / 推理 4384），15:48:44 后端写入，前端 15:49:05 才真正恢复并 ack。中间约 1 分钟的阶段条显示了“已结束”，容易让人以为可以重试；重试的新生成会和恢复写回撞车，第一版被覆盖（用户已重新生成，不恢复旧记录）。
+- 新增阶段 `recovering`（中文 `正在取回结果…` / 英文 `Retrieving result…`，info 灯），`reconnecting → recovering` 沿用同一次生成的计时，不写任何“切后台/保持前台”提示；阶段显示开关关闭时同样不显示。
+- 开始跟踪“服务端已确认接管”的捕获：捕获确认轮询看到 `running`（`generation-received`）时记下 id/type/index。`GENERATION_ENDED` 时若阶段仍处于 `reconnecting`/`recovering` 且 pending 就是这条确认捕获，不再结束，改为 `showStage('recovering')`，并记诊断 `generation-ended`（`recovery-pending`）。正常成功完成、无确认捕获、pending 已不在时仍按原逻辑短暂显示“已结束”；用户停止仍显示“已停止”。新一轮主生成开始会清掉旧恢复跟踪，绝不覆盖新生成的阶段。
+- 恢复真正把结果写回/补回聊天并保存（`incremental` / `write-back` applied、重载后本地完整 ack、`ackCapture` 成功、冲突追加成功、空/过期清理等）之后，才 `finishStage('ended')` 短暂显示“已结束”再隐藏。等待 ack、冲突选择、网络重试期间保持“正在取回结果…”；选择“以后再说”会收起阶段条而不是显示已结束。
+- 兜底：确认捕获 60 秒无进展（页面可见且不在恢复/等用户选择）时先主动触发一轮 `recover()`，再给 5 秒宽限；仍无进展则收尾并记 `generation-ended/recovery-timeout`，**不清 pending**，网络恢复后恢复流程仍可把结果补回。页面隐藏时不计超时，切回前台重新计时；恢复每看到该捕获（running/已提交）都会续期，正常生成超过 60 秒也不会误收尾。
+- 前端单测 253 项通过（新增 9 项覆盖：断线 + ENDED → recovering、挂起 ack 期间保持 recovering、写回后才 ended、正常完成仍直接 ended、STOPPED 不翻回、无确认/pending 不进 recovering、60s 超时兜底、新生成竞态、冲突等待/丢弃）。
+
+## 1.19.159 — 2026-12-30
+
+### 生成阶段提示做成可选项
+
+- 「后台生成恢复」面板顶部新增子开关 **“在输入框上方显示生成阶段”**（`#stmd_resume_stage_enabled`，默认开启）。它只控制阶段行是否显示，不是独立 Beta 功能、不新增恢复总开关；关掉后代理捕获、续流、写回、恢复诊断照常工作。
+- 设置存 `stmd.gen.stage.enabled`（只有明确 `'0'` 才关闭；读取失败/隐私模式默认开启）。关闭时立即收起当前阶段行、移除 `stmd-gen-stage-active`、停计时，并停掉“捕获确认”轮询（不再请求 `/generation/get`）；重新开启后下一次阶段事件恢复正常显示。
+- 恢复面板去掉原先的静态说明句，改为这个子开关；中英文文案同步。未开启阶段提示时仍记录 `generation-start` / `generation-send`，恢复行为不受影响。
+- 前端单测 244 项通过。
+
+## 1.19.158 — 2026-12-30
+
+### 手机端阶段行收进输入框卡片
+
+- 根因：1.19.156/1.19.157 的阶段行插在 `#form_sheld` 里、`#send_form` 之前，把 `#form_sheld` 撑高；iOS玻璃主题在触屏下给 `#form_sheld::before/::after` 画了圆角光晕（`inset:0`），而 `#send_form` 的玻璃背景从自身顶部开始，于是状态行被包进一层额外的圆角容器，看起来像“多出一个跟输入框类似的框”。
+- 现在 `#stmd_gen_stage` 作为 `#send_form` 的第一个全宽子行（`#nonQRFormItems` 之前），和输入区共用同一张玻璃卡片；`#form_sheld` 的圆角光晕只包一个盒子。状态行显示时给 `#send_form` 加 `stmd-gen-stage-active`，隐藏主题顶部拖拽横线并取消 `row-gap`；隐藏、卸载时恢复。仍是无底色、无边框；桌面与窄屏都生效。
+
+### 4px 小号发光指示灯
+
+- 阶段圆点从 7px 改成 4px 核心、无底色无边框，用多层 `box-shadow` 做灯圈与柔光（参考 iOS玻璃主题 checkbox 的亮灯效果）：`info` 用文字色柔光，`ok` 用 `--progSuccessColor` 绿色亮灯，`warn` 用 `--SmartThemeQuoteColor` 琥珀亮灯，`muted`（结束/停止）变暗且不发光；静态发光，不闪。
+
+### 发送阶段不再等模型响应头
+
+- 代理请求开始后，每 500ms（首次延迟 500ms）轻量轮询 `GET /generation/get?id=<id>&light=1`，最多 16 次/约 9 秒；后端一创建捕获且 `status==='running'`，立刻切到 `{{char}}正在输入…` 并记诊断 `generation-received`，不再等上游模型返回响应头。
+- 代理响应 resolve/reject、404 直连、safe-retry 直连、上游错误、网络失败、用户停止/Abort、卸载时都会立刻停止轮询；轮询回调再次确认仍处于 `sending` 且未中止，晚到结果不会覆盖 `direct`/`reconnecting`/`stopped`。
+
+### 修复“刚进页面/探测超时又被判成直连”
+
+- 云端实锤：0.8.133 正常（真实生成已经由代理捕获并保存）；但 14:35 一次生成只有 `generation-start`、没有 `generation-send`，服务器也没收到 `/gen-proxy`，直接打了原生 `/api/backends/chat-completions/generate`。原因是页面刚加载时后端探测可能一次超时：`Backend.discover` 记 `result:'error'` 并把 `absentUntil` 设到 60 秒后，`Backend.available` 因此返回 false，包装器就绕过了代理；而 FeatureHost 仍因能力缓存保持挂载。
+- `Backend.available()` 改为：`missing`/无版本/版本低于最低要求才不可用；已知有效版本遇到一次探测网络错或超时（`result:'error'`）仍按版本判断为可用。`absentUntil` 继续限制 `discover` 重试频率与 `knownAbsent`。`Backend.mode()` 在缓存仍有版本时也视为 `installed`，避免临时 error 把老用户判成没装后端。
+- 包装器只在“确认没有后端”（`missing`/`knownAbsent`）或“明确版本过旧”（版本存在且 < `0.8.131`）时原生直连，并新增诊断事件 `generation-direct`（`backend-known-absent` / `backend-too-old`）。`error`/`unknown` 时仍先尝试代理，代理路由 404 HTML 会走原有安全回退。
+- `FeatureHost` 新增仅给 `resumeGen` 的“提前挂载”：`installed` 且用户开启恢复时，在后端探测 `await` 之前先挂 fetch 包装器；探测最终确认 missing、版本过旧、能力明确不可用、用户关闭或切纯前端时再正常卸载。这样刚进页面、后端还没确认好时点生成，也会先尝试代理而不是直接直连。
+- 前端单测 239 项通过（新增覆盖阶段行在输入框卡片内、旧节点搬移、4px LED/无底色、捕获 running 提前切换、404 不误报、safe-retry/停止后晚到轮询不覆盖、Backend 超时后仍可用、error/unknown 走代理、0.8.130/knownAbsent 才直连、提前挂载与卸载）。
+
+## 1.19.157 — 2026-12-30
+
+### 生成阶段提示：去掉底色/边框，改为纯文字状态行
+
+- 输入框上方的 `#stmd_gen_stage` 不再有半透明底色、边框和圆角；改为直接显示在输入区上方的一行小字（圆点 + 阶段文字 + 很小的已用时），只通过圆点颜色区分普通/生成/警示状态，不抢视线，也不再像额外浮层或胶囊条。
+- 保留位置（`#form_sheld` 内、`#send_form` 之前）、阶段切换、角色名、直连区分、计时和停止按钮兜底逻辑；窄屏间距略微收紧。
+
+## 1.19.156 — 2026-12-30
+
+### 后台生成恢复：输入框上方显示生成阶段
+
+- 新增 `ResumeStage.js`（只由 `ResumeGen` 使用，**不注册独立功能/开关**；沿用“后台生成恢复”总开关）：在 `#form_sheld` 内、`#send_form` 之前显示紧凑的一行状态条（`#stmd_gen_stage`），隐藏时不占位，`pointer-events:none`，走酒馆主题变量，窄屏缩小字号；关闭/卸载恢复时移除并停表。
+- 阶段（不显示“先别切后台/可切后台”等提示语，只显示阶段文字 + 很小的已用时）：
+  - `GENERATION_STARTED`（非 dryRun、normal/regenerate/swipe/continue，恢复已启用且包装器已挂载）→ `正在组装提示词…`；
+  - fetch 包装器真正开始代理请求 → `正在发送内容…`；
+  - 代理响应 HTTP 2xx（后端已收到并开始捕获）→ `{{char}}正在输入…`，角色名优先取当前 `ctx.name2`（群聊取当前说话人），再取 `{{char}}` 替换/角色卡名，兜底“角色”；
+  - safe-retry 直连原地址、404 HTML 后端不存在回退、knownAbsent/低版本直接透传 → `正在直连生成…`（与已接管的“正在输入”严格区分，不再诱导用户以为可切后台）；
+  - 断流切 `/generation/raw` 续流 → `正在续流…`；网络失败/代理非安全错误 → `连接中断，等待后台恢复…`；
+  - `GENERATION_ENDED`/`GENERATION_STOPPED` → 短暂 `已结束`/`已停止` 后隐藏（STOPPED 可覆盖先到的 ENDED）；新生成开始时重置计时。
+- 新增诊断事件 `generation-start`（提示词组装开始）与 `generation-send`（代理请求真正发出）；以后导出可区分“开始过但请求没发出”。恢复面板只加中性说明“生成时输入框上方会显示当前阶段。”，不加新开关。
+
+### 修复：提示词未发出时点停止，发送/停止按钮都消失
+
+- 原因：酒馆 `deactivateSendButtons()` 用 `body[data-generating=true]` 隐藏 `#send_but` 并显示 `#mes_stop`；`stopGeneration()` 只隐藏停止按钮，发送按钮要等外层 Generate Promise 的 `unblockGeneration()`；请求还在组装提示词阶段就被切后台冻结时，外层迟迟走不到恢复按钮，于是两个按钮都消失。
+- 现在监听 `GENERATION_STOPPED`：显示“已停止”，并排 1.5 秒兜底；到点若仍 `generating` 且 `readPending()` 为空（没有服务器捕获），先取酒馆模块调 `setSendButtonState?.(false)`（兼容旧版 ST），再调 `ctx.activateSendButtons()` 恢复发送按钮并收起阶段条。有 pending 时绝不调用该兜底，继续走原 stopServer/watchdog/recover；正常 `GENERATION_ENDED` 仍由酒馆恢复，不用兜底。
+- 前端单测 227 项通过；新增阶段切换/角色名/直连警示/关闭卸载/结束收尾/停止兜底/诊断事件共 7 项。
+
 ## 1.19.155 — 2026-12-30
 
 ### 恢复诊断日志与一键导出
