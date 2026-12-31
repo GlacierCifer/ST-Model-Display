@@ -23,7 +23,7 @@ import {
     ResumeGen, installFetchWrapper, unmountFetchWrapper,
     buildRequestMeta, messageFingerprint, reconcileCapture, nudgeResumeStreams, chatHasCapture,
     STOP_SAFETY_MS, CAPTURE_POLL_FIRST_MS, CAPTURE_POLL_INTERVAL_MS, CAPTURE_POLL_MAX_ATTEMPTS,
-    RECOVERING_TIMEOUT_MS, RECOVERING_GRACE_MS,
+    RECOVERING_TIMEOUT_MS, RECOVERING_GRACE_MS, BOOT_AT, BOOT_STAGE_MAX_MS,
 } from '../modules/ResumeGen.js';
 import {
     showStage, unmountStage, finishStage, getStageState, formatElapsed,
@@ -4819,7 +4819,10 @@ function makeRecoverFixture() {
         characterId: 0, characters: [{ avatar: 'a.png', name: '爱丽丝' }],
         getRequestHeaders: () => ({}),
         cleanUpMessage: ({ getMessage }) => getMessage,
-        saveChat: async () => {},
+        saveChat: async () => {
+            // 可选：让酒馆的保存走被包装的 fetch，触发保存观察器（冷启动完成通知测试用）。
+            if (state.saveThroughWrapper) await window.fetch('/api/chats/save', { method: 'POST', body: '{}' });
+        },
         saveReply: async (params) => {
             chat.push({
                 is_user: false, name: '爱丽丝', mes: params.getMessage,
@@ -4837,6 +4840,14 @@ function makeRecoverFixture() {
         ackDeferred: null,
         rejectProxy: null,
         resolveProxy: null,
+        toasts: [],
+        saveThroughWrapper: false,
+    };
+    // 记录每次 toast 创建（toast 会移除旧节点，所以不能只看 DOM 当前子节点）。
+    const bodyAppend = dom.doc.body.appendChild.bind(dom.doc.body);
+    dom.doc.body.appendChild = (child) => {
+        if (String(child?.id || '') === 'stmd_resume_toast') state.toasts.push(child);
+        return bodyAppend(child);
     };
     const original = (url) => {
         if (String(url).includes('/gen-proxy')) {
@@ -4871,6 +4882,9 @@ function makeRecoverFixture() {
 /** 统一注入假 DOM/假定时器/假 fetch；结束前清掉挂起的恢复轮询（全局 recoverTimer）并收拾包装器。 */
 async function withRecoverFixture(fn) {
     const fx = makeRecoverFixture();
+    // 每个用例模拟独立的冷启动：清掉上一个用例可能留下的本页生成状态。
+    genRuntime.generationStartedAt = 0;
+    genRuntime.generationType = '';
     try {
         await withGlobals({
             localStorage: fx.storage,
@@ -4900,6 +4914,8 @@ async function withRecoverFixture(fn) {
         unmountStage();
         genRuntime.unsaved = null;
         genRuntime.recovering = false;
+        genRuntime.generationStartedAt = 0;
+        genRuntime.generationType = '';
     }
 }
 
@@ -5202,6 +5218,401 @@ test('补回结果：冲突等待用户选择时保持 recovering、不显示已
         assert.equal(await waitFor(() => getStageState().phase === 'ended'), true, '用户丢弃后这条捕获有明确结局，才收尾');
         assert.equal(getStageState().text, '已结束');
         assert.equal(fx.storage.getItem('stmd.gen.pending'), null, '丢弃会清 pending');
+    });
+});
+
+// ---- 冷启动取回：页面退出/重启后，本页加载前开始的后台捕获要显示 recovering 并在补回后通知 ----
+
+test('冷启动取回：本页加载前的 running 捕获在挂载后主动 recover 显示“正在取回结果…”，补回后收起并只通知一次', async () => {
+    await withRecoverFixture(async (fx) => {
+        const id = 'cap-boot-running';
+        const text = '冷启动补回的完整回复';
+        const meta = { type: 'normal', index: 1, prevFp: messageFingerprint(fx.user) };
+        const startedAt = BOOT_AT - 60000;
+        fx.state.syncItems = [{ id, status: 'running', text: '', reasoning: '', startedAt, meta }];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger, '包装器挂载成功后要主动触发一次 recover（0ms 定时）');
+        trigger.fn();
+        assert.equal(await waitFor(() => getStageState().phase === 'recovering'), true, '冷启动旧捕获仍 running 时显示取回结果');
+        assert.equal(getStageState().text, '正在取回结果…');
+        assert.equal(getStageState().visible, true);
+        assert.equal(fx.state.toasts.length, 0, 'running 阶段不弹完成通知');
+
+        // 服务端完成：按既有写回路径补回（保存也走被包装的 fetch，让观察器确认落盘）。
+        fx.state.saveThroughWrapper = true;
+        fx.state.syncItems = [{ id, status: 'ok', text, reasoning: '', startedAt, finishedAt: Date.now(), meta }];
+        await ResumeGen.recover();
+        await drainEvents(12);
+        assert.equal(fx.chat[fx.chat.length - 1].mes, text, '旧捕获补回聊天');
+        assert.equal(fx.chat[fx.chat.length - 1].extra.stmdGenId, id);
+        assert.equal(getStageState().visible, false, '补回完成后收起冷启动阶段条');
+        assert.equal(fx.state.toasts.length, 1, '完成后只通知一次');
+        assert.equal(
+            fx.state.toasts[0].children[0].textContent,
+            messageT('resumeGen.restored', { count: text.length }),
+            '完成通知复用 resumeGen.restored 文案',
+        );
+        await ResumeGen.recover();
+        await drainEvents(10);
+        assert.equal(fx.state.toasts.length, 1, '再跑一轮不重复弹完成通知');
+    });
+});
+
+test('冷启动取回：本页加载前已 backendCommitted 且本地完整时，直接 ack 也要一次完成通知且阶段条不残留', async () => {
+    await withRecoverFixture(async (fx) => {
+        const id = 'cap-boot-committed';
+        const text = '冷启动前就已经写好的完整回复';
+        const extra = { stmdGenId: id, stmdGenFinal: true, stmdBackend: true, stmdBackendFormatted: true };
+        fx.chat.push({
+            is_user: false, name: '爱丽丝', mes: text, extra: { ...extra },
+            swipes: [text], swipe_id: 0, swipe_info: [{ extra: { ...extra } }],
+            send_date: new Date().toISOString(),
+        });
+        fx.state.syncItems = [{
+            id, status: 'ok', text, reasoning: '', startedAt: BOOT_AT - 60000, finishedAt: Date.now(),
+            backendCommitted: true, meta: { type: 'normal', index: 1 },
+        }];
+        await ResumeGen.recover();
+        await drainEvents(8);
+        assert.equal(fx.state.ackCalls, 1, '本地已完整：走 settleCommittedMessage 直接 ack');
+        assert.equal(fx.state.toasts.length, 1, '静默 ack 路径补一次完成通知');
+        assert.equal(
+            fx.state.toasts[0].children[0].textContent,
+            messageT('resumeGen.restored', { count: text.length }),
+            '按捕获正文长度复用 restored 文案',
+        );
+        assert.equal(getStageState().visible, false, '阶段条不残留');
+        await ResumeGen.recover();
+        await drainEvents(6);
+        assert.equal(fx.state.toasts.length, 1, '不重复通知');
+    });
+});
+
+test('冷启动取回：本页内新开始的捕获（startedAt 晚于页面加载）不触发冷启动提示或完成通知', async () => {
+    await withRecoverFixture(async (fx) => {
+        const id = 'cap-this-page';
+        const text = '本页正常生成的结果';
+        const extra = { stmdGenId: id, stmdGenFinal: true, stmdBackend: true, stmdBackendFormatted: true };
+        fx.chat.push({
+            is_user: false, name: '爱丽丝', mes: text, extra: { ...extra },
+            swipes: [text], swipe_id: 0, swipe_info: [{ extra: { ...extra } }],
+            send_date: new Date().toISOString(),
+        });
+        fx.state.syncItems = [{
+            id, status: 'ok', text, reasoning: '', startedAt: Date.now(), finishedAt: Date.now(),
+            backendCommitted: true, meta: { type: 'normal', index: 1 },
+        }];
+        await ResumeGen.recover();
+        await drainEvents(8);
+        assert.equal(fx.state.ackCalls, 1, '本页捕获照常走恢复 ack（恢复流程不变）');
+        assert.equal(fx.state.toasts.length, 0, '不是本页加载前的旧捕获：不弹冷启动完成通知');
+        assert.equal(getStageState().visible, false, '不显示冷启动阶段条');
+    });
+});
+
+test('冷启动取回：chatHasCapture → 保存确认 → ack 的自动路径也补一次完成通知', async () => {
+    await withRecoverFixture(async (fx) => {
+        const id = 'cap-boot-in-chat';
+        const text = '已经在聊天里但还没确认保存的后台回复';
+        fx.state.saveThroughWrapper = true;
+        fx.chat.push({
+            is_user: false, name: '爱丽丝', mes: text,
+            extra: { stmdGenId: id, stmdGenFinal: true },
+            swipes: [text], swipe_id: 0, swipe_info: [{ extra: { stmdGenId: id, stmdGenFinal: true } }],
+            send_date: new Date().toISOString(),
+        });
+        fx.state.syncItems = [{
+            id, status: 'ok', text, reasoning: '', startedAt: BOOT_AT - 60000, finishedAt: Date.now(),
+            meta: { type: 'normal', index: 1 },
+        }];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger, '冷启动挂载后主动触发 recover');
+        trigger.fn();
+        assert.equal(await waitFor(() => fx.state.toasts.length === 1), true, '保存后 ack 成功才补一次完成通知');
+        await drainEvents(8);
+        assert.equal(fx.state.ackCalls, 1, '保存确认后 ack');
+        assert.equal(
+            fx.state.toasts[0].children[0].textContent,
+            messageT('resumeGen.restored', { count: text.length }),
+            '复用 restored 文案',
+        );
+        assert.equal(getStageState().visible, false, '阶段条不残留');
+    });
+});
+
+test('冷启动取回：关闭“显示生成阶段”时不显示 recovering，但完成通知仍弹（通知不受阶段显示开关影响）', async () => {
+    await withRecoverFixture(async (fx) => {
+        fx.storage.setItem('stmd.gen.stage.enabled', '0');
+        const id = 'cap-boot-stage-off';
+        const text = '关闭阶段显示时补回的回复';
+        const meta = { type: 'normal', index: 1, prevFp: messageFingerprint(fx.user) };
+        const startedAt = BOOT_AT - 60000;
+        fx.state.syncItems = [{ id, status: 'running', text: '', reasoning: '', startedAt, meta }];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        await drainEvents(15);
+        assert.equal(getStageState().visible, false, '显示开关关闭：running 旧捕获也不显示 recovering 条');
+        fx.state.saveThroughWrapper = true;
+        fx.state.syncItems = [{ id, status: 'ok', text, reasoning: '', startedAt, finishedAt: Date.now(), meta }];
+        await ResumeGen.recover();
+        await drainEvents(12);
+        assert.equal(fx.chat[fx.chat.length - 1].mes, text, '结果照常补回');
+        assert.equal(fx.state.toasts.length, 1, '完成通知不受阶段显示开关影响');
+        assert.equal(getStageState().visible, false);
+    });
+});
+
+test('冷启动取回：空捕获清理/过期清理不弹完成通知，也不留下阶段条', async () => {
+    await withRecoverFixture(async (fx) => {
+        fx.state.syncItems = [
+            { id: 'cap-boot-empty', status: 'error', text: '', reasoning: '', startedAt: BOOT_AT - 60000, finishedAt: Date.now() },
+            {
+                id: 'cap-boot-expired', status: 'ok', text: '很久以前的旧回复', reasoning: '',
+                startedAt: BOOT_AT - 9 * 24 * 60 * 60 * 1000,
+                finishedAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
+            },
+        ];
+        await ResumeGen.recover();
+        await drainEvents(12);
+        assert.ok(fx.state.ackCalls >= 2, '两条都走清理 ack');
+        assert.equal(fx.state.toasts.length, 0, '空清理/过期不弹“已取回”');
+        assert.equal(getStageState().visible, false, '不留下冷启动阶段条');
+    });
+});
+
+test('冷启动取回：旧捕获冲突时收起冷启动阶段条、不弹已取回；丢弃后也不误报', async () => {
+    await withRecoverFixture(async (fx) => {
+        const id = 'cap-boot-conflict';
+        const text = '放不回原位的后台回复';
+        const meta = { type: 'normal', index: 1, prevFp: messageFingerprint(fx.user) };
+        const startedAt = BOOT_AT - 60000;
+        fx.state.syncItems = [{ id, status: 'running', text: '', reasoning: '', startedAt, meta }];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        assert.equal(await waitFor(() => getStageState().phase === 'recovering'), true);
+        // 聊天状态变了（多了一条新消息）：这条旧捕获放不回原位 → 冲突提示。
+        fx.chat.push({ is_user: true, mes: '新问题', name: '我', send_date: new Date().toISOString() });
+        fx.state.syncItems = [{ id, status: 'ok', text, reasoning: '', startedAt, finishedAt: Date.now(), meta }];
+        await ResumeGen.recover();
+        await drainEvents(8);
+        assert.equal(getStageState().visible, false, '冲突提示出现后收起冷启动阶段条');
+        assert.equal(fx.state.toasts.length, 1, '只弹冲突选择，不弹已取回');
+        assert.equal(
+            fx.state.toasts[0].children[0].textContent,
+            messageT('resumeGen.conflict', { count: text.length }),
+            '弹的是冲突提示',
+        );
+        const box = fx.state.toasts[0];
+        const discardBtn = box.children.find((child) => child.textContent === messageT('resumeGen.discard'));
+        assert.ok(discardBtn, '冲突提示里有丢弃按钮');
+        discardBtn.listeners.click[0]();
+        assert.equal(await waitFor(() => fx.state.ackCalls === 1), true, '丢弃会 ack 清理捕获');
+        await drainEvents(8);
+        assert.equal(fx.state.toasts.length, 1, '丢弃后不弹已取回');
+        assert.equal(getStageState().visible, false);
+    });
+});
+
+test('冷启动取回：本页新开始的 running 捕获不显示冷启动 recovering；冷启动 recovering 也不能覆盖新生成阶段', async () => {
+    // a) 本页内 startedAt 的 running 捕获：不是冷启动旧捕获，不显示 recovering。
+    await withRecoverFixture(async (fx) => {
+        fx.state.syncItems = [{
+            id: 'cap-this-page-running', status: 'running', text: '', reasoning: '',
+            startedAt: Date.now(), meta: { type: 'normal', index: 1, prevFp: messageFingerprint(fx.user) },
+        }];
+        await ResumeGen.recover();
+        await drainEvents(8);
+        assert.equal(getStageState().visible, false, '本页新开始的 running 捕获不触发冷启动 recovering');
+        assert.equal(fx.state.toasts.length, 0);
+    });
+    // b) 冷启动正在显示 recovering 时新生成开始：阶段变 assembling，后续恢复轮次不能覆盖。
+    await withRecoverFixture(async (fx) => {
+        const meta = { type: 'normal', index: 1, prevFp: messageFingerprint(fx.user) };
+        fx.state.syncItems = [{ id: 'cap-boot-race', status: 'running', text: '', reasoning: '', startedAt: BOOT_AT - 60000, meta }];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        assert.equal(await waitFor(() => getStageState().phase === 'recovering'), true);
+        resumeGenHandlers['generation_started']('normal', {}, false);
+        assert.equal(getStageState().phase, 'assembling', '新生成开始显示 assembling');
+        await ResumeGen.recover();
+        await drainEvents(8);
+        assert.equal(getStageState().phase, 'assembling', '冷启动 recovering 不能覆盖新生成的阶段');
+        assert.equal(getStageState().text, '正在组装提示词…');
+    });
+});
+
+test('冷启动取回：recovering 阶段条按“最近一次确认 running 后的无进展上限”收起，再次 sync 确认 running 会重新显示并续期；补回仍只通知一次', async () => {
+    await withRecoverFixture(async (fx) => {
+        const id = 'cap-boot-slow';
+        const text = '超时之后才补回的回复';
+        const meta = { type: 'normal', index: 1, prevFp: messageFingerprint(fx.user) };
+        const startedAt = BOOT_AT - 60000;
+        fx.state.syncItems = [{ id, status: 'running', text: '', reasoning: '', startedAt, meta }];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        assert.equal(await waitFor(() => getStageState().phase === 'recovering'), true);
+        const bootTimer = fx.timers.timeouts.filter((timer) => timer.ms === BOOT_STAGE_MAX_MS).pop();
+        assert.ok(bootTimer, '冷启动 recovering 要排无进展上限兜底');
+        bootTimer.fn();
+        await drainEvents(6);
+        assert.equal(getStageState().visible, false, '超时收起冷启动阶段条，不永久卡住');
+        assert.equal(fx.state.toasts.length, 0, '超时不是完成，不弹已取回');
+        // 服务端再次确认仍在 running：重新显示，并重置 120 秒计时。
+        await ResumeGen.recover();
+        await drainEvents(8);
+        assert.equal(getStageState().visible, true, '超时后再次 sync 确认 running 要重新显示 recovering');
+        assert.equal(getStageState().phase, 'recovering');
+        assert.equal(getStageState().text, '正在取回结果…');
+        const renewed = fx.timers.timeouts.filter((timer) => timer.ms === BOOT_STAGE_MAX_MS && timer.id !== bootTimer.id).pop();
+        assert.ok(renewed, '重新显示后要重置“无进展上限”计时');
+        assert.equal(fx.timers.cleared.has(renewed.id), false);
+        // 之后未再确认 running、再次到期：仍会收起，且不弹已取回。
+        renewed.fn();
+        await drainEvents(6);
+        assert.equal(getStageState().visible, false, '未再确认 running 时再次超时要收起');
+        assert.equal(fx.state.toasts.length, 0, '无进展超时不弹已取回');
+        // 服务端完成：仍补回并通知一次
+        fx.state.saveThroughWrapper = true;
+        fx.state.syncItems = [{ id, status: 'ok', text, reasoning: '', startedAt, finishedAt: Date.now(), meta }];
+        await ResumeGen.recover();
+        await drainEvents(12);
+        assert.equal(fx.chat[fx.chat.length - 1].mes, text, '超时后仍能补回结果');
+        assert.equal(fx.state.toasts.length, 1, '超时收条不影响完成通知');
+        assert.equal(getStageState().visible, false);
+        await ResumeGen.recover();
+        await drainEvents(8);
+        assert.equal(fx.state.toasts.length, 1, '补回后不重复通知');
+    });
+});
+
+test('冷启动取回：旧捕获被别处清理时 prune 并收起阶段条；切聊天/卸载包装器清掉自己的 recovering', async () => {
+    const bootItem = (fx, id) => ({
+        id, status: 'running', text: '', reasoning: '',
+        startedAt: BOOT_AT - 60000,
+        meta: { type: 'normal', index: 1, prevFp: messageFingerprint(fx.user) },
+    });
+    // a) 同步里旧捕获已不在（被别处 ack/清理）：prune，不弹通知。
+    await withRecoverFixture(async (fx) => {
+        fx.state.syncItems = [bootItem(fx, 'cap-boot-pruned')];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        assert.equal(await waitFor(() => getStageState().phase === 'recovering'), true);
+        fx.state.syncItems = [];
+        await ResumeGen.recover();
+        assert.equal(getStageState().visible, false, 'sync 不再返回旧捕获：prune 并收起阶段条');
+        assert.equal(fx.state.toasts.length, 0, '被别处清理不弹已取回');
+    });
+    // b) 切聊天：收起冷启动 recovering、清掉跟踪。
+    await withRecoverFixture(async (fx) => {
+        fx.state.syncItems = [bootItem(fx, 'cap-boot-chat-switch')];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        assert.equal(await waitFor(() => getStageState().phase === 'recovering'), true);
+        resumeGenHandlers['chat_id_changed']();
+        assert.equal(getStageState().visible, false, '切聊天收起冷启动 recovering');
+        fx.state.syncItems = [];
+        await ResumeGen.recover();
+        assert.equal(getStageState().visible, false);
+        assert.equal(fx.state.toasts.length, 0);
+    });
+    // c) 卸载包装器（关功能/后端消失）：收起并清掉跟踪。
+    await withRecoverFixture(async (fx) => {
+        fx.state.syncItems = [bootItem(fx, 'cap-boot-unmount')];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        assert.equal(await waitFor(() => getStageState().phase === 'recovering'), true);
+        unmountFetchWrapper();
+        assert.equal(getStageState().visible, false, '卸载包装器收起冷启动 recovering');
+        assert.equal(window.__stmdGenProxyMounted, false);
+        await ResumeGen.recover();
+        assert.equal(getStageState().visible, false, '卸载后旧跟踪不再显示');
+        assert.equal(fx.state.toasts.length, 0);
+    });
+});
+
+test('冷启动取回：切聊天/卸载后保留已通知记录，同一旧捕获不会重新显示或重复通知', async () => {
+    const setupNotifiedPendingAck = async (fx, id) => {
+        const text = '已通知但 ack 还没完成的后台回复';
+        const meta = { type: 'normal', index: 1, prevFp: messageFingerprint(fx.user) };
+        const startedAt = BOOT_AT - 60000;
+        fx.state.saveThroughWrapper = true;
+        fx.state.syncItems = [{ id, status: 'running', text: '', reasoning: '', startedAt, meta }];
+        unmountStage();
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        assert.equal(await waitFor(() => getStageState().phase === 'recovering'), true);
+        // 挂起 ack：写回成功已有 toast（notified 已记），但捕获还在服务端。
+        let releaseAck = null;
+        fx.state.ackDeferred = { promise: new Promise((resolve) => { releaseAck = () => resolve(jsonReply({ ok: true })); }) };
+        fx.state.syncItems = [{ id, status: 'ok', text, reasoning: '', startedAt, finishedAt: Date.now(), meta }];
+        await ResumeGen.recover();
+        await drainEvents(10);
+        assert.equal(fx.state.toasts.length, 1, '写回成功已有完成通知');
+        assert.equal(fx.state.ackCalls, 1, 'ack 已发起但挂起');
+        assert.equal(getStageState().visible, false, '写回后阶段条已收起');
+        return { text, meta, startedAt, releaseAck };
+    };
+
+    // a) 切聊天：notified 保留 → sync 仍返回同一旧捕获也不会再通知。
+    await withRecoverFixture(async (fx) => {
+        const id = 'cap-boot-notified-chat';
+        const { text, meta, startedAt, releaseAck } = await setupNotifiedPendingAck(fx, id);
+        resumeGenHandlers['chat_id_changed']();
+        assert.equal(getStageState().visible, false, '切聊天收起阶段条');
+        fx.state.syncItems = [{ id, status: 'ok', text, reasoning: '', startedAt, finishedAt: Date.now(), meta }];
+        await ResumeGen.recover();
+        await drainEvents(8);
+        assert.equal(fx.state.toasts.length, 1, '切聊天后同一已通知捕获不重复弹');
+        assert.equal(getStageState().visible, false);
+        releaseAck();
+        await drainEvents(12);
+        assert.equal(fx.state.toasts.length, 1, 'ack 完成后也不补弹');
+    });
+
+    // b) 卸载再挂载：同样保留已通知记录，不会重新显示/重复通知。
+    await withRecoverFixture(async (fx) => {
+        const id = 'cap-boot-notified-unmount';
+        const { text, meta, startedAt, releaseAck } = await setupNotifiedPendingAck(fx, id);
+        unmountFetchWrapper();
+        assert.equal(getStageState().visible, false, '卸载收起阶段条');
+        fx.state.syncItems = [{ id, status: 'ok', text, reasoning: '', startedAt, finishedAt: Date.now(), meta }];
+        installFetchWrapper();
+        const trigger = fx.timers.timeouts.filter((timer) => timer.ms === 0).pop();
+        assert.ok(trigger);
+        trigger.fn();
+        await drainEvents(12);
+        assert.equal(fx.state.toasts.length, 1, '重挂后同一已通知捕获不重复弹');
+        assert.equal(getStageState().visible, false);
+        releaseAck();
+        await drainEvents(12);
+        assert.equal(fx.state.toasts.length, 1, 'ack 完成后仍不重复');
     });
 });
 

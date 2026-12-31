@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.161",
+    "version": "1.19.162",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.161",
-    "css": "style.css?v=1.19.161",
+    "js": "bundle.js?v=1.19.162",
+    "css": "style.css?v=1.19.162",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.161：取消后台生成恢复的提前挂载，改回后端检测完成后再加载，避免拖慢冷启动与页面刷新。"
+        "message": "版本 1.19.162：前端退出/重启后，若上一条后台回复还在生成，重开会显示“正在取回结果…”，补回完成后会提示已取回；同时修复补丁标记在页面顶部漏成文字的问题（需后端 0.8.134）。"
     }
 }

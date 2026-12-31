@@ -39,6 +39,11 @@ const PROXY = `${PLUGIN_BASE}/gen-proxy`;
  */
 const MIN_BACKEND = '0.8.131';
 const MAIN_TYPES = new Set(['normal', 'regenerate', 'swipe', 'continue']);
+/**
+ * 本页启动时刻（模块加载）。startedAt 早于它的捕获是上次页面退出/重启前遗留的后台生成，
+ * 用来在冷启动时显示“正在取回结果…”并补一条“已取回”完成通知；本页内新开始的生成不算。
+ */
+export const BOOT_AT = Date.now();
 
 let installed = false;
 let recoverTimer = null;
@@ -500,6 +505,182 @@ function handleGenerationEnded() {
     return false;
 }
 
+// ---- 冷启动取回：页面退出/重启后，把“本页加载前开始”的后台捕获认出来并通知 ----
+/**
+ * 冷启动 recovering 阶段条“无进展上限”：每次 sync 仍确认旧捕获在 running 时重置；
+ * 到期只收阶段条、保留跟踪以便完成时仍发通知；之后若又确认 running，会重新显示并续期。
+ */
+export const BOOT_STAGE_MAX_MS = 120000;
+const bootRecovery = {
+    /** 已识别、可能仍待取回的旧捕获 id（当前聊天） */
+    ids: new Set(),
+    /** id → 正文长度（完成通知按正文长度显示） */
+    textLen: new Map(),
+    /** 本页内不再跟踪/显示的 id：冲突、手动处理、空清理、过期、已通知/已通知过的 */
+    ignored: new Set(),
+    /** 已弹过“已取回”通知的 id（防重复） */
+    notified: new Set(),
+    /** 当前 recovering 阶段条是否由冷启动逻辑显示（只隐藏自己显示的） */
+    stageOwned: false,
+    /** 超过最长显示时间后不再显示阶段条（跟踪仍保留） */
+    stageTimedOut: false,
+    timer: 0,
+    chatId: '',
+};
+
+function isBootCapture(item) {
+    const startedAt = Number(item?.startedAt || 0);
+    return Number.isFinite(startedAt) && startedAt > 0 && startedAt < BOOT_AT;
+}
+
+function clearBootStageTimer() {
+    if (!bootRecovery.timer) return;
+    try { clearTimeout(bootRecovery.timer); } catch { /* ignore */ }
+    bootRecovery.timer = 0;
+}
+
+function armBootStageTimeout() {
+    clearBootStageTimer();
+    if (typeof setTimeout !== 'function') return;
+    bootRecovery.timer = setTimeout(() => {
+        bootRecovery.timer = 0;
+        if (!bootRecovery.stageOwned) return;
+        bootRecovery.stageTimedOut = true;
+        hideBootRecovering();
+    }, BOOT_STAGE_MAX_MS);
+    try { /** @type {any} */ (bootRecovery.timer).unref?.(); } catch { /* ignore */ }
+}
+
+/** 冷启动逻辑尝试显示“正在取回结果…”：不覆盖新生成/其它活跃阶段，也不抢别的 recovering。 */
+function showBootRecovering() {
+    if (bootRecovery.stageTimedOut) return false;
+    let st = { visible: false, phase: '' };
+    try { st = getStageState(); } catch { /* keep default */ }
+    if (st.visible && st.phase !== 'recovering') return false;
+    if (st.visible && st.phase === 'recovering' && !bootRecovery.stageOwned) return false;
+    let shown = false;
+    try { shown = showStage('recovering'); } catch { shown = false; }
+    if (!shown) return false;
+    if (!bootRecovery.stageOwned) {
+        bootRecovery.stageOwned = true;
+        armBootStageTimeout();
+    }
+    return true;
+}
+
+/** 只收起冷启动自己显示的 recovering；新生成的 assembling/generating 等绝不碰。 */
+function hideBootRecovering() {
+    clearBootStageTimer();
+    if (!bootRecovery.stageOwned) return false;
+    bootRecovery.stageOwned = false;
+    if (currentStagePhase() === 'recovering') hideStage();
+    return true;
+}
+
+/**
+ * 冷启动阶段条显示权交给新一轮生成：旧跟踪保留（等新生成收尾后恢复流程才能继续），
+ * 但不再把阶段条当作自己的（避免旧恢复收尾误藏新阶段）。
+ */
+function releaseBootStageOwnership() {
+    clearBootStageTimer();
+    bootRecovery.stageOwned = false;
+}
+
+/** 这条旧捕获已经由已有 toast（finalizeCapture / reformatBackendMessage）通知过：记账、防重复。 */
+function finishBootRecovery(id) {
+    const key = String(id || '');
+    if (!key || !bootRecovery.ids.has(key)) return false;
+    bootRecovery.ids.delete(key);
+    bootRecovery.textLen.delete(key);
+    bootRecovery.ignored.add(key);
+    bootRecovery.notified.add(key);
+    if (!bootRecovery.ids.size) hideBootRecovering();
+    return true;
+}
+
+/** 静默完成（backendCommitted 本地完整直接 ack、chatHasCapture 保存后 ack 等）：补一次“已取回”通知。 */
+function notifyBootRecovered(id) {
+    const key = String(id || '');
+    if (!key || !bootRecovery.ids.has(key) || bootRecovery.ignored.has(key) || bootRecovery.notified.has(key)) return false;
+    const count = Number(bootRecovery.textLen.get(key) || 0);
+    bootRecovery.notified.add(key);
+    bootRecovery.ids.delete(key);
+    bootRecovery.ignored.add(key);
+    bootRecovery.textLen.delete(key);
+    try { toast(t('resumeGen.restored', { count }), []); } catch { /* 通知失败不影响恢复 */ }
+    if (!bootRecovery.ids.size) hideBootRecovering();
+    return true;
+}
+
+/** 冲突 / 手动处理 / 空清理 / 过期 / 被别处接管等：清掉跟踪并收起自己的阶段条，不弹“已取回”。 */
+function dropBootRecovery(id) {
+    const key = String(id || '');
+    if (!key || !bootRecovery.ids.has(key)) return false;
+    bootRecovery.ids.delete(key);
+    bootRecovery.textLen.delete(key);
+    bootRecovery.ignored.add(key);
+    if (!bootRecovery.ids.size) hideBootRecovering();
+    return true;
+}
+
+/**
+ * 切聊天 / 卸载 / 功能关闭 / 重探：清掉本轮冷启动跟踪（ids/textLen/阶段条/计时/chatId）并收起自己的阶段条。
+ * **保留 ignored / notified**：同一页内已经通知过、或已被放弃（冲突/手动/空清理/过期）的旧捕获，
+ * 切回来/重挂后也不会再显示阶段条或重复弹完成通知。
+ */
+function resetBootRecovery() {
+    const owned = bootRecovery.stageOwned;
+    bootRecovery.ids.clear();
+    bootRecovery.textLen.clear();
+    bootRecovery.stageOwned = false;
+    bootRecovery.stageTimedOut = false;
+    bootRecovery.chatId = '';
+    clearBootStageTimer();
+    if (owned && currentStagePhase() === 'recovering') {
+        try { hideStage(); } catch { /* ignore */ }
+    }
+}
+
+/**
+ * 每轮 recover 的 sync 结果：识别本页加载前开始的旧捕获、更新字数、prune 已不在的；
+ * 仍 running（或阶段条已由冷启动显示）时显示 recovering，没有待取回旧捕获时收起自己的条。
+ */
+function syncBootRecovery(items, chatId) {
+    const chatKey = String(chatId || '');
+    if (bootRecovery.chatId && bootRecovery.chatId !== chatKey) resetBootRecovery();
+    bootRecovery.chatId = chatKey;
+    const bootItems = (items || []).filter((item) => item?.id
+        && isBootCapture(item)
+        && !alreadyRecovered(item.id)
+        && !deferred.has(String(item.id))
+        && !bootRecovery.ignored.has(String(item.id))
+        && !bootRecovery.notified.has(String(item.id)));
+    const bootIds = new Set(bootItems.map((item) => String(item.id)));
+    // 同步里已不在（被别处 ack/清理）或已恢复的旧捕获：从跟踪里 prune。
+    for (const id of [...bootRecovery.ids]) {
+        if (!bootIds.has(id)) bootRecovery.ids.delete(id);
+    }
+    for (const item of bootItems) {
+        const id = String(item.id);
+        bootRecovery.ids.add(id);
+        bootRecovery.textLen.set(id, String(item.text || '').length);
+    }
+    const running = bootItems.some((item) => item.status === 'running');
+    if (!bootRecovery.ids.size) {
+        hideBootRecovering();
+        bootRecovery.stageTimedOut = false;
+    } else if (running) {
+        // 服务端再次确认旧捕获仍在 running：重置“无进展上限”；即使之前超时收条，也重新显示并续期。
+        bootRecovery.stageTimedOut = false;
+        showBootRecovering();
+        if (bootRecovery.stageOwned) armBootStageTimeout();
+    } else if (bootRecovery.stageOwned) {
+        // 已结束但还没补回：保持阶段条，但不续期（最近一次确认 running 之后的无进展计时仍在走）。
+        showBootRecovering();
+    }
+    return { bootItems, running };
+}
+
 /**
  * 生成 id：必须真的唯一。`crypto.randomUUID` 只在安全上下文（https / localhost）有，
  * 以前兜底成常量 `\\` —— 那样所有生成共用一个 id，服务端捕获互相覆盖，
@@ -843,6 +1024,8 @@ async function ackCapture(id, reason = '') {
         });
         // 捕获已在服务端确认删除：若这条正是 recovering 等的那条，收尾（只在阶段仍是 recovering/reconnecting 时生效）。
         completeConfirmedRecovery(id);
+        // 冷启动旧捕获的静默完成路径（本地已完整直接 ack / 保存后 ack）：补一次“已取回”通知。
+        notifyBootRecovered(id);
         return true;
     } catch (error) { /* 网络问题留着让 TTL 清 */
         recordDiagnostic('ack', {
@@ -1401,12 +1584,28 @@ export function installFetchWrapper() {
             throw error;
         }
     };
+    // 冷启动/重开页面：后端已探测通过、包装器挂好后再主动查一次旧捕获，
+    // 尽快显示“正在取回结果…”并补回；注意这是挂载之后的触发，不是提前挂载。
+    try {
+        setTimeout(() => {
+            if (!originalFetch || !enabled()) return;
+            try {
+                // 本页已经开始了新一轮生成（或 pending 是本页写的）：先不抢，
+                // 冷启动只处理“本页加载前遗留”的旧捕获，避免对当前页正常生成误报/误触发。
+                if (Number(genRuntime.generationStartedAt || 0) >= BOOT_AT) return;
+                const pending = readPending();
+                if (pending?.startedAt && Number(pending.startedAt) >= BOOT_AT) return;
+            } catch { /* ignore */ }
+            void ResumeGen.recover();
+        }, 0);
+    } catch { /* ignore */ }
 }
 
 /** 摘掉包装，恢复原生 fetch（关功能 / 后端消失时调用）。 */
 export function unmountFetchWrapper() {
     stopCapturePoll();
     clearConfirmedRecovery();
+    resetBootRecovery();
     if (!originalFetch) return;
     recordDiagnostic('wrapper', { phase: 'init', decision: 'unmounted', reason: 'uninstall', ok: true });
     try { unmountStage(); } catch { /* ignore */ }
@@ -1704,6 +1903,9 @@ async function finalizeCapture(item, ctx, chatId, plan, { forceNormal = false } 
         if (info && typeof info === 'object') info.extra = cloneExtra(message.extra);
     } catch { /* ignore */ }
     try { ctx.updateMessageBlock?.(ctx.chat.length - 1, message); } catch { /* ignore */ }
+    // 写回成功，下面一定会弹 restored/restoredSaveFailed：先把冷启动通知权记到这条已有 toast 上，
+    // 避免保存观察器里的 ack 回调抢先弹一次、随后这里又弹一次。
+    finishBootRecovery(item.id);
     noteUnsaved(item.id, String(ctx.chatId || chatId));
     await flushPersist();
     const saved = !genRuntime.unsaved || genRuntime.unsaved.id !== String(item.id);
@@ -1787,6 +1989,8 @@ async function reformatBackendMessage(item, ctx, chatId, index) {
     message.mes = text;
     message.extra = nextExtra;
     try { ctx.updateMessageBlock?.(index, message); } catch { /* ignore */ }
+    // 补格式化成功，下面一定会弹 restored/restoredSaveFailed：先把冷启动通知权记到这条已有 toast 上。
+    finishBootRecovery(item.id);
     noteUnsaved(item.id, String(ctx.chatId || chatId));
     await flushPersist();
     const saved = !genRuntime.unsaved || genRuntime.unsaved.id !== String(item.id);
@@ -1799,6 +2003,8 @@ async function reformatBackendMessage(item, ctx, chatId, index) {
 function handleManual(item) {
     markRecovered(item.id);
     consumePending(item.id);
+    // 手动处理自带提示，不算“自动取回完成”：清冷启动跟踪且不弹“已取回”。
+    dropBootRecovery(item.id);
     // 这条已确认捕获交给用户手动处理：不再让它把阶段条留在“正在取回结果…”。
     completeConfirmedRecovery(item.id);
     toast(t('resumeGen.completedManual', { count: String(item.text || '').length }), [
@@ -1810,6 +2016,8 @@ function handleManual(item) {
 async function discardCapture(item) {
     markRecovered(item.id);
     consumePending(item.id);
+    // 用户丢弃不算“已取回”：先清冷启动跟踪，避免随后的 ack 触发完成通知。
+    dropBootRecovery(item.id);
     recordDiagnostic('conflict', {
         id: item?.id || '', type: item?.meta?.type || '', phase: 'conflict',
         decision: 'discard', reason: 'discarded', ok: true,
@@ -1818,6 +2026,8 @@ async function discardCapture(item) {
 }
 
 function promptConflict(item, ctx, chatId, reason) {
+    // 冲突/失败等用户决定：不再由冷启动逻辑显示“正在取回结果…”，也不弹“已取回”。
+    dropBootRecovery(item.id);
     const askedAt = Number(conflictAsked.get(item.id) || 0);
     if (Date.now() - askedAt < CONFLICT_REASK_MS) return false;
     const shown = toast(t('resumeGen.conflict', { count: String(item.text || '').length }), [
@@ -2024,6 +2234,8 @@ export const ResumeGen = {
                 if (!dryRun && MAIN_TYPES.has(type)) {
                     // 新一轮生成开始：旧捕获的 recovering 跟踪/兜底全部作废，绝不能让它覆盖新阶段。
                     clearConfirmedRecovery();
+                    // 冷启动 recovering 的阶段条控制权交给新生成；旧捕获跟踪保留，等新生成收尾后再继续恢复。
+                    releaseBootStageOwnership();
                     if (enabled()) {
                         recordDiagnostic('generation-start', {
                             type,
@@ -2081,9 +2293,13 @@ export const ResumeGen = {
                     } catch { /* ignore */ }
                 } catch { /* ignore */ }
             });
-            // 页面重开时 init 里那次 recover 往往还没打开聊天（拿不到 chatId），等聊天加载后再查一遍
-            const onChatReady = () => setTimeout(() => void this.recover(), 1500);
-            ctx.eventSource?.on?.(ctx.eventTypes?.CHAT_CHANGED || 'chat_id_changed', onChatReady);
+            // 页面重开时 init 里那次 recover 往往还没打开聊天（拿不到 chatId），等聊天加载后再查一遍。
+            // 切聊天时先把旧聊天的冷启动跟踪/阶段条清掉（只隐藏自己显示的 recovering）。
+            const onChatChanged = () => {
+                resetBootRecovery();
+                setTimeout(() => void this.recover(), 1500);
+            };
+            ctx.eventSource?.on?.(ctx.eventTypes?.CHAT_CHANGED || 'chat_id_changed', onChatChanged);
         } catch { /* ignore */ }
         // 上次被系统杀掉、重新打开页面的场景
         void this.recover();
@@ -2198,6 +2414,8 @@ export const ResumeGen = {
             const data = await response.json();
             if (!data?.ok || !Array.isArray(data.items)) return;
             const items = data.items.filter(Boolean);
+            // 冷启动取回：识别本页加载前开始的旧捕获（running 时显示 recovering；完成后通知）。
+            syncBootRecovery(items, chatId);
             let running = false;
             /** 这一轮结束后是否还有活要等下一轮（冲突 / 等生成收尾 / 保存重试）：有就不能把已排的定时器取消。 */
             let retryPending = false;
@@ -2235,6 +2453,7 @@ export const ResumeGen = {
                         markRecovered(item.id);
                         consumePending(item.id);
                         completeConfirmedRecovery(item.id);
+                        dropBootRecovery(item.id);
                         void ackCapture(item.id, 'empty-' + item.status);
                         continue;
                     }
@@ -2247,6 +2466,7 @@ export const ResumeGen = {
                     markRecovered(item.id);
                     consumePending(item.id);
                     completeConfirmedRecovery(item.id);
+                    dropBootRecovery(item.id);
                     void ackCapture(item.id, 'expired');
                     continue;
                 }
@@ -2329,6 +2549,7 @@ export const ResumeGen = {
                                 markRecovered(item.id);
                                 consumePending(item.id);
                                 completeConfirmedRecovery(item.id);
+                                dropBootRecovery(item.id);
                                 continue;
                             }
                             // 别的设备正在写 / 暂时网络失败：等下一轮，但不阻塞后面的捕获。
@@ -2488,6 +2709,7 @@ export const ResumeGen = {
                         markRecovered(item.id);
                         consumePending(item.id);
                         completeConfirmedRecovery(item.id);
+                        dropBootRecovery(item.id);
                         continue;
                     }
                     // 别的设备正在写 / 暂时网络失败：等下一轮（指数退避）再看
