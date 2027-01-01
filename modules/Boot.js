@@ -41,6 +41,25 @@ const timeline = {
 };
 
 /**
+ * 启动测速的观察器只服务启动阶段；测速结算后必须断开，不能在整页生命周期里
+ * 继续接收每一条资源/长任务。否则用户会同时背着 Boot、PerfLog、StartupDiag 几套
+ * 观察器（重复回调），而且 Boot 的 #chat 监听还会在每次消息变动时被触发。
+ */
+/** @type {PerformanceObserver|null} */
+let resourceObserver = null;
+/** @type {PerformanceObserver|null} */
+let longTaskObserver = null;
+let perfObserversStopped = false;
+function stopPerfObservers() {
+    if (perfObserversStopped) return;
+    perfObserversStopped = true;
+    try { resourceObserver?.disconnect(); } catch { /* ignore */ }
+    try { longTaskObserver?.disconnect(); } catch { /* ignore */ }
+    resourceObserver = null;
+    longTaskObserver = null;
+}
+
+/**
  * 启动测速收资源时序。**不自己存一份**：以前这里 push 到一个 collected 数组，
  * 但全仓库没人读它 —— 等于整页生命周期里每条资源（图片、头像缩略图…）都永久占着内存。
  * 原生 resource buffer 已经调大到 3000 条，`resourceEnd()` 直接查它就行。
@@ -50,13 +69,14 @@ try {
 } catch { /* 老浏览器没有这个 API：退回原生缓冲，只是可能少几条 */ }
 
 try {
-    new PerformanceObserver((list) => {
+    resourceObserver = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
             // getEntries() 的声明类型是基类 PerformanceEntry；resource 条目实际是 PerformanceResourceTiming
             touch(/** @type {PerformanceResourceTiming} */ (entry).responseEnd || 0);
             applyResourceEntry(entry);
         }
-    }).observe({ type: 'resource', buffered: true });
+    });
+    resourceObserver.observe({ type: 'resource', buffered: true });
 } catch { /* Node / 老 Safari 没有 resource 观测类型：静默跳过 */ }
 
 /** 最近一次「有活动」的时刻（毫秒，performance 时钟）。 */
@@ -73,7 +93,7 @@ function touch(at) {
 }
 
 try {
-    new PerformanceObserver((list) => {
+    longTaskObserver = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
             lastLongTaskAt = Math.max(lastLongTaskAt, entry.startTime + entry.duration);
             touch(lastLongTaskAt);
@@ -81,7 +101,8 @@ try {
             timeline.longTaskMs = Math.round(timeline.longTaskMs + entry.duration);
             timeline.maxTaskMs = Math.max(timeline.maxTaskMs, Math.round(entry.duration));
         }
-    }).observe({ entryTypes: ['longtask'] });
+    });
+    longTaskObserver.observe({ entryTypes: ['longtask'] });
 } catch { /* 没有 longtask 观测：只用资源和脚本计数判断 */ }
 
 const num = (value) => (Number.isFinite(value) ? value : 0);
@@ -120,6 +141,26 @@ export function extensionDir(value) {
     }
 }
 
+let homeCheckTimer = 0;
+/** @type {MutationObserver|null} */
+let homeObserver = null;
+/** 主页已经出现后，不再需要监听 #chat 的每次 DOM 变动。 */
+function stopHomeWatch() {
+    if (homeObserver) {
+        try { homeObserver.disconnect(); } catch { /* ignore */ }
+        homeObserver = null;
+    }
+    if (homeCheckTimer) {
+        clearTimeout(homeCheckTimer);
+        homeCheckTimer = 0;
+    }
+}
+function markHomeReady(value) {
+    if (timeline.homeReady) return;
+    timeline.homeReady = value;
+    stopHomeWatch();
+}
+
 /** 轮询两个里程碑；到齐或超时就停。 */
 function poll(onMark) {
     const now = performance.now();
@@ -138,9 +179,15 @@ function poll(onMark) {
     if (marks.welcome && !marks.settled && quietMs > 1200 && now - scriptChangedAt > 1500) {
         marks.settled = now;
         onMark?.();
+        stopPerfObservers();
+        stopHomeWatch();
         return;
     }
-    if (marks.settled || now > MAX_WAIT_MS) return;
+    if (marks.settled || now > MAX_WAIT_MS) {
+        stopPerfObservers();
+        stopHomeWatch();
+        return;
+    }
     setTimeout(() => poll(onMark), 400);
 }
 
@@ -211,7 +258,7 @@ function sampleTimeline() {
         const textarea = document.getElementById('send_textarea');
         if (textarea && textarea.offsetParent !== null) timeline.appReady = now;
     }
-    if (!timeline.homeReady && homeReadyNow()) timeline.homeReady = now;
+    if (!timeline.homeReady && homeReadyNow()) markHomeReady(now);
     if (!timeline.settings || !timeline.characters || !timeline.backgrounds || !timeline.chatsRecent) {
         const resources = performance.getEntriesByType('resource');
         if (!timeline.settings) timeline.settings = resourceEnd('/api/settings/get', resources);
@@ -228,13 +275,12 @@ function sampleTimeline() {
     const done = timeline.splashGone && timeline.appReady && timeline.homeReady && timeline.settings
         && timeline.characters && timeline.backgrounds && timeline.chatsRecent;
     if (done || now > MAX_WAIT_MS) {
+        if (now > MAX_WAIT_MS) stopHomeWatch();
         saveTimeline();
         return;
     }
     setTimeout(sampleTimeline, 250);
 }
-
-let homeCheckTimer = 0;
 
 /** 优先用事件（资源完成 / 遮罩属性变化 / 主页 DOM 变化 / APP_READY），轮询只兜底。 */
 function watchEvents() {
@@ -266,14 +312,18 @@ function watchEvents() {
         homeCheckTimer = setTimeout(() => {
             homeCheckTimer = 0;
             if (!timeline.homeReady && homeReadyNow()) {
-                timeline.homeReady = Math.round(performance.now());
+                markHomeReady(Math.round(performance.now()));
                 saveTimeline();
             }
         }, 100);
     };
-    const chat = document.getElementById('chat') || document.body;
-    new MutationObserver(scheduleHome).observe(chat, { childList: true, subtree: true });
-    if (homeReadyNow()) timeline.homeReady = Math.round(performance.now());
+    if (homeReadyNow()) {
+        markHomeReady(Math.round(performance.now()));
+    } else {
+        const chat = document.getElementById('chat') || document.body;
+        homeObserver = new MutationObserver(scheduleHome);
+        homeObserver.observe(chat, { childList: true, subtree: true });
+    }
 
     // 3) APP_READY：用酒馆自己的事件，比「输入框可见」更准
     const attachReady = () => {
@@ -427,6 +477,10 @@ export const BootModule = {
                                     <p class="stmd-boot-note">${msg('boot.note')}</p>
                                     ${extraHtml}
                                 </details>
+                                <div class="stmd-boot-quick">
+                                    <button type="button" data-boot-action="diag">${msg('boot.exportDiag')}</button>
+                                    <span class="stmd-boot-quick-note">${msg('boot.exportDiagNote')}</span>
+                                </div>
                             </div>`;
     },
 
@@ -441,6 +495,7 @@ export const BootModule = {
             const button = event.target.closest?.('[data-boot-action]');
             if (button?.dataset.bootAction === 'clear') this.clearRuns();
             if (button?.dataset.bootAction === 'copy') this.copyTimeline();
+            if (button?.dataset.bootAction === 'diag') void this.exportDiagnostics(button);
         });
         if (this.report) this.fill();
     },
@@ -458,6 +513,37 @@ export const BootModule = {
             }
         } catch { /* 落到 prompt */ }
         window.prompt(msg('boot.logPrompt'), data);
+    },
+
+    /**
+     * 导出启动诊断包（给开发者排查首页久 / 进聊天慢 / 加速项失效 / 插件冲突）。
+     * 用动态 import：不把诊断模块塞进启动关键路径；时间线用当前内存里的那份，避免还没落盘。
+     */
+    async exportDiagnostics(button) {
+        if (!button || button.dataset.busy === '1') return;
+        const original = button.textContent;
+        button.dataset.busy = '1';
+        button.disabled = true;
+        button.textContent = msg('boot.exportDiagBusy');
+        let result = { ok: false };
+        try {
+            // StartupDiag 在 script.js 的 runIncidentInits 里先初始化并挂到 globalThis；
+            // 这里不 import，避免入口与 Beta 懒加载块共享动态入口导致首屏多拆出几个 chunk。
+            const api = globalThis.__stmdStartupDiag;
+            if (!api || typeof api.export !== 'function') throw new Error('startup diagnostics unavailable');
+            result = await api.export({ boot: { timeline: { ...timeline }, runs: this.readRuns() } });
+        } catch (error) {
+            result = { ok: false, error: String(error?.message || error) };
+        }
+        button.disabled = false;
+        delete button.dataset.busy;
+        button.textContent = result.ok ? msg('boot.exportDiagDone') : msg('boot.exportDiagFailed');
+        if (!result.ok) {
+            try { window.toastr?.error?.(msg('boot.exportDiagFailed')); } catch { /* ignore */ }
+        }
+        setTimeout(() => {
+            if (button.isConnected) button.textContent = original;
+        }, 2000);
     },
 
     fill() {

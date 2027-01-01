@@ -2,6 +2,7 @@
   "script.advanced.debugLog": "Debug log",
   "script.advanced.debugLogTitle": "Output status logs for each module; turn on for troubleshooting, keep off normally",
   "script.advanced.label": "Debug",
+  "script.card.chatTopBar.title": "Chat top bar",
   "script.card.dayNight.title": "Day / night mode",
   "script.card.detailsFold.note": "Adds a bottom \"Collapse\" button to collapsible boxes in chat messages, with open/close animation where safe.",
   "script.card.detailsFold.title": "Bottom collapse button for collapsible boxes",

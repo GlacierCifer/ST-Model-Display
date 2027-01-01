@@ -1,0 +1,23 @@
+{
+  "chatTopBar.ariaLabel": "聊天顶栏",
+  "chatTopBar.bgBlur": "整条模糊",
+  "chatTopBar.bgFieldBlur": "仅搜索和下拉框模糊",
+  "chatTopBar.bgLabel": "栏目底色",
+  "chatTopBar.bgTransparent": "全透明",
+  "chatTopBar.chatSelectAria": "切换当前角色的聊天记录",
+  "chatTopBar.legacyNote": "如仍启用旧 Chat Top Bar 扩展，请先在扩展里关闭它，否则会出现两条顶栏。",
+  "chatTopBar.loadFailed": "读取聊天记录失败",
+  "chatTopBar.noChat": "未选择聊天",
+  "chatTopBar.noContext": "拿不到酒馆上下文，无法切换聊天",
+  "chatTopBar.note": "聊天顶栏提供记录下拉、搜索、刷新和上下翻页。下拉与搜索框沿用当前主题的字体和文字颜色，边距、箭头和底色由插件自己控制。",
+  "chatTopBar.pageDown": "下翻一页",
+  "chatTopBar.pageDownLong": "下翻一页（长按回底）",
+  "chatTopBar.pageUp": "上翻一页",
+  "chatTopBar.pageUpLong": "上翻一页（长按回顶）",
+  "chatTopBar.refresh": "刷新页面",
+  "chatTopBar.refreshConfirm": "再点一次刷新",
+  "chatTopBar.searchAria": "搜索当前聊天记录",
+  "chatTopBar.searchPlaceholder": "搜索聊天记录…",
+  "chatTopBar.switchFailed": "切换聊天失败：{message}",
+  "chatTopBar.switchUnavailable": "当前环境不支持切换聊天"
+}

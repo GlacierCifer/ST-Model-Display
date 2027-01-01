@@ -58,6 +58,8 @@ import { patchText } from '../modules/beta/patch-text.js';
 import { findChineseLiterals } from './i18n-scan.mjs';
 import { ALLOWED_NON_UI_LITERALS } from './i18n-allowlist.mjs';
 import { searchTokens, matchesSearchTokens, buildSearchExcerpt } from '../modules/shared/settings-search.js';
+import { chatTopBarPureCases } from './chat-topbar-pure.mjs';
+import { startupDiagPureCases } from './startup-diag-pure.mjs';
 
 // 单测没有浏览器 fetch：直接从源 locale 目录装中英两份（生产运行时只装当前 locale 的 locales/<locale>.json）。
 const messagesSourceDir = new URL('../modules/messages/', import.meta.url);
@@ -1094,6 +1096,9 @@ test('启动测速：面板只报两个时间点，不再出扩展排行', () =>
     assert.ok(html.includes('完全稳定'), '缺少「完全稳定」');
     assert.ok(html.includes('欢迎页稳定'), '缺少「欢迎页稳定」');
     assert.ok(!html.includes('stmd_boot_rows'), '排行列表应已移除');
+    assert.ok(html.includes('data-boot-action="diag"'), '缺少导出启动诊断入口');
+    assert.ok(html.includes('导出启动诊断'), '导出按钮文案缺失');
+    assert.ok(html.indexOf('data-boot-action="diag"') > html.indexOf('</details>'), '导出启动诊断应放在折叠外，默认可见');
     assert.equal(typeof BootModule.init, 'function');
     assert.equal(typeof BootModule.bind, 'function');
 });
@@ -3343,7 +3348,7 @@ test('诊断日志：无后端或诊断接口 404/网络错误时仍导出本地
     setDiagnosticsReportingForTests(false);
 });
 
-test('诊断导出 UI：恢复面板/PerfLog 始终有入口（不放进默认收起的 details），按钮点击后短暂显示已导出', async () => {
+test('诊断导出 UI：恢复面板有入口，PerfLog 保留备用入口（不放进默认收起的 details），点击后短暂显示已导出', async () => {
     const recover = BETA_FEATURES.find((feature) => feature.id === 'resumeGen');
     const noPatches = recover.renderPanel(recover, { stateOf: () => ({ body: {} }) });
     assert.ok(noPatches.includes('id="stmd_resume_export_diag"'), '补丁还没加载也要渲染导出按钮');
@@ -3362,7 +3367,8 @@ test('诊断导出 UI：恢复面板/PerfLog 始终有入口（不放进默认�
     assert.ok(withPatches.includes('<details class="stmd-patch-details">'));
     assert.ok(withPatches.lastIndexOf('stmd_resume_export_diag') > withPatches.lastIndexOf('</details>'), '诊断按钮要在默认收起的 details 外面');
     const perfHtml = PerfLogModule.renderHtml();
-    assert.ok(perfHtml.includes('id="stmd_perflog_gen_diag"'), 'PerfLog 面板也要有同一导出入口');
+    assert.ok(perfHtml.includes('id="stmd_perflog_gen_diag"'), 'PerfLog 面板保留恢复诊断的备用入口');
+    assert.ok(perfHtml.includes('id="stmd_perflog_recovery_diag_fallback"'), '备用入口要有独立容器，方便恢复面板挂载后隐藏');
     assert.ok(perfHtml.indexOf('stmd_perflog_gen_diag') < perfHtml.indexOf('<details'), 'PerfLog 诊断入口必须在始终可见区域');
     assert.ok(perfHtml.includes(messageT('resumeGen.exportDiagNote')));
 
@@ -3400,6 +3406,27 @@ test('诊断导出 UI：恢复面板/PerfLog 始终有入口（不放进默认�
         resetDiagnosticsForTests();
         setDiagnosticsReportingForTests(false);
     }
+});
+
+test('诊断导出 UI：恢复面板存在时隐藏 PerfLog 的备用恢复诊断，不存在时再显示', async () => {
+    const fallback = { style: {} };
+    const recoveryButton = { id: 'stmd_resume_export_diag' };
+    let hasRecovery = true;
+    await withGlobals({
+        document: {
+            getElementById: (id) => {
+                if (id === 'stmd_perflog_recovery_diag_fallback') return fallback;
+                if (id === 'stmd_resume_export_diag') return hasRecovery ? recoveryButton : null;
+                return null;
+            },
+        },
+    }, async () => {
+        PerfLogModule.syncRecoveryFallback();
+        assert.equal(fallback.style.display, 'none', '恢复面板已挂载 → 备用入口隐藏，避免两个“导出恢复诊断”');
+        hasRecovery = false;
+        PerfLogModule.syncRecoveryFallback();
+        assert.equal(fallback.style.display, 'flex', '恢复面板收起/不可用 → 备用入口显示');
+    });
 });
 
 test('诊断日志：恢复冲突与后端已提交 ack 路径会记录元数据事件（不带聊天正文）', async () => {
@@ -7917,6 +7944,15 @@ test('设置搜索：没命中返回空摘要 / 空查询不匹配', () => {
     assert.equal(buildSearchExcerpt('毫无关系', ['正则']), '');
     assert.equal(matchesSearchTokens('正则', []), false);
 });
+
+// ChatTopBar（聊天顶栏）的纯逻辑用例放在单独文件里：既从这里进 npm test，也能单独跑。
+// 交互/布局部分另见 test/chat-topbar-harness.mjs（离线 Chromium 夹具，不依赖酒馆/后端）。
+console.log('ChatTopBar.js');
+for (const item of chatTopBarPureCases) test(item.name, item.fn);
+
+// StartupDiag（启动诊断包）的纯逻辑：文本截断、URL 脱敏、设置只收布尔开关。
+console.log('StartupDiag.js');
+for (const item of startupDiagPureCases) test(item.name, item.fn);
 
 for (const item of queue) {
     try {

@@ -51,6 +51,7 @@ if (!run('i18n:check（含过期译文）', 'node scripts/i18n-sync.mjs --check'
 if (!run('单测', 'npm test')) failed += 1;
 if (!run('typecheck', 'npm run typecheck')) failed += 1;
 if (!skipUi && !run('UI 夹具', 'npm run test:ui')) failed += 1;
+if (!skipUi && !run('聊天顶栏夹具', 'npm run test:chatbar')) failed += 1;
 if (withDom && !run('DOM 夹具', 'npm run test:dom')) failed += 1;
 
 // build 同步：build 前快照 → build → 后快照必须一致，否则说明产物落后于源码。

@@ -60,5 +60,5 @@
   "perfLog.state.off": "Off",
   "perfLog.state.recording": "Recording",
   "perfLog.title": "Jank ranking (long-term log)",
-  "perfLog.toggle": "Record jank log (slow events only; batched every 20s; negligible CPU at idle)"
+  "perfLog.toggle": "Record jank log (slow events only; batched every 20s; turning it off unloads the background observers)"
 }

@@ -11,7 +11,7 @@
   "resumeGen.appendEnd": "追加到末尾",
   "resumeGen.later": "以后再说",
   "resumeGen.discard": "丢弃",
-  "resumeGen.exportDiag": "导出诊断日志",
+  "resumeGen.exportDiag": "导出恢复诊断",
   "resumeGen.exportDiagBusy": "导出中…",
   "resumeGen.exportDiagDone": "已导出",
   "resumeGen.exportDiagFailed": "导出失败",

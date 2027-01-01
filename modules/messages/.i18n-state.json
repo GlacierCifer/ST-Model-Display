@@ -3709,6 +3709,26 @@
           "s": "1d76507a0af456f9",
           "t": "3898a283f2f91130"
         },
+        "boot.exportDiag": {
+          "s": "de74f91e824217de",
+          "t": "8ee7acbe1036842a"
+        },
+        "boot.exportDiagBusy": {
+          "s": "eb058c920b6c894e",
+          "t": "6e5e8358e1e3c9ec"
+        },
+        "boot.exportDiagDone": {
+          "s": "35f670828a53723b",
+          "t": "d591ef7fb250784f"
+        },
+        "boot.exportDiagFailed": {
+          "s": "675338126127c5ff",
+          "t": "d6c17e9bd70b6f0d"
+        },
+        "boot.exportDiagNote": {
+          "s": "1a0dabf2fccc1289",
+          "t": "252e5233f3ec250c"
+        },
         "boot.historyRow": {
           "s": "c9ffc9a0f55a7d99",
           "t": "5cc5c2285de47573"
@@ -4848,8 +4868,8 @@
           "t": "9b71aa0670909cd2"
         },
         "perfLog.toggle": {
-          "s": "1232930baded7043",
-          "t": "4e36f58d501aeceb"
+          "s": "ec0a21c705729d82",
+          "t": "f8b7091da57164d4"
         }
       },
       "personaBranch": {
@@ -6034,8 +6054,8 @@
           "t": "36fff63ccbcd7bf9"
         },
         "resumeGen.exportDiag": {
-          "s": "5c37f0c6360f7b32",
-          "t": "3e5cd8223600c048"
+          "s": "a30c9ab8578dfec8",
+          "t": "435c619573d2d5d2"
         },
         "resumeGen.exportDiagBusy": {
           "s": "5f413182198514d7",
@@ -6188,6 +6208,10 @@
         "script.advanced.label": {
           "s": "f4c117afe8a3f12f",
           "t": "bd604d99e75e45d3"
+        },
+        "script.card.chatTopBar.title": {
+          "s": "1bdfc1f577f1537a",
+          "t": "eb441e1f50b87120"
         },
         "script.card.dayNight.title": {
           "s": "a769f46a55b45798",
@@ -7934,6 +7958,92 @@
         "worldInfoBatch.applied": {
           "s": "5829bfc9d700612f",
           "t": "ef02ec17e91c9180"
+        }
+      },
+      "chatTopBar": {
+        "chatTopBar.ariaLabel": {
+          "s": "1bdfc1f577f1537a",
+          "t": "eb441e1f50b87120"
+        },
+        "chatTopBar.bgBlur": {
+          "s": "ba12a145d00ddc95",
+          "t": "aae0102b92737030"
+        },
+        "chatTopBar.bgFieldBlur": {
+          "s": "f4c78f93280e34c5",
+          "t": "e3aa46ebca89a206"
+        },
+        "chatTopBar.bgLabel": {
+          "s": "ba38ee7e7d892d3a",
+          "t": "85451588a422d9e7"
+        },
+        "chatTopBar.bgTransparent": {
+          "s": "1557348c0f874604",
+          "t": "684a6bc9c4ab2984"
+        },
+        "chatTopBar.chatSelectAria": {
+          "s": "022597a9508c98b2",
+          "t": "c367f54b6089c86c"
+        },
+        "chatTopBar.legacyNote": {
+          "s": "dd1d890ff92118a0",
+          "t": "ff8605948fcac8d3"
+        },
+        "chatTopBar.loadFailed": {
+          "s": "1976356bd3f80f05",
+          "t": "3f2d08387a348074"
+        },
+        "chatTopBar.noChat": {
+          "s": "f657087af961212d",
+          "t": "7b4a79ead34da2e1"
+        },
+        "chatTopBar.noContext": {
+          "s": "3de1b229238f7433",
+          "t": "5f2e464af48b8701"
+        },
+        "chatTopBar.note": {
+          "s": "5225e24005ac278e",
+          "t": "13974b32236d3024"
+        },
+        "chatTopBar.pageDown": {
+          "s": "657a1bff8407d559",
+          "t": "f31eb063d631d8f9"
+        },
+        "chatTopBar.pageDownLong": {
+          "s": "a4242214b95bfe19",
+          "t": "62440e587939772e"
+        },
+        "chatTopBar.pageUp": {
+          "s": "ece8ae47546df378",
+          "t": "44f540f1a995d70f"
+        },
+        "chatTopBar.pageUpLong": {
+          "s": "6e270f1b190d1361",
+          "t": "7e8eb95f7097503b"
+        },
+        "chatTopBar.refresh": {
+          "s": "5a5a7a890c0c89eb",
+          "t": "4651e844943650b4"
+        },
+        "chatTopBar.refreshConfirm": {
+          "s": "0da91d254f50a214",
+          "t": "3946073d1b8ebcd0"
+        },
+        "chatTopBar.searchAria": {
+          "s": "2fbef68108af654a",
+          "t": "4eb6d909dfab61bb"
+        },
+        "chatTopBar.searchPlaceholder": {
+          "s": "d5b8ccebe1414ccc",
+          "t": "456c1afd3da1d106"
+        },
+        "chatTopBar.switchFailed": {
+          "s": "bfcf7a0c4546168b",
+          "t": "51b94ac2ae37fa8a"
+        },
+        "chatTopBar.switchUnavailable": {
+          "s": "a6138fec987f91a4",
+          "t": "a7a2ec0636fcbad0"
         }
       }
     }

@@ -2304,6 +2304,31 @@ body[data-theme="dark"] .stmd-beta-warn {
     white-space: nowrap;
 }
 
+/* 启动诊断：不收进折叠，出问题时一眼能找到；明细/卡顿日志仍在折叠里。 */
+.stmd-boot-quick {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin-top: 8px;
+}
+.stmd-boot-quick button {
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, currentColor 35%, transparent) !important;
+    background: transparent !important;
+    color: inherit !important;
+    font-size: 0.8em;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.stmd-boot-quick button:disabled { opacity: 0.6; cursor: default; }
+.stmd-boot-quick-note {
+    font-size: 0.78em;
+    opacity: 0.68;
+    line-height: 1.45;
+}
+
 .stmd-boot-sub {
     font-size: 0.8em;
     opacity: 0.7;

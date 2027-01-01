@@ -1,16 +1,16 @@
 {
     "display_name": "ST-Beautify / 小美化集",
-    "version": "1.19.162",
+    "version": "1.20.0",
     "minimum_client_version": "1.12.0",
     "homePage": "https://github.com/GlacierCifer/ST-Model-Display",
     "author": "竺笋(三天两顿)",
-    "js": "bundle.js?v=1.19.162",
-    "css": "style.css?v=1.19.162",
+    "js": "bundle.js?v=1.20.0",
+    "css": "style.css?v=1.20.0",
     "auto_update": true,
     "loading_order": 999,
     "postUpdate": {
         "reload": true,
         "notify": true,
-        "message": "版本 1.19.162：前端退出/重启后，若上一条后台回复还在生成，重开会显示“正在取回结果…”，补回完成后会提示已取回；同时修复补丁标记在页面顶部漏成文字的问题（需后端 0.8.134）。"
+        "message": "版本 1.20.0：新增小美化集自有聊天顶栏（刷新二次确认、记录切换、搜索高亮、上下翻页/长按回顶回底；底色可选全透明/整条模糊/仅搜索和下拉框模糊）；性能优化页新增「导出启动诊断」，并让「记录卡顿日志」关闭时真正卸载后台观察器。后端无需更新（仍 0.8.134）。"
     }
 }

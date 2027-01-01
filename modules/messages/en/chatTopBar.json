@@ -1,0 +1,23 @@
+{
+  "chatTopBar.ariaLabel": "Chat top bar",
+  "chatTopBar.bgBlur": "Whole bar blurred",
+  "chatTopBar.bgFieldBlur": "Search & dropdown only",
+  "chatTopBar.bgLabel": "Bar background",
+  "chatTopBar.bgTransparent": "Fully transparent",
+  "chatTopBar.chatSelectAria": "Switch chat record for the current character",
+  "chatTopBar.legacyNote": "If the old Chat Top Bar extension is still enabled, turn it off in Extensions first, or two bars will appear.",
+  "chatTopBar.loadFailed": "Failed to load chat records",
+  "chatTopBar.noChat": "No chat selected",
+  "chatTopBar.noContext": "SillyTavern context unavailable; cannot switch chats",
+  "chatTopBar.note": "The chat top bar provides chat history, search, refresh, and page up/down. Its fields inherit the current theme's font and text color, while spacing, arrows, and surfaces are controlled by the plugin.",
+  "chatTopBar.pageDown": "Page down",
+  "chatTopBar.pageDownLong": "Page down (hold to bottom)",
+  "chatTopBar.pageUp": "Page up",
+  "chatTopBar.pageUpLong": "Page up (hold to top)",
+  "chatTopBar.refresh": "Refresh page",
+  "chatTopBar.refreshConfirm": "Tap again to refresh",
+  "chatTopBar.searchAria": "Search the current chat",
+  "chatTopBar.searchPlaceholder": "Search chat…",
+  "chatTopBar.switchFailed": "Failed to switch chat: {message}",
+  "chatTopBar.switchUnavailable": "Switching chats is not available in this environment"
+}

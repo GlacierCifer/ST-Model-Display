@@ -40,6 +40,8 @@ import { PresetSafety } from './modules/PresetSafety.js';
 import { TavernOptimize } from './modules/TavernOptimize.js';
 import { CharacterDeleteWorldbook } from './modules/CharacterDeleteWorldbook.js';
 import { GlobalChatSearch } from './modules/GlobalChatSearch.js';
+import { ChatTopBar } from './modules/ChatTopBar.js';
+import { StartupDiag } from './modules/StartupDiag.js';
 import { PromptViewer } from './modules/PromptViewer.js';
 import { TavernAudio } from './modules/TavernAudio.js';
 import { SPresetExtras } from './modules/SPresetExtras.js';
@@ -234,6 +236,18 @@ function runModule(name, fn) {
         return true;
     } catch (error) {
         console.error(`[小美化集] ${name} 初始化失败:`, error);
+        // 启动诊断包要能看到是哪个模块、什么错误；不改变原有失败行为。
+        try {
+            const boot = (globalThis.__stmdBoot ||= {});
+            const errors = (boot.errors ||= []);
+            errors.push({
+                name,
+                at: Date.now(),
+                message: String(error?.message || error).slice(0, 400),
+                stack: String(error?.stack || '').slice(0, 1000),
+            });
+            if (errors.length > 50) errors.shift();
+        } catch { /* 记账失败不影响原有流程 */ }
         return false;
     } finally {
         // 启动测速（性能优化页）从这里取每个模块的耗时。异步模块只算同步那一段，
@@ -308,6 +322,7 @@ function initializeCombinedExtension() {
  * 等于卡片多裸奔 170ms。
  */
 function runIncidentInits() {
+    runModule('启动诊断', () => StartupDiag.init());
     runModule('启动测速', () => BootModule.init());
     runModule('卡顿日志', () => PerfLog.init());
     runModule('后台生成恢复', () => ResumeGen.init());   // 只挂事件监听；fetch 接管由 FeatureHost 决定
@@ -342,6 +357,7 @@ function runIncidentInits() {
         script.saveSettingsDebounced?.();
     });
     runModule('全局查找', () => GlobalChatSearch.init());
+    runModule('聊天顶栏', () => ChatTopBar.init());
     runModule('查看提示词', () => PromptViewer.init());
     runModule('音频播放器', () => {
         TavernAudio.init();
@@ -474,6 +490,17 @@ async function renderPanelContent() {
                             ${RendererModule.renderSettingsHtml()}
                         </div>
                     </div>
+
+                    ${renderFeatureCard({
+                        key: 'chatTopBar',
+                        title: t('script.card.chatTopBar.title'),
+                        search: '聊天 顶栏 记录 搜索 翻页 refresh top bar chat history',
+                        tabs: 'chat',
+                        checked: ChatTopBar.getSettings().enabled,
+                        toggleId: 'misc_chat_topbar_toggle',
+                        panelId: 'chat_topbar_settings_panel',
+                        panelHtml: ChatTopBar.renderSettingsHtml(),
+                    })}
 
                     ${renderFeatureCard({
                         key: 'model',
@@ -723,6 +750,7 @@ function panelBindSteps() {
         ['主页分组设置', () => RecentFoldersModule.bindSettingsEvents()],
         ['翻设备设置', () => PhoneContactsModule.bindSettingsEvents()],
         ['翻聊天记录设置', () => ChatRecordsModule.bindSettingsEvents()],
+        ['聊天顶栏设置', () => ChatTopBar.bindSettingsEvents()],
     ];
 }
 
@@ -870,6 +898,10 @@ function bindMainSettingsEvents() {
         TavernAudio.setEnabled(!!event.currentTarget.checked);
         // 酒馆助手还开着时用户取消冲突确认 → 把勾选框拉回真实状态
         event.currentTarget.checked = TavernAudio.isEnabled();
+    });
+
+    $(document).on('change.miscBeautify', '#misc_chat_topbar_toggle', (event) => {
+        ChatTopBar.setEnabled(!!event.currentTarget.checked);
     });
 
     $(document).on('change.miscBeautify', '#misc_details_fold_toggle', (event) => {
@@ -1141,6 +1173,8 @@ function bindMainSettingsEvents() {
                 return on('misc_tavern_audio_toggle') ? t('script.summary.tavernAudioOn') : t('script.state.off');
             case 'detailsFold':
                 return on('misc_details_fold_toggle') ? t('script.summary.detailsFoldOn') : t('script.state.off');
+            case 'chatTopBar':
+                return on('misc_chat_topbar_toggle') ? t('script.state.on') : t('script.state.off');
             case 'phoneContacts':
                 return on('misc_phone_contacts_toggle') ? t('script.summary.phoneContactsOn') : t('script.state.off');
             case 'personaBranch':

@@ -1411,13 +1411,17 @@ ${rows}${groupsHtml}
 
     mount(feature, rerender = false) {
         const panel = document.getElementById(`stmd_beta_${feature.id}_panel`);
-        if (!panel || (panel.dataset.mounted === '1' && !rerender)) return;
+        if (!panel || (panel.dataset.mounted === '1' && !rerender)) {
+            if (feature.id === 'resumeGen') PerfLog.syncRecoveryFallback();
+            return;
+        }
         panel.dataset.mounted = '1';
         panel.style.display = '';
         panel.innerHTML = panelHtml(feature, this);
         this.bindPanel(feature);
         this.syncFoldChildren(feature, panel);
         this.renderDetail(feature, this.stateOf(feature.id).detail || '');
+        if (feature.id === 'resumeGen') PerfLog.syncRecoveryFallback();
     },
 
     unmount(feature) {
@@ -1426,6 +1430,7 @@ ${rows}${groupsHtml}
         panel.dataset.mounted = '';
         panel.style.display = 'none';
         panel.innerHTML = '';
+        if (feature.id === 'resumeGen') PerfLog.syncRecoveryFallback();
     },
 
     panelHtml(feature) {

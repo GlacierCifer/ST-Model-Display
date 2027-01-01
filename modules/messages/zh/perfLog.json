@@ -60,5 +60,5 @@
   "perfLog.state.off": "已关闭",
   "perfLog.state.recording": "记录中",
   "perfLog.title": "卡顿排行（长线记录）",
-  "perfLog.toggle": "记录卡顿日志（只记慢事件，20 秒批量上报，平时不占 CPU）"
+  "perfLog.toggle": "记录卡顿日志（只记慢事件，20 秒批量上报；关掉会卸载后台观察器）"
 }

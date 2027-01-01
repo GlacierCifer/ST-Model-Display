@@ -2,6 +2,7 @@
   "script.advanced.debugLog": "调试日志",
   "script.advanced.debugLogTitle": "输出各模块状态日志；排查问题时再打开，平时保持关闭",
   "script.advanced.label": "调试",
+  "script.card.chatTopBar.title": "聊天顶栏",
   "script.card.dayNight.title": "昼夜模式",
   "script.card.detailsFold.note": "为聊天消息中的折叠框添加底部收起按钮，并为可安全处理的折叠框提供开合动画。",
   "script.card.detailsFold.title": "折叠框底部收起",

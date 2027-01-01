@@ -17,6 +17,7 @@ const ENABLED_KEY = 'stmd.perflog.enabled';
 
 const API = '/api/plugins/tavern-tools/telemetry/event';
 const MAX_QUEUE = 300;
+const MAX_RECENT = 200;
 const FLUSH_MS = 20000;
 
 const FEATURE_SELECTORS = [
@@ -38,9 +39,13 @@ const state = {
     started: false,
     collectorsOn: false,   // 采集器（Observer / 定时器）是否已装：和「用户开着」分开，才能在会话内重新开启
     queue: [],
+    recent: [],            // 最近事件环形缓冲：上传后会清空 queue，但本地仍留一份供启动诊断导出
     context: '',
     contextAt: 0,
     timer: null,
+    observers: [],
+    pointerHandler: null,
+    pagehideHandler: null,
 };
 
 const now = () => Date.now();
@@ -81,6 +86,8 @@ function record(type, dur, feature, detail = '') {
         feature: storedText(feature || contextLabel()),
         detail: storedText(String(detail)).slice(0, 160),
     });
+    state.recent.push(state.queue[state.queue.length - 1]);
+    while (state.recent.length > MAX_RECENT) state.recent.shift();
 }
 
 async function flush(keepalive = false) {
@@ -111,8 +118,18 @@ function observe(entryTypes, callback, options = {}) {
             for (const entry of list.getEntries()) callback(entry);
         });
         observer.observe({ entryTypes, ...options });
+        state.observers.push(observer);
     } catch {
         /* 浏览器不支持就算了 */
+    }
+}
+
+/** 慢请求详情只留 pathname：旧遥测把整条 URL（含 query）写进服务端，历史数据里出现过 chat=...；新事件不再带。 */
+function requestPath(url) {
+    try {
+        return new URL(String(url), globalThis.location?.href || 'http://localhost/').pathname;
+    } catch {
+        return String(url || '').split('?')[0].slice(0, 160);
     }
 }
 
@@ -236,19 +253,45 @@ function installCollectors() {
     observe(['resource'], (entry) => {
         if (!/\/api\//.test(entry.name)) return;
         if (entry.duration < 1500) return;
-        record('request', entry.duration, bucketFor(entry.name), entry.name);
+        record('request', entry.duration, bucketFor(entry.name), requestPath(entry.name));
     });
 
     // 记录「最近在点哪」当上下文
-    document.addEventListener('pointerdown', (event) => {
+    state.pointerHandler = (event) => {
         const feature = featureOf(event.target);
         if (!feature) return;
         state.context = feature;
         state.contextAt = now();
-    }, { capture: true, passive: true });
+    };
+    document.addEventListener('pointerdown', state.pointerHandler, { capture: true, passive: true });
 
     state.timer = setInterval(() => flush(false), FLUSH_MS);
-    window.addEventListener('pagehide', () => flush(true));
+    state.pagehideHandler = () => { if (state.enabled) void flush(true); };
+    window.addEventListener('pagehide', state.pagehideHandler);
+}
+
+/** 真的关掉：断开观察器、停定时器、移除监听。否则“关闭卡顿日志”只是不写队列，观察器仍会一直回调。 */
+function uninstallCollectors() {
+    if (!state.collectorsOn) return;
+    state.collectorsOn = false;
+    for (const observer of state.observers) {
+        try { observer.disconnect(); } catch { /* ignore */ }
+    }
+    state.observers = [];
+    if (state.pointerHandler) {
+        try { document.removeEventListener('pointerdown', state.pointerHandler, true); } catch { /* ignore */ }
+        state.pointerHandler = null;
+    }
+    if (state.pagehideHandler) {
+        try { window.removeEventListener('pagehide', state.pagehideHandler); } catch { /* ignore */ }
+        state.pagehideHandler = null;
+    }
+    if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+    }
+    // 关掉时不再补传旧队列；recent 只留最近事件供已点击的导出查看，不再增长。
+    state.queue.length = 0;
 }
 
 export const PerfLog = {
@@ -267,6 +310,7 @@ export const PerfLog = {
     disable() {
         state.enabled = false;
         localStorage.setItem(ENABLED_KEY, '0');
+        uninstallCollectors();
     },
 
     enable() {
@@ -274,6 +318,16 @@ export const PerfLog = {
         localStorage.setItem(ENABLED_KEY, '1');
         if (!state.started) this.init();
         else installCollectors();
+    },
+
+    /** 导出启动诊断用：本地尚未上传的队列 + 最近事件（不读取后端，不含其它用户数据）。 */
+    snapshot() {
+        return {
+            enabled: state.enabled,
+            started: state.started,
+            pending: state.queue.map((item) => ({ ...item })),
+            recent: state.recent.map((item) => ({ ...item })),
+        };
     },
 
     /**
@@ -291,7 +345,7 @@ export const PerfLog = {
                                     <input type="checkbox" id="stmd_perflog_toggle" checked>
                                     <span>${t('perfLog.toggle')}</span>
                                 </label>
-                                <div class="stmd-beta-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
+                                <div class="stmd-beta-actions" id="stmd_perflog_recovery_diag_fallback" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
                                     <button type="button" id="stmd_perflog_gen_diag">${t('resumeGen.exportDiag')}</button>
                                     <span class="stmd-beta-line" style="margin: 0;">${t('resumeGen.exportDiagNote')}</span>
                                 </div>
@@ -347,6 +401,7 @@ export const PerfLog = {
         const exportBtn = root.querySelector('#stmd_perflog_export');
         const genDiagBtn = root.querySelector('#stmd_perflog_gen_diag');
         if (genDiagBtn) bindDiagnosticsButton(genDiagBtn);
+        this.syncRecoveryFallback();
         if (copyRank) copyRank.addEventListener('click', async () => {
             const data = await getJson(`/api/plugins/tavern-tools/telemetry/rank?days=${encodeURIComponent(days?.value || 30)}&limit=50`);
             const ok = await copyText(rankToText(data));
@@ -376,6 +431,22 @@ export const PerfLog = {
         });
 
         this.loadRank(days?.value);
+    },
+
+    /**
+     * 「导出恢复诊断」只在恢复面板不可用时作为备用入口显示：
+     * - 恢复面板已挂载（#stmd_resume_export_diag 存在）→ 隐藏卡顿排行下的同一入口，避免两个同名按钮；
+     * - 后端不可用/恢复功能关闭/纯前端 → 恢复面板没挂载，这里保留入口。
+     * Beta.mount/unmount 在恢复面板出现或收起后都会调用一次。
+     */
+    syncRecoveryFallback() {
+        try {
+            if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+            const fallback = document.getElementById('stmd_perflog_recovery_diag_fallback');
+            if (!fallback) return;
+            const recoveryButton = document.getElementById('stmd_resume_export_diag');
+            fallback.style.display = recoveryButton ? 'none' : 'flex';
+        } catch { /* ignore */ }
     },
 
     async loadRank(days = '30') {

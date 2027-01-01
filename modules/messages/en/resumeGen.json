@@ -11,7 +11,7 @@
   "resumeGen.appendEnd": "Append at end",
   "resumeGen.later": "Later",
   "resumeGen.discard": "Discard",
-  "resumeGen.exportDiag": "Export diagnostics",
+  "resumeGen.exportDiag": "Export recovery diagnostics",
   "resumeGen.exportDiagBusy": "Exporting…",
   "resumeGen.exportDiagDone": "Exported",
   "resumeGen.exportDiagFailed": "Export failed",

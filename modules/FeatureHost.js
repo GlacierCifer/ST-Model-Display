@@ -138,13 +138,23 @@ export function featureState(id) {
     return { mounted: feature.mounted, lastError: feature.lastError, needs: feature.needs };
 }
 
+/** 启动诊断用：列出所有已注册后端功能的挂载状态与最近的挂载错误（不含设置/用户数据）。 */
+export function snapshot() {
+    return [...registry.values()].map((feature) => ({
+        id: feature.id,
+        needs: feature.needs || '',
+        mounted: Boolean(feature.mounted),
+        lastError: feature.lastError ? String(feature.lastError).replace(/\s+/g, ' ').slice(0, 300) : null,
+    }));
+}
+
 /** 仅测试用：清空注册表。 */
 export function resetFeatures() {
     registry.clear();
     applying = null;
 }
 
-export const FeatureHost = { registerFeature, applyFeatures, mountedIds, featureState, resetFeatures };
+export const FeatureHost = { registerFeature, applyFeatures, mountedIds, featureState, snapshot, resetFeatures };
 
 // 面板探测 / 「重新检测」拿到新状态后，自动按新状态重挂一次（discover 有缓存，不会打请求循环）。
 try {
