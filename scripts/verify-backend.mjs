@@ -34,6 +34,7 @@ const steps = [
     ['生成提交测试', 'tools/test-gen-commit.mjs', []],
     ['生成代理安全重试测试', 'tools/test-gen-proxy.mjs', []],
     ['生成诊断测试', 'tools/test-gen-diagnostics.mjs', []],
+    ['分档加载调度测试', 'tools/test-defer-scheduler.mjs', []],
 ];
 let failed = 0;
 for (const [label, script, args] of steps) {
